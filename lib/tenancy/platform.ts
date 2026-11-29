@@ -391,7 +391,9 @@ import { createServiceRoleClient } from "@/lib/supabase"
  *   - `getClients` (lib/db/users.ts) reads `users`: the client ROSTER, not
  *     an identity lookup. The assign picker on the programme page reaches
  *     it (`programs`), and it skips the client scoping only the client pages
- *     apply, so every business's clients are offered. G37.
+ *     apply, so every business's clients are offered. The Output Sports
+ *     "Link all exact matches" card reaches it too, owner only, and pairs a
+ *     business's Output athletes with every business's clients by name. G37.
  *   - `listGrantablePrograms` (lib/db/pipeline.ts) reads `programs`. The
  *     pipeline board (app/(admin)/admin/pipeline/page.tsx) and its grant
  *     route (app/api/admin/pipeline/grant/route.ts) reach it through

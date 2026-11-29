@@ -192,6 +192,40 @@ export function looksLikeClient(
   return sameDob && !!norm(client.last_name) && norm(client.last_name) === norm(athlete.lastName)
 }
 
+/**
+ * Output athletes and clients with exactly the same full name (case and spacing aside), for
+ * "Link all exact matches". A name counts only when ONE athlete and ONE client carry it,
+ * linked people included: with two Sam Lees on either side, pairing the unlinked ones by
+ * elimination could put a stranger's results on a client. `ambiguous` counts those names.
+ */
+export function exactNameMatches(
+  athletes: { id: string; firstName: string | null; lastName: string | null; fullName: string | null }[],
+  clients: { id: string; first_name: string | null; last_name: string | null }[],
+  linked: { athleteIds: Set<string>; clientIds: Set<string> },
+): { pairs: { athleteId: string; clientId: string }[]; ambiguous: number } {
+  const byName = new Map<string, { athletes: string[]; clients: string[] }>()
+  const entry = (name: string) => byName.get(name) ?? byName.set(name, { athletes: [], clients: [] }).get(name)!
+  for (const a of athletes) {
+    const name = norm(a.fullName) || norm(`${a.firstName ?? ""} ${a.lastName ?? ""}`)
+    if (name) entry(name).athletes.push(a.id)
+  }
+  for (const c of clients) {
+    const name = norm(`${c.first_name ?? ""} ${c.last_name ?? ""}`)
+    if (name) entry(name).clients.push(c.id)
+  }
+  const pairs: { athleteId: string; clientId: string }[] = []
+  let ambiguous = 0
+  for (const { athletes: as, clients: cs } of byName.values()) {
+    if (as.length === 0 || cs.length === 0) continue
+    if (as.length > 1 || cs.length > 1) {
+      if (as.some((id) => !linked.athleteIds.has(id))) ambiguous++
+      continue
+    }
+    if (!linked.athleteIds.has(as[0]) && !linked.clientIds.has(cs[0])) pairs.push({ athleteId: as[0], clientId: cs[0] })
+  }
+  return { pairs, ambiguous }
+}
+
 const DAY_MS = 86_400_000
 /** Output answers at most 31 days per request. */
 export function syncWindows(from: Date, to: Date): { start: Date; end: Date }[] {

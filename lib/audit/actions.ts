@@ -714,6 +714,11 @@ export const AUDIT_ACTIONS = [
   },
   { slug: "output_sports.synced", category: "admin_write", description: "Client's Output results pulled in" },
   {
+    slug: "output_sports.matches_linked",
+    category: "admin_write",
+    description: "Every exact-name Output match linked at once",
+  },
+  {
     slug: "business.brand_kit_updated",
     category: "admin_write",
     description: "Tenant brand colours (business_settings.brand_color / .accent_color) changed from the page builder",

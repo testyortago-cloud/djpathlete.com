@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import type { OutputConnection } from "@/lib/db/output-sports"
+import { OutputMatchCard } from "./output-match-card"
 
 /** Settings > Output Sports: connect, reconnect or disconnect the coach's Output account. */
 export function OutputConnectionCard({
@@ -172,13 +173,17 @@ export function OutputConnectionCard({
         )}
       </div>
 
+      {/* A refused connection cannot read Output's athletes, so the list waits for a reconnect. */}
+      {connection && !connection.last_error && <OutputMatchCard />}
+
       <div className="rounded-xl border border-border bg-white p-6 shadow-sm">
         <h2 className="text-base font-semibold text-primary">How it works</h2>
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-foreground">
           <li>Add the athlete in the Output app, under this account, before they test.</li>
           <li>
             Open the client in this app, go to <strong>Performance</strong>, then the <strong>Tests</strong> tab, and
-            link them to their Output athlete. Their results come in straight away.
+            link them to their Output athlete. Their results come in straight away. Clients with exactly the same name
+            in Output are listed above, and you can link them all at once.
           </li>
           <li>
             New results come in by themselves every hour. To bring them in straight away, press{" "}

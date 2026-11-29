@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import {
   measurementsToTests,
+  exactNameMatches,
   localDate,
   looksLikeClient,
   syncWindows,
@@ -313,6 +314,69 @@ describe("looksLikeClient", () => {
     expect(looksLikeClient(athlete, { first_name: "Sam", last_name: "Lee", date_of_birth: "2004-05-06" })).toBe(false)
     const blank = { firstName: null, lastName: null, fullName: null, dateOfBirth: null }
     expect(looksLikeClient(blank, { first_name: null, last_name: null, date_of_birth: null })).toBe(false)
+  })
+})
+
+describe("exactNameMatches", () => {
+  const a = (id: string, fullName: string | null, firstName: string | null = null, lastName: string | null = null) => ({
+    id,
+    fullName,
+    firstName,
+    lastName,
+  })
+  const c = (id: string, first_name: string | null, last_name: string | null) => ({ id, first_name, last_name })
+  const none = { athleteIds: new Set<string>(), clientIds: new Set<string>() }
+
+  it("pairs one athlete with the one client of the same name, whatever the case and spacing", () => {
+    const r = exactNameMatches(
+      [a("a1", "Chris  Hall"), a("a2", "Sam Lee")],
+      [c("c1", "chris", "HALL "), c("c2", "Sam", "Li")],
+      none,
+    )
+    expect(r).toEqual({ pairs: [{ athleteId: "a1", clientId: "c1" }], ambiguous: 0 })
+  })
+
+  it("falls back to first and last name when Output has no full name", () => {
+    const r = exactNameMatches([a("a1", null, "Chris", "Hall")], [c("c1", "Chris", "Hall")], none)
+    expect(r.pairs).toEqual([{ athleteId: "a1", clientId: "c1" }])
+  })
+
+  it("leaves a name shared by two clients, or by two athletes, for a manual pick", () => {
+    const twoClients = exactNameMatches([a("a1", "Sam Lee")], [c("c1", "Sam", "Lee"), c("c2", "Sam", "Lee")], none)
+    expect(twoClients).toEqual({ pairs: [], ambiguous: 1 })
+    const twoAthletes = exactNameMatches([a("a1", "Sam Lee"), a("a2", "sam lee")], [c("c1", "Sam", "Lee")], none)
+    expect(twoAthletes).toEqual({ pairs: [], ambiguous: 1 })
+  })
+
+  it("still counts a linked namesake, so a second Sam Lee is never paired by elimination", () => {
+    // c1 is linked to a1. a2 is a second "Sam Lee" in Output: c2 may be c1's duplicate, not a2.
+    const linked = { athleteIds: new Set(["a1"]), clientIds: new Set(["c1"]) }
+    const r = exactNameMatches(
+      [a("a1", "Sam Lee"), a("a2", "Sam Lee")],
+      [c("c1", "Sam", "Lee"), c("c2", "Sam", "Lee")],
+      linked,
+    )
+    expect(r).toEqual({ pairs: [], ambiguous: 1 })
+  })
+
+  it("skips an athlete or a client that is already linked, without calling it ambiguous", () => {
+    const athleteTaken = { athleteIds: new Set(["a1"]), clientIds: new Set<string>() }
+    expect(exactNameMatches([a("a1", "Sam Lee")], [c("c1", "Sam", "Lee")], athleteTaken)).toEqual({
+      pairs: [],
+      ambiguous: 0,
+    })
+    const clientTaken = { athleteIds: new Set<string>(), clientIds: new Set(["c1"]) }
+    expect(exactNameMatches([a("a1", "Sam Lee")], [c("c1", "Sam", "Lee")], clientTaken)).toEqual({
+      pairs: [],
+      ambiguous: 0,
+    })
+  })
+
+  it("never pairs empty names", () => {
+    expect(exactNameMatches([a("a1", null), a("a2", "  ")], [c("c1", null, null)], none)).toEqual({
+      pairs: [],
+      ambiguous: 0,
+    })
   })
 })
 
