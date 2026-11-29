@@ -51,12 +51,13 @@ export default async function ClientsPage() {
   // must not learn the size of the roster they cannot see.
   const visibleIds = new Set(scope.mode === "assigned" ? scope.clientIds : [])
   const clients = (users as User[]).filter((u) => u.role === "client" && (scope.mode === "all" || visibleIds.has(u.id)))
-  const totalClients = clients.length
+  // A lead has no account yet (form, inquiry or checkout), so it is counted apart from the roster.
+  const leads = clients.filter((u) => u.status === "lead")
+  const roster = clients.filter((u) => u.status !== "lead")
 
-  // New this month
   const now = new Date()
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
-  const newThisMonth = clients.filter((u) => new Date(u.created_at) >= monthStart).length
+  const newThisMonth = (list: User[]) => list.filter((u) => new Date(u.created_at) >= monthStart).length
 
   // Active (on a program) — restricted to the clients in view, so the stat
   // tiles agree with the list below them.
@@ -90,9 +91,10 @@ export default async function ClientsPage() {
     ]
   }
 
-  // Profile completion
-  const profilesWithGoals = profiles.filter((p) => p.goals && clientIds.has(p.user_id))
-  const profileCompletion = totalClients > 0 ? Math.round((profilesWithGoals.length / totalClients) * 100) : 0
+  // Profile completion, over clients only: a lead has no profile to complete.
+  const rosterIds = new Set(roster.map((c) => c.id))
+  const profilesWithGoals = profiles.filter((p) => p.goals && rosterIds.has(p.user_id))
+  const profileCompletion = roster.length > 0 ? Math.round((profilesWithGoals.length / roster.length) * 100) : 0
 
   return (
     <div>
@@ -105,19 +107,21 @@ export default async function ClientsPage() {
             <div className="flex size-8 sm:size-9 items-center justify-center rounded-lg bg-primary/10">
               <Users className="size-3.5 sm:size-4 text-primary" />
             </div>
-            <p className="text-xs sm:text-sm text-muted-foreground">Total Clients</p>
+            <p className="text-xs sm:text-sm text-muted-foreground">Clients</p>
           </div>
-          <p className="text-xl sm:text-2xl font-semibold text-primary">{totalClients}</p>
+          <p className="text-xl sm:text-2xl font-semibold text-primary">{roster.length}</p>
+          <p className="text-xs text-muted-foreground">{newThisMonth(roster)} new this month</p>
         </div>
 
         <div className="bg-white rounded-xl border border-border p-3 sm:p-4">
           <div className="flex items-center gap-2 sm:gap-3 mb-1.5">
-            <div className="flex size-8 sm:size-9 items-center justify-center rounded-lg bg-success/10">
-              <UserPlus className="size-3.5 sm:size-4 text-success" />
+            <div className="flex size-8 sm:size-9 items-center justify-center rounded-lg bg-accent/15">
+              <UserPlus className="size-3.5 sm:size-4 text-accent" />
             </div>
-            <p className="text-xs sm:text-sm text-muted-foreground">New This Month</p>
+            <p className="text-xs sm:text-sm text-muted-foreground">Leads</p>
           </div>
-          <p className="text-xl sm:text-2xl font-semibold text-primary">{newThisMonth}</p>
+          <p className="text-xl sm:text-2xl font-semibold text-primary">{leads.length}</p>
+          <p className="text-xs text-muted-foreground">{newThisMonth(leads)} new this month</p>
         </div>
 
         <div className="bg-white rounded-xl border border-border p-3 sm:p-4">
