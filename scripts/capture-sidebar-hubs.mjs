@@ -213,6 +213,23 @@ try {
       console.log(`  ${strips ? "FAIL" : "ok  "} ${path.padEnd(36)} no strip (${strips})`)
       if (strips) failures.push(`${path}: has a strip`)
     }
+    // Pages moved under Settings light the Settings link, and nothing in the nav.
+    for (const path of ["/admin/team", "/admin/audit-logs"]) {
+      await open(page, path)
+      const settingsLit = await page.locator('aside a[href="/admin/settings"][aria-current="page"]').count()
+      const navLit = await page.locator('aside nav a[aria-current="page"]').count()
+      const ok = settingsLit === 1 && navLit === 0
+      console.log(`  ${ok ? "ok  " : "FAIL"} ${path.padEnd(36)} Settings lit (${settingsLit}), nav lit (${navLit})`)
+      if (!ok) failures.push(`${path}: Settings lit ${settingsLit}, nav lit ${navLit}`)
+    }
+    // The sidebar's Offers link opens its first tab, Events (no page guard).
+    await open(page, "/admin/dashboard")
+    await page.locator('aside button[aria-controls="admin-sidebar-section-money"]').click()
+    await sidebarLink(page, "Offers").click()
+    await page.waitForURL(/\/admin\/events$/, { timeout: 60_000 }).catch(() => {})
+    const offersOk = new URL(page.url()).pathname === "/admin/events"
+    console.log(`  ${offersOk ? "ok  " : "FAIL"} sidebar Offers opens            ${new URL(page.url()).pathname}`)
+    if (!offersOk) failures.push(`sidebar Offers opened ${page.url()}`)
     await ctx.close()
     if (failures.length) throw new Error(`walk failed:\n${failures.join("\n")}`)
   }
@@ -290,17 +307,20 @@ try {
   )
 
   // ── 4. Offers hub ─────────────────────────────────────────────────────────
-  await open(page, "/admin/events")
+  await open(page, "/admin/session-packs/products")
   await shoot(page, "04-offers-hub.png", {
     title: "Offers: everything you sell, one link",
     subtitle:
-      "Real /admin/events. Session Packs, Memberships, Events, Shop Products and Shop Orders were " +
-      "five links spread over the old Business group.",
+      "Real /admin/session-packs/products. Events, Session Packs, Memberships, Shop Products and Shop Orders " +
+      "were five links spread over the old Business group.",
     markers: [
-      await markerOn(page, tab(page, "Offers", "Events"), "This page.", { place: "below" }),
-      await markerOn(page, tab(page, "Offers", "Session Packs"), "The hub's first tab is where its link opens.", {
-        place: "below",
-      }),
+      await markerOn(page, tab(page, "Offers", "Session Packs"), "This page.", { place: "below" }),
+      await markerOn(
+        page,
+        tab(page, "Offers", "Events"),
+        "The sidebar's Offers link opens the first tab. Events is first because staff can open it.",
+        { place: "below" },
+      ),
       await markerOn(page, sidebarLink(page, "Offers"), "Money group opens itself on these pages.", {
         place: "right",
       }),
@@ -397,11 +417,11 @@ try {
   {
     const m = await context(390, 844)
     const p = await m.newPage()
-    await open(p, "/admin/events")
+    await open(p, "/admin/shop/products")
     const sideways = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     console.log(`  phone: page overflows sideways by ${sideways}px`)
     const s = await strip(p, "Offers").boundingBox()
-    const a = await tab(p, "Offers", "Events").boundingBox()
+    const a = await tab(p, "Offers", "Shop Products").boundingBox()
     const inView = a.x >= s.x && a.x + a.width <= s.x + s.width
     console.log(
       `  phone: open tab ${inView ? "in view" : "OUT OF VIEW"} (tab ${a.x}..${a.x + a.width}, strip ${s.x}..${s.x + s.width})`,
@@ -409,9 +429,9 @@ try {
     if (!inView) throw new Error("the open tab is scrolled out of the strip on a phone")
     await shoot(p, "10-phone-strip.png", {
       title: "Phone: the tabs scroll sideways",
-      subtitle: `Real /admin/events, 390px wide. Only the strip scrolls, not the page, and it opens on the current tab.`,
+      subtitle: `Real /admin/shop/products, 390px wide. Only the strip scrolls, not the page, and it opens on the current tab.`,
       markers: [
-        await markerOn(p, tab(p, "Offers", "Events"), "The open tab is scrolled into view.", { place: "below" }),
+        await markerOn(p, tab(p, "Offers", "Shop Products"), "The open tab is scrolled into view.", { place: "below" }),
       ],
       scale: 2,
     })

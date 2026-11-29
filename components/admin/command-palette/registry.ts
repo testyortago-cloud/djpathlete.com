@@ -39,7 +39,9 @@ export interface CommandPaletteItem {
  */
 const NAV_KEYWORDS: Record<string, string[]> = {
   "/admin/dashboard": ["home", "overview"],
-  "/admin/inbox": ["leads", "new leads", "inquiries", "contact form"],
+  // Old sidebar labels stay as keywords, so a search by the name people
+  // learned still lands after the 2026-11-29 regroup renamed the item.
+  "/admin/inbox": ["inbox", "email", "gmail", "leads", "new leads", "inquiries", "contact form"],
   "/admin/funnels": [
     "landing page",
     "build a landing page",
@@ -51,7 +53,8 @@ const NAV_KEYWORDS: Record<string, string[]> = {
     "go high level",
     "gohighlevel",
   ],
-  "/admin/messages": ["client chat", "message client", "conversation", "dm"],
+  "/admin/messages": ["messages", "client chat", "message client", "conversation", "dm"],
+  "/admin/chat": ["chat assistant", "website chat", "chatbot", "visitor questions"],
 
   "/admin/pipeline": [
     "sales pipeline",
@@ -100,7 +103,13 @@ const NAV_KEYWORDS: Record<string, string[]> = {
   "/admin/testimonials": ["add testimonial", "new testimonial", "client feedback", "success story", "reviews"],
   "/admin/content": ["content studio", "edit video", "clip video", "captions", "create clip"],
   "/admin/team-media": ["team video", "upload team media"],
-  "/admin/topic-suggestions": ["blog ideas", "content ideas", "topic research", "what to write about"],
+  "/admin/topic-suggestions": [
+    "topic suggestions",
+    "blog ideas",
+    "content ideas",
+    "topic research",
+    "what to write about",
+  ],
   "/admin/marketing/products": ["ad products", "marketing products", "what ads can promote"],
   "/admin/integrations/gsc": ["search console", "seo console", "google search console"],
   "/admin/seo-agent/memos": ["seo memo", "seo agent", "seo strategy"],
@@ -430,7 +439,11 @@ function rank(items: CommandPaletteItem[], words: string[], requireAll: boolean)
       }
     }
 
-    if (matched > 0) scored.push({ item, score: total })
+    // A label or keyword equal to the whole query is the strongest signal:
+    // "chat assistant" means the page with that keyword, not the page whose
+    // label happens to be "Assistant".
+    const phrase = words.length > 1 && haystacks.includes(words.join(" ")) ? 50 : 0
+    if (matched > 0) scored.push({ item, score: total + phrase })
   }
 
   scored.sort((a, b) => b.score - a.score)

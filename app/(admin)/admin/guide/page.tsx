@@ -119,7 +119,7 @@ export default async function AdminGuidePage() {
         <p>
           Your standard pack catalogue lives at{" "}
           <Link href="/admin/session-packs/products" className="text-primary underline">
-            Business → Session Packs
+            Money → Offers → Session Packs
           </Link>
           . Packs there can also be bought by clients themselves from their portal.
         </p>
@@ -175,7 +175,7 @@ export default async function AdminGuidePage() {
         <Step n={1}>
           Create your plans at{" "}
           <Link href="/admin/memberships/plans" className="text-primary underline">
-            Business → Memberships
+            Money → Offers → Memberships
           </Link>
           .
         </Step>
@@ -218,7 +218,7 @@ export default async function AdminGuidePage() {
         <p>
           Set fee amounts at{" "}
           <Link href="/admin/sessions/fees" className="text-primary underline">
-            Business → Session Fees
+            Money → Payments → Session Fees
           </Link>
           . While amounts are $0 nothing is ever charged. Once set, marking a session no-show (or a late cancel inside
           your cut-off window) charges the client&apos;s saved card — or their family payer&apos;s card if one is set.

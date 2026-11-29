@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react"
 import { ChevronDown, Settings, LogOut } from "lucide-react"
 import { signOut } from "next-auth/react"
 import { cn } from "@/lib/utils"
-import { getAdminNav, getAllHrefs, findActiveHref, isNavItemActive, type NavItem } from "./admin-nav"
+import { getAdminNav, getAllHrefs, findActiveHref, isNavItemActive, isSettingsActive, type NavItem } from "./admin-nav"
 import { SidebarSearchTrigger } from "./command-palette/SidebarSearchTrigger"
 import type { PermissionActor } from "@/lib/permissions/registry"
 
@@ -160,10 +160,10 @@ export function AdminSidebar({ contentStudioEnabled = false, actor }: AdminSideb
         {canSeeSettings && (
           <Link
             href="/admin/settings"
-            aria-current={activeHref === "/admin/settings" ? "page" : undefined}
+            aria-current={isSettingsActive(pathname) ? "page" : undefined}
             className={cn(
               "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
-              activeHref === "/admin/settings"
+              isSettingsActive(pathname)
                 ? "bg-accent text-accent-foreground"
                 : "text-white/70 hover:text-white hover:bg-white/10",
             )}

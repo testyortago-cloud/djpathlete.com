@@ -15,10 +15,12 @@
 import { describe, expect, it } from "vitest"
 import {
   filterNavForActor,
+  findActiveHref,
   findHubForPath,
   getAdminNav,
   getAllHrefs,
   isNavItemActive,
+  isSettingsActive,
   itemPages,
   type AdminNav,
   type NavItem,
@@ -465,6 +467,18 @@ describe("findHubForPath / isNavItemActive", () => {
     expect(findHubForPath(nav, "/admin/funnels/abc-123")).toBeNull()
     expect(findHubForPath(nav, "/admin/shop/orders/abc-123")).toBeNull()
     expect(findHubForPath(nav, "/admin/clients")).toBeNull()
+  })
+
+  // Team & Permissions and Audit Logs left the sidebar for the Settings page.
+  // On them, nothing in getAllHrefs matches, so the Settings link must light
+  // or the sidebar shows no location at all.
+  it("lights Settings on the pages that moved under it, and only there", () => {
+    expect(findActiveHref("/admin/team", getAllHrefs(nav))).toBeNull()
+    expect(isSettingsActive("/admin/team")).toBe(true)
+    expect(isSettingsActive("/admin/audit-logs")).toBe(true)
+    expect(isSettingsActive("/admin/settings/ai-policy")).toBe(true)
+    expect(isSettingsActive("/admin/team-media")).toBe(false)
+    expect(isSettingsActive("/admin/clients")).toBe(false)
   })
 
   it("lights a hub's sidebar link for any of its tabs, and nothing else", () => {

@@ -1,6 +1,6 @@
 export default function AiAssistantLoading() {
   return (
-    <div className="flex flex-col h-[calc(100vh-8rem)]">
+    <div className="flex flex-col h-[calc(100vh-12.5rem)]">
       {/* Header */}
       <div className="flex items-center gap-3 pb-4 border-b border-border mb-4">
         <div className="size-9 bg-muted animate-pulse rounded-lg" />

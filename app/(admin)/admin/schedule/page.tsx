@@ -31,7 +31,9 @@ export default async function SchedulePage({
 }) {
   const session = await auth()
   if (session?.user?.role !== "admin") redirect("/login")
-  if (!(await recurringSessionsEnabled())) redirect("/admin/dashboard")
+  // Bookings, not the dashboard: the sidebar's Schedule link opens here, and with
+  // the flag off this keeps the person inside the Schedule tabs.
+  if (!(await recurringSessionsEnabled())) redirect("/admin/bookings")
 
   const params = await searchParams
   const now = new Date()

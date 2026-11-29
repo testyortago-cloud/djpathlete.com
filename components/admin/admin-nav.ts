@@ -156,9 +156,10 @@ export function getAdminNav(opts: { contentStudioEnabled: boolean; actor?: Permi
         { label: "Texts", href: "/admin/sms", icon: MessageSquareText },
         { label: "Website Chat", href: "/admin/chat", icon: MessagesSquare },
       ]),
-      // Templates and Usage sit here, not in Settings: they use the
-      // `ai_tools` permission and Settings is owner-only, so moving them
-      // would hide them from staff who hold it.
+      // Templates and Usage sit with the assistant, not in Settings: they are
+      // the same AI tooling, and Templates is used from program generation.
+      // (The registry gives all three to `ai_tools`, but each page is
+      // `requireAdmin` today, so staff are bounced either way.)
       hub("AI Assistant", Bot, [
         { label: "Assistant", href: "/admin/ai-assistant", icon: Bot },
         { label: "Templates", href: "/admin/ai-templates", icon: ScrollText },
@@ -173,6 +174,12 @@ export function getAdminNav(opts: { contentStudioEnabled: boolean; actor?: Permi
           { label: "Clients", href: "/admin/clients", icon: Users },
           // Attendance is clients coached here but billed by a partner
           // facility: the coach's own count to check the invoice against.
+          // ponytail: Sessions stays first because it is the owner's daily
+          // screen, but /admin/schedule and /admin/attendance are admin-only at
+          // the page while the registry grants them to `schedule`. A staff
+          // member holding `schedule` is bounced from this link and never sees
+          // Bookings, which they can open. 0 such staff in prod (2026-11-29).
+          // Real fix: make the page guards and the registry agree.
           hub("Schedule", CalendarClock, [
             { label: "Sessions", href: "/admin/schedule", icon: CalendarClock },
             { label: "Attendance", href: "/admin/attendance", icon: Building2 },
@@ -220,10 +227,13 @@ export function getAdminNav(opts: { contentStudioEnabled: boolean; actor?: Permi
       {
         title: "Money",
         items: [
+          // Events first: Session Packs and Memberships are admin-only at the
+          // page, so a staff member holding `commerce` who landed on them would
+          // be bounced and never see the tabs that do work for them.
           hub("Offers", Tag, [
+            { label: "Events", href: "/admin/events", icon: CalendarDays },
             { label: "Session Packs", href: "/admin/session-packs/products", icon: Ticket },
             { label: "Memberships", href: "/admin/memberships/plans", icon: Repeat },
-            { label: "Events", href: "/admin/events", icon: CalendarDays },
             { label: "Shop Products", href: "/admin/shop/products", icon: ShoppingBag },
             { label: "Shop Orders", href: "/admin/shop/orders", icon: PackageCheck },
           ]),
@@ -291,6 +301,16 @@ function allItems(nav: AdminNav): NavItem[] {
 /** Flattened href list of every reachable page — used by both sidebars to compute the active link. */
 export function getAllHrefs(nav: AdminNav): string[] {
   return [...allItems(nav).flatMap((i) => itemPages(i).map((p) => p.href)), "/admin/settings"]
+}
+
+/**
+ * Pages reached from the Settings page rather than the sidebar. The Settings
+ * footer link lights for them, so the sidebar always shows where you are.
+ */
+const UNDER_SETTINGS = ["/admin/settings", "/admin/team", "/admin/audit-logs"]
+
+export function isSettingsActive(pathname: string): boolean {
+  return findActiveHref(pathname, UNDER_SETTINGS) !== null
 }
 
 /** Whether a sidebar item should light up: its own page, or any of its hub's tabs. */

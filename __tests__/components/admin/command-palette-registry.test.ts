@@ -98,3 +98,28 @@ describe("searchCommandPaletteItems", () => {
     expect(results[0]?.href).toBe("/admin/books/accounts")
   })
 })
+
+// 2026-11-29 sidebar regroup: hubs turned several sidebar items into tabs, and
+// some were renamed. A search by the OLD label must still land on the page, and
+// each tab must still be its own result, filed under its hub's name.
+describe("searchCommandPaletteItems — after the sidebar regroup", () => {
+  const items = getCommandPaletteItems({ contentStudioEnabled: false })
+
+  it.each([
+    ["messages", "/admin/messages"],
+    ["chat assistant", "/admin/chat"],
+    ["texts", "/admin/sms"],
+    ["inbox", "/admin/inbox"],
+    ["topic suggestions", "/admin/topic-suggestions"],
+    ["funnel report", "/admin/ads/pipeline"],
+    ["permissions", "/admin/team"],
+    ["audit logs", "/admin/audit-logs"],
+  ])("'%s' finds %s first", (query, href) => {
+    expect(searchCommandPaletteItems(items, query)[0]?.href).toBe(href)
+  })
+
+  it("files a hub tab under the hub's name", () => {
+    expect(items.find((i) => i.href === "/admin/sms")?.section).toBe("Inbox")
+    expect(items.find((i) => i.href === "/admin/sessions/fees")?.section).toBe("Payments")
+  })
+})
