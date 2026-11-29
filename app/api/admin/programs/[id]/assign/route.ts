@@ -2,6 +2,8 @@ import { NextResponse } from "next/server"
 import { assignmentSchema } from "@/lib/validators/assignment"
 import { assignProgram } from "@/lib/services/assign-program"
 import { withAudit } from "@/lib/audit/with-audit"
+import { auth } from "@/lib/auth"
+import { applyClientScope, resolveClientScope } from "@/lib/permissions/client-scope"
 
 export const POST = withAudit(
   {
@@ -28,6 +30,9 @@ export const POST = withAudit(
   async (request, context) => {
     const { params } = context as unknown as { params: Promise<{ id: string }> }
     try {
+      const session = await auth()
+      if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
       const { id } = await params
       const body = await request.json()
       const result = assignmentSchema.safeParse(body)
@@ -40,6 +45,11 @@ export const POST = withAudit(
       }
 
       const { user_ids, start_date, notes, complimentary } = result.data
+
+      // One out-of-scope id refuses the whole request: never assign the allowed subset silently.
+      if (applyClientScope(await resolveClientScope(session.user), user_ids).length !== user_ids.length) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+      }
 
       let assigned = 0
       let skipped = 0

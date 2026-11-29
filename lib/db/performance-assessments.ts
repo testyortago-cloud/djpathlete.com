@@ -1,4 +1,5 @@
 import { createServiceRoleClient } from "@/lib/supabase"
+import { scopeQueryToClients, type ClientScope } from "@/lib/permissions/client-scope"
 import type {
   PerformanceAssessment,
   PerformanceAssessmentExercise,
@@ -46,13 +47,18 @@ export async function getPerformanceAssessmentsByClient(userId: string) {
   return data
 }
 
-export async function getAllPerformanceAssessments(filters?: { status?: PerformanceAssessmentStatus }) {
+/** Client assessments (never templates) for the clients in `scope`, newest first. */
+export async function getAllPerformanceAssessments(
+  scope: ClientScope,
+  filters?: { status?: PerformanceAssessmentStatus },
+) {
   const supabase = getClient()
   let query = supabase
     .from("performance_assessments")
     .select("*, users!performance_assessments_client_user_id_fkey(first_name, last_name, email)")
     .eq("is_template", false)
     .order("created_at", { ascending: false })
+  query = scopeQueryToClients(query, scope, "client_user_id")
 
   if (filters?.status) {
     query = query.eq("status", filters.status)
@@ -258,12 +264,11 @@ export async function getExerciseResultHistory(
 // Counts (for admin badge)
 // ---------------------------------------------------------------------------
 
-export async function getPerformanceAssessmentCounts() {
+export async function getPerformanceAssessmentCounts(scope: ClientScope) {
   const supabase = getClient()
-  const { data, error } = await supabase
-    .from("performance_assessments")
-    .select("status")
-    .eq("is_template", false)
+  let query = supabase.from("performance_assessments").select("status").eq("is_template", false)
+  query = scopeQueryToClients(query, scope, "client_user_id")
+  const { data, error } = await query
   if (error) throw error
 
   const counts = { draft: 0, in_progress: 0, completed: 0, total: 0 }

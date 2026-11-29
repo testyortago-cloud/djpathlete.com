@@ -11,6 +11,7 @@ import { createNotification } from "@/lib/db/notifications"
 import { getUserById } from "@/lib/db/users"
 import { sendPerformanceAssessmentReplyEmail } from "@/lib/email"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
+import { canActOnAssessment } from "@/lib/permissions/assessment-scope"
 
 const messageSchema = z.object({
   message: z.string().min(1).max(5000),
@@ -23,7 +24,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const { exerciseId } = await params
+    const { id, exerciseId } = await params
+    if (!(await canActOnAssessment(session.user, id, exerciseId))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
     const messages = await getAssessmentMessages(exerciseId)
     return NextResponse.json(messages)
   } catch (error) {
@@ -40,6 +44,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
 
     const { id, exerciseId } = await params
+    if (!(await canActOnAssessment(session.user, id, exerciseId))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
     const body = await request.json()
     const parsed = messageSchema.safeParse(body)
     if (!parsed.success) {

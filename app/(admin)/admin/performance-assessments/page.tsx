@@ -1,4 +1,5 @@
 import { requirePermission } from "@/lib/permissions/guard"
+import { applyClientScope, resolveClientScope } from "@/lib/permissions/client-scope"
 import {
   getAllPerformanceAssessments,
   getPerformanceAssessmentCounts,
@@ -16,7 +17,7 @@ import type { User } from "@/types/database"
 export const metadata = { title: "Performance Assessments | Admin | DJP Athlete" }
 
 export default async function AdminPerformanceAssessmentsPage() {
-  await requirePermission("form_reviews")
+  const session = await requirePermission("form_reviews")
 
   let assessments: Awaited<ReturnType<typeof getAllPerformanceAssessments>> = []
   let counts = { draft: 0, in_progress: 0, completed: 0, total: 0 }
@@ -24,9 +25,11 @@ export default async function AdminPerformanceAssessmentsPage() {
   let clients: TemplateClient[] = []
 
   try {
+    // A teammate sees only their assigned clients, their assessments and their counts. Templates are not client data.
+    const scope = await resolveClientScope(session.user)
     const [a, c, t, users] = await Promise.all([
-      getAllPerformanceAssessments(),
-      getPerformanceAssessmentCounts(),
+      getAllPerformanceAssessments(scope),
+      getPerformanceAssessmentCounts(scope),
       listAssessmentTemplates(),
       getUsers(),
     ])
@@ -39,8 +42,9 @@ export default async function AdminPerformanceAssessmentsPage() {
       exerciseCount:
         (row.performance_assessment_exercises as Array<{ count: number }> | undefined)?.[0]?.count ?? 0,
     }))
+    const visible = new Set(applyClientScope(scope, (users as User[]).map((u) => u.id)))
     clients = (users as User[])
-      .filter((u) => u.role === "client")
+      .filter((u) => u.role === "client" && visible.has(u.id))
       .map((u) => ({ id: u.id, first_name: u.first_name, last_name: u.last_name, email: u.email }))
   } catch {
     // Tables may not exist yet

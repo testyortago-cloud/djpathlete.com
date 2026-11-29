@@ -27,10 +27,18 @@ vi.mock("@/lib/db/program-folders", () => ({ getProgramFolder: (...a: unknown[])
 vi.mock("@/lib/services/copy-program", () => ({ copyProgram: (...a: unknown[]) => copyProgram(...a) }))
 vi.mock("@/lib/services/assign-program", () => ({ assignProgram: (...a: unknown[]) => assignProgram(...a) }))
 vi.mock("@/lib/stripe", () => ({ createStripeProductAndPrice: (...a: unknown[]) => createStripe(...a) }))
+// The real canViewClient runs; only the assignment lookup is faked. COACH is assigned CLIENT alone.
+vi.mock("@/lib/db/team-members", () => ({
+  listAssignedClientIds: vi.fn(async () => ["44444444-4444-4444-8444-444444444444"]),
+}))
 
 import { POST } from "@/app/api/admin/programs/[id]/give/route"
+import { POST as ASSIGN } from "@/app/api/admin/programs/[id]/assign/route"
 
 const CLIENT = "44444444-4444-4444-8444-444444444444"
+const OTHER = "55555555-5555-4555-8555-555555555555"
+const OWNER = { id: "coach-1", role: "admin", permissions: {} }
+const COACH = { id: "staff-1", role: "staff", permissions: { clients: true, programs: true } }
 const TEMPLATE = { id: "tpl-1", name: "12-Week Strength", is_template: true, folder_id: "f1", duration_weeks: 12 }
 const COPY = {
   id: "copy-1",
@@ -54,7 +62,7 @@ const ctx = { params: Promise.resolve({ id: "tpl-1" }) }
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] })
   vi.setSystemTime(new Date("2026-10-05T10:00:00Z"))
-  authMock.mockReset().mockResolvedValue({ user: { id: "coach-1" } })
+  authMock.mockReset().mockResolvedValue({ user: OWNER })
   resolveTenant.mockReset().mockResolvedValue({ businessId: "biz-1" })
   getProgramById.mockReset().mockResolvedValue(TEMPLATE)
   getProgramFolder.mockReset().mockResolvedValue({ id: "f1" })
@@ -137,5 +145,49 @@ describe("POST /api/admin/programs/[id]/give", () => {
     assignProgram.mockResolvedValue({ assignment: null, skipped: true })
     expect((await POST(req(body()), ctx)).status).toBe(500)
     expect(deleteProgram).toHaveBeenCalledWith("copy-1")
+  })
+
+  it("lets a teammate give a program to a client assigned to them", async () => {
+    authMock.mockResolvedValue({ user: COACH })
+    expect((await POST(req(body()), ctx)).status).toBe(201)
+  })
+
+  it("refuses a teammate giving to a client not assigned to them, before copying anything", async () => {
+    authMock.mockResolvedValue({ user: COACH })
+    expect((await POST(req(body({ user_id: OTHER })), ctx)).status).toBe(403)
+    expect(copyProgram).not.toHaveBeenCalled()
+    expect(assignProgram).not.toHaveBeenCalled()
+  })
+
+  it("is unchanged for the owner giving to any client", async () => {
+    expect((await POST(req(body({ user_id: OTHER })), ctx)).status).toBe(201)
+  })
+})
+
+describe("POST /api/admin/programs/[id]/assign", () => {
+  const assignBody = (user_ids: string[]) => ({ user_ids, start_date: "2026-10-12" })
+
+  it("assigns a teammate's own clients", async () => {
+    authMock.mockResolvedValue({ user: COACH })
+    const res = await ASSIGN(req(assignBody([CLIENT])), ctx)
+    expect(res.status).toBe(201)
+    expect(assignProgram).toHaveBeenCalledWith(expect.objectContaining({ programId: "tpl-1", userId: CLIENT }))
+  })
+
+  it("rejects the WHOLE request when one id is out of scope — never the allowed subset", async () => {
+    authMock.mockResolvedValue({ user: COACH })
+    expect((await ASSIGN(req(assignBody([CLIENT, OTHER])), ctx)).status).toBe(403)
+    expect(assignProgram).not.toHaveBeenCalled()
+  })
+
+  it("is unchanged for the owner", async () => {
+    expect((await ASSIGN(req(assignBody([OTHER])), ctx)).status).toBe(201)
+    expect(assignProgram).toHaveBeenCalledWith(expect.objectContaining({ userId: OTHER }))
+  })
+
+  it("refuses a request with no session", async () => {
+    authMock.mockResolvedValue(null)
+    expect((await ASSIGN(req(assignBody([CLIENT])), ctx)).status).toBe(401)
+    expect(assignProgram).not.toHaveBeenCalled()
   })
 })

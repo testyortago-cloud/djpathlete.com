@@ -1,4 +1,5 @@
 import { requirePermission } from "@/lib/permissions/guard"
+import { canActOnAssessment } from "@/lib/permissions/assessment-scope"
 import { notFound } from "next/navigation"
 import {
   getPerformanceAssessmentById,
@@ -15,6 +16,7 @@ export const metadata = { title: "Assessment Detail | Admin | DJP Athlete" }
 export default async function AdminPerformanceAssessmentDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await requirePermission("form_reviews")
   const { id } = await params
+  if (!(await canActOnAssessment(session.user, id))) notFound()
 
   let assessment: Awaited<ReturnType<typeof getPerformanceAssessmentById>>
   let exercises: Awaited<ReturnType<typeof getAssessmentExercises>>

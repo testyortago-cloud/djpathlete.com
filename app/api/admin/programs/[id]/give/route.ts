@@ -10,6 +10,7 @@ import { assignProgram } from "@/lib/services/assign-program"
 import { createStripeProductAndPrice } from "@/lib/stripe"
 import { releaseAnchorFor } from "@/lib/programs/week-visibility"
 import { giveProgramSchema } from "@/lib/validators/program-library"
+import { canViewClient } from "@/lib/permissions/client-scope"
 
 /**
  * Give a library program to a client: copy it, make the copy sellable if it is
@@ -41,6 +42,9 @@ export const POST = withAudit(
         )
       }
       const input = parsed.data
+      if (!(await canViewClient(session.user, input.user_id))) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+      }
 
       const { businessId } = await resolveAdminTenantForRequest(request)
       const source = await getProgramById(id)

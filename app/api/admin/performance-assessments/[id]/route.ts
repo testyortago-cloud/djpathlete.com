@@ -12,6 +12,7 @@ import { createNotification } from "@/lib/db/notifications"
 import { getUserById } from "@/lib/db/users"
 import { sendPerformanceAssessmentSharedEmail } from "@/lib/email"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
+import { canActOnAssessment } from "@/lib/permissions/assessment-scope"
 
 const updateSchema = z.object({
   status: z.enum(["draft", "in_progress", "completed"]).optional(),
@@ -38,6 +39,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     }
 
     const { id } = await params
+    if (!(await canActOnAssessment(session.user, id))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
     const [assessment, exercises] = await Promise.all([getPerformanceAssessmentById(id), getAssessmentExercises(id)])
 
     return NextResponse.json({ assessment, exercises })
@@ -55,6 +59,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     const { id } = await params
+    if (!(await canActOnAssessment(session.user, id))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
     const body = await request.json()
     const parsed = updateSchema.safeParse(body)
     if (!parsed.success) {
@@ -104,6 +111,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
 
     const { id } = await params
+    if (!(await canActOnAssessment(session.user, id))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
     const body = await request.json()
     const parsed = addExerciseSchema.safeParse(body)
     if (!parsed.success) {
@@ -141,6 +151,9 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     }
 
     const { id } = await params
+    if (!(await canActOnAssessment(session.user, id))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
     await deletePerformanceAssessment(id)
     return NextResponse.json({ success: true })
   } catch (error) {

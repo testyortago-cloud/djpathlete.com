@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { z } from "zod"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
+import { canViewClient, resolveClientScope } from "@/lib/permissions/client-scope"
 import {
   getAllPerformanceAssessments,
   createPerformanceAssessment,
@@ -42,7 +43,7 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const assessments = await getAllPerformanceAssessments()
+    const assessments = await getAllPerformanceAssessments(await resolveClientScope(session.user))
     return NextResponse.json(assessments)
   } catch (error) {
     console.error("Admin performance assessments GET error:", error)
@@ -66,6 +67,11 @@ export async function POST(request: Request) {
     }
 
     const { client_user_id, title, notes, exercises, is_template } = parsed.data
+
+    // A template has no client (client_user_id is dropped below), so only a client assessment is scoped.
+    if (!is_template && !(await canViewClient(session.user, client_user_id as string))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
 
     // Create the assessment (template = no specific client)
     const assessment = await createPerformanceAssessment({

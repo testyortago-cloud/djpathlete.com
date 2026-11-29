@@ -179,3 +179,27 @@ describe("every client-record route checks which client it is", () => {
     expect(missing).toEqual([])
   })
 })
+
+// The owner ruled on 2026-11-29 ("scope both to assigned clients") that
+// Performance Assessments and the program assign picker show and accept only a
+// teammate's assigned clients. Every route here takes a client id or an
+// assessment id, so each one must check the scope itself, as above.
+describe("every assessment and program-assign route checks which client it is", () => {
+  const SCOPE_CHECK = /\b(canViewClient|canActOnAssessment|resolveClientScope)\s*\(/
+  const PROGRAM_ROUTES = ["admin/programs/[id]/assign/route.ts", "admin/programs/[id]/give/route.ts"]
+  const scoped = ROUTES.filter(
+    (f) => f.rel.startsWith("admin/performance-assessments/") || PROGRAM_ROUTES.includes(f.rel),
+  )
+
+  it("finds them", () => {
+    expect(scoped.map((f) => f.rel)).toEqual(expect.arrayContaining(PROGRAM_ROUTES))
+    expect(scoped.length).toBeGreaterThanOrEqual(7)
+  })
+
+  it("each one calls a scope check", () => {
+    const missing = scoped
+      .filter((f) => !SCOPE_CHECK.test(code(readFileSync(join(API_DIR, f.rel), "utf8"))))
+      .map((f) => f.rel)
+    expect(missing).toEqual([])
+  })
+})

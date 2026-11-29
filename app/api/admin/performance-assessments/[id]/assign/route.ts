@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth"
 import { z } from "zod"
 import { createAssessmentFromTemplate } from "@/lib/db/performance-assessments"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
+import { applyClientScope, resolveClientScope } from "@/lib/permissions/client-scope"
 
 const uuidRegex = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
 
@@ -22,6 +23,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const parsed = schema.safeParse(body)
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid data", details: parsed.error.flatten() }, { status: 400 })
+    }
+
+    // One out-of-scope id refuses the whole request: never assign the allowed subset silently.
+    const requested = parsed.data.client_user_ids
+    if (applyClientScope(await resolveClientScope(session.user), requested).length !== requested.length) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
 
     const ids: string[] = []

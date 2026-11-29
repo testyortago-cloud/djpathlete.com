@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth"
 import { z } from "zod"
 import { updateAssessmentExercise, deleteAssessmentExercise } from "@/lib/db/performance-assessments"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
+import { canActOnAssessment } from "@/lib/permissions/assessment-scope"
 
 const updateSchema = z.object({
   video_path: z.string().nullable().optional(),
@@ -19,7 +20,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const { exerciseId } = await params
+    const { id, exerciseId } = await params
+    if (!(await canActOnAssessment(session.user, id, exerciseId))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
     const body = await request.json()
     const parsed = updateSchema.safeParse(body)
     if (!parsed.success) {
@@ -41,7 +45,10 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const { exerciseId } = await params
+    const { id, exerciseId } = await params
+    if (!(await canActOnAssessment(session.user, id, exerciseId))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
     await deleteAssessmentExercise(exerciseId)
     return NextResponse.json({ success: true })
   } catch (error) {

@@ -1,4 +1,5 @@
 import { requirePermission } from "@/lib/permissions/guard"
+import { applyClientScope, resolveClientScope } from "@/lib/permissions/client-scope"
 import { getClients } from "@/lib/db/users"
 import { getExercises } from "@/lib/db/exercises"
 import { CreatePerformanceAssessmentForm } from "@/components/admin/CreatePerformanceAssessmentForm"
@@ -8,9 +9,20 @@ import Link from "next/link"
 export const metadata = { title: "New Assessment | Admin | DJP Athlete" }
 
 export default async function NewPerformanceAssessmentPage() {
-  await requirePermission("form_reviews")
+  const session = await requirePermission("form_reviews")
 
-  const [clients, exercises] = await Promise.all([getClients(), getExercises()])
+  const [allClients, exercises, scope] = await Promise.all([
+    getClients(),
+    getExercises(),
+    resolveClientScope(session.user),
+  ])
+  const visible = new Set(
+    applyClientScope(
+      scope,
+      allClients.map((c) => c.id),
+    ),
+  )
+  const clients = allClients.filter((c) => visible.has(c.id))
 
   return (
     <div>

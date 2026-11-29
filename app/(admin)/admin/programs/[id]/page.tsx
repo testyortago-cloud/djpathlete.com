@@ -14,6 +14,8 @@ import { ProgramBuilder } from "@/components/admin/ProgramBuilder"
 import { ProgramFeedbackForm } from "@/components/admin/ProgramFeedbackForm"
 import { WeekAccessPanel } from "@/components/admin/WeekAccessPanel"
 import { getClientWeeks } from "@/lib/programs/client-weeks"
+import { requirePermission } from "@/lib/permissions/guard"
+import { applyClientScope, resolveClientScope } from "@/lib/permissions/client-scope"
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   try {
@@ -26,6 +28,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 export default async function ProgramBuilderPage({ params }: { params: Promise<{ id: string }> }) {
+  const session = await requirePermission("programs")
   const { id } = await params
 
   let program
@@ -35,13 +38,21 @@ export default async function ProgramBuilderPage({ params }: { params: Promise<{
     notFound()
   }
 
-  const [programExercises, exercises, clients, activeAssignments, activeAssignment] = await Promise.all([
+  const [programExercises, exercises, allClients, allActiveAssignments, activeAssignment, scope] = await Promise.all([
     getProgramExercises(id),
     getExercises(),
     getClients(),
     getActiveAssignmentsForProgram(id),
     getFirstActiveAssignmentForProgram(id),
+    resolveClientScope(session.user),
   ])
+
+  // A teammate sees and assigns only their own clients: the picker, who is on the program, and the week panel.
+  const visible = new Set(
+    applyClientScope(scope, [...allClients.map((c) => c.id), ...allActiveAssignments.map((a) => a.user_id)]),
+  )
+  const clients = allClients.filter((c) => visible.has(c.id))
+  const activeAssignments = allActiveAssignments.filter((a) => visible.has(a.user_id))
 
   // The week each client on this program is on (what their Workouts page opens on).
   const clientWeeks = await getClientWeeks(
@@ -71,7 +82,10 @@ export default async function ProgramBuilderPage({ params }: { params: Promise<{
         assignmentId: activeAssignment.id,
         clientId: activeAssignment.user_id,
         // Labels the per-client option in the block dialog. Falls back to
-        // "this client" in the dialog when the client is not in `clients`.
+        // "this client" in the dialog when the client is not in `clients`,
+        // which is how a teammate sees someone else's client: no name. The id
+        // stays, deliberately: without it a block meant for one client would
+        // become a block for everyone.
         clientName: (() => {
           const c = clients.find((client) => client.id === activeAssignment.user_id)
           return c ? `${c.first_name} ${c.last_name}`.trim() : undefined
