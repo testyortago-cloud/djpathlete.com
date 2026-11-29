@@ -47,12 +47,18 @@ const coach = staff({ contacts: true })
 /** Holds a DIFFERENT marketing permission — the control for every grant test. */
 const inboxOnly = staff({ leads: true })
 
+// /admin/sequences and the two SMS prefixes joined `contacts` in the registry
+// (each with its reason written there) without this list being updated, which
+// left the exact-match ratchet below red on main until 2026-11-29.
 const COACH_PATHS = [
   "/admin/contacts",
   "/admin/pipeline",
   "/admin/chat",
+  "/admin/sequences",
+  "/admin/sms",
   "/api/admin/contacts",
   "/api/admin/pipeline",
+  "/api/admin/sms",
 ] as const
 
 describe("the `contacts` permission exists and is grantable", () => {
@@ -298,7 +304,7 @@ describe("the Coach preset — the default path an owner takes", () => {
 })
 
 describe("the registry rows themselves", () => {
-  it("maps exactly the five prefixes, so a sixth cannot be added unnoticed", () => {
+  it("maps exactly the listed prefixes, so another cannot be added unnoticed", () => {
     const prefixes = PATH_PERMISSIONS.filter((r) => r.permission === "contacts")
       .map((r) => r.prefix)
       .sort()

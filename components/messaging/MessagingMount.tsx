@@ -13,7 +13,11 @@ export async function MessagingMount() {
   const session = await auth()
   if (!session?.user?.id) return null
 
-  const viewerRole = session.user.role === "admin" ? "admin" : "client"
+  // Only the owner and clients chat. Staff used to be mounted as "client",
+  // which opened a thread naming themselves as the client (2026-11-29).
+  const role = session.user.role
+  if (role !== "admin" && role !== "client") return null
+  const viewerRole = role
 
   return (
     <MessagingProvider viewerId={session.user.id} viewerRole={viewerRole}>

@@ -2,7 +2,7 @@
 //
 // __tests__/lib/permissions/admin-page-guards.test.ts
 //
-// A page the registry PROMISES to a teammate must not refuse them itself.
+// A page or route the registry PROMISES to a teammate must not refuse them itself.
 //
 // The proxy decides who reaches `/admin/<area>` from PATH_PERMISSIONS. A page
 // under that area can then call `requireAdmin()`, which lets the owner through
@@ -14,92 +14,105 @@
 // That is exactly what the owner's social-media teammate hit on 2026-09-25 in
 // the blog and newsletter editors. Nothing caught it because every page-level
 // test mocks the guard it expects to find; none of them asks which guard a page
-// SHOULD have. This one walks every admin page and layout and asks.
+// SHOULD have. This one walks every admin page, layout and API route and asks.
 //
-// KNOWN_OWNER_ONLY_PAGES is the debt that existed when this test was written:
-// pages under a mapped prefix that still call requireAdmin(). It is not an
-// allowlist to grow. Each needs the SAME check the blog fix needed — that the
-// routes the page calls already admit staff — before it can move to
-// requirePermission; team-media in particular reads /api/admin/team-videos,
-// which is in OWNER_ONLY_PREFIXES. The second test fails when an entry is
-// fixed and not removed, so the list cannot drift into describing the past.
+// 2026-11-29: the detector used to see only `requireAdmin()` calls. Most of the
+// mismatches were INLINE checks (`if (session.user.role !== "admin")
+// redirect(...)`), so 19 pages and 15 routes were invisible to it. The owner
+// asked for the guards to match the registry; they were fixed or the registry
+// was changed (AI assistant/templates, client chat and the Search Console
+// connect routes became owner-only), and both known lists below are empty.
+// They are ratchets: an entry is debt with its reason written down, and the
+// last test of each block fails when a listed file is fixed and not removed.
 
 import { describe, it, expect } from "vitest"
 import { readFileSync, readdirSync } from "node:fs"
 import { join, sep } from "node:path"
 import { resolvePathRequirement } from "@/lib/permissions/registry"
 
-const ADMIN_DIR = join(process.cwd(), "app", "(admin)", "admin")
+/** Comments name requireAdmin and `role !== "admin"` in prose; only code counts. */
+function code(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")
+}
 
-const KNOWN_OWNER_ONLY_PAGES: readonly string[] = [
-  "ai-assistant/page.tsx",
-  "ai-insights/page.tsx",
-  "ai-templates/page.tsx",
-  "ai-usage/page.tsx",
-  "clients/[id]/assessments/page.tsx",
-  "form-reviews/[id]/page.tsx",
-  "form-reviews/page.tsx",
-  "legal/[id]/page.tsx",
-  "legal/page.tsx",
-  "performance-assessments/[id]/page.tsx",
-  "performance-assessments/new/page.tsx",
-  "performance-assessments/page.tsx",
-  "team-media/[id]/page.tsx",
-  "team-media/page.tsx",
-]
+/**
+ * An owner-only guard: `requireAdmin()` from lib/auth-helpers (a local helper
+ * that happens to be named requireAdmin and wraps canAccessAdminPath is NOT
+ * one), or an inline `role !== "admin"` check.
+ */
+function hasOwnerOnlyGuard(source: string): boolean {
+  const c = code(source)
+  const importsHelper = /import\s*\{[^}]*\brequireAdmin\b[^}]*\}\s*from\s*["']@\/lib\/auth-helpers["']/.test(c)
+  return (importsHelper && /\brequireAdmin\s*\(/.test(c)) || /role\s*!==\s*["']admin["']/.test(c)
+}
+
+function walk(dir: string, keep: (rel: string) => boolean) {
+  return (readdirSync(dir, { recursive: true }) as string[])
+    .filter((rel) => keep(rel.split(sep).join("/")))
+    .map((rel) => ({ rel: rel.split(sep).join("/"), source: readFileSync(join(dir, rel), "utf8") }))
+}
 
 /** `blog/[id]/edit/page.tsx` → `/admin/blog/x/edit`. Route groups vanish; dynamic segments become a literal. */
-function routeFor(relFile: string): string {
-  const segments = relFile
-    .split(sep)
+function routeFor(base: string, rel: string): string {
+  const segments = rel
+    .split("/")
     .slice(0, -1)
     .filter((s) => !(s.startsWith("(") && s.endsWith(")")))
     .map((s) => (s.startsWith("[") ? "x" : s))
-  return ["/admin", ...segments].join("/")
+  return [base, ...segments].join("/")
 }
 
-/** Comments name requireAdmin in prose; only a call in code counts. */
-function callsRequireAdmin(source: string): boolean {
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")
-  return /\brequireAdmin\s*\(/.test(code)
-}
+const ADMIN_DIR = join(process.cwd(), "app", "(admin)", "admin")
+const PAGES = walk(ADMIN_DIR, (rel) => /(^|\/)(page|layout)\.tsx$/.test(rel)).map((f) => ({
+  rel: f.rel,
+  route: routeFor("/admin", f.rel),
+  ownerOnly: hasOwnerOnlyGuard(f.source),
+}))
 
-const GUARDED_FILES = (readdirSync(ADMIN_DIR, { recursive: true }) as string[])
-  .filter(
-    (f) => f.endsWith(`${sep}page.tsx`) || f.endsWith(`${sep}layout.tsx`) || f === "page.tsx" || f === "layout.tsx",
-  )
-  .map((rel) => ({
-    rel: rel.split(sep).join("/"),
-    route: routeFor(rel),
-    ownerOnlyGuard: callsRequireAdmin(readFileSync(join(ADMIN_DIR, rel), "utf8")),
-  }))
+// Admin API routes, plus the upload routes the registry maps (they sit outside
+// the proxy, so their own check is the ONLY guard).
+const API_DIR = join(process.cwd(), "app", "api")
+const ROUTES = walk(API_DIR, (rel) => /^(admin|upload|uploads)\/.*route\.ts$/.test(rel)).map((f) => ({
+  rel: f.rel,
+  route: routeFor("/api", f.rel),
+  ownerOnly: hasOwnerOnlyGuard(f.source),
+}))
+
+/** Pages under a staff-granted prefix that still refuse staff. Empty since 2026-11-29. */
+const KNOWN_OWNER_ONLY_PAGES: readonly string[] = []
+
+/** API routes under a staff-granted prefix that still refuse staff. Empty since 2026-11-29. */
+const KNOWN_OWNER_ONLY_ROUTES: readonly string[] = []
+
+const granted = (route: string) => resolvePathRequirement(route).kind === "permission"
 
 describe("admin page guards agree with the permission registry", () => {
-  it("walks a real tree", () => {
-    // Presence control: an empty walk would pass every assertion below.
-    expect(GUARDED_FILES.length).toBeGreaterThan(100)
-    expect(GUARDED_FILES.some((f) => f.rel === "blog/[id]/edit/page.tsx")).toBe(true)
-    // And the detector itself: the owner-only dashboard still uses requireAdmin.
-    expect(GUARDED_FILES.find((f) => f.rel === "dashboard/page.tsx")?.ownerOnlyGuard).toBe(true)
+  it("walks a real tree, and the detector sees both guard styles", () => {
+    // Presence controls: an empty walk, or a blind detector, passes everything below.
+    expect(PAGES.length).toBeGreaterThan(100)
+    expect(PAGES.some((f) => f.rel === "blog/[id]/edit/page.tsx")).toBe(true)
+    expect(PAGES.find((f) => f.rel === "dashboard/page.tsx")?.ownerOnly).toBe(true) // requireAdmin()
+    expect(PAGES.find((f) => f.rel === "messages/page.tsx")?.ownerOnly).toBe(true) // inline role check
+    expect(hasOwnerOnlyGuard('// role !== "admin" is prose\nconst x = 1')).toBe(false)
+    expect(
+      hasOwnerOnlyGuard("async function requireAdmin() { return canAccessAdminPath(u) }\nawait requireAdmin()"),
+    ).toBe(false)
   })
 
-  it("no page a teammate can be granted calls requireAdmin() — beyond the known list", () => {
-    const offenders = GUARDED_FILES.filter(
-      (f) => f.ownerOnlyGuard && resolvePathRequirement(f.route).kind === "permission",
-    )
+  it("no page a teammate can be granted refuses them — beyond the known list", () => {
+    const offenders = PAGES.filter((f) => f.ownerOnly && granted(f.route))
       .map((f) => f.rel)
       .filter((rel) => !KNOWN_OWNER_ONLY_PAGES.includes(rel))
-    // A new entry here: use requirePermission("<key>") from
-    // lib/permissions/guard, the key being whatever the route resolves to.
+    // A new entry here: use requirePermission("<key>") from lib/permissions/guard,
+    // the key being whatever the route resolves to — or, if the page cannot work
+    // for staff, make the path owner-only in the registry instead.
     expect(offenders).toEqual([])
   })
 
-  it("every entry on the known list is still a real offender", () => {
-    // Fails when a page is fixed (or moved, or deleted) and the list is not
-    // updated. Remove the entry; do not keep it "just in case".
+  it("every entry on the known page list is still a real offender", () => {
     const stale = KNOWN_OWNER_ONLY_PAGES.filter((rel) => {
-      const file = GUARDED_FILES.find((f) => f.rel === rel)
-      return !file || !file.ownerOnlyGuard || resolvePathRequirement(file.route).kind !== "permission"
+      const f = PAGES.find((p) => p.rel === rel)
+      return !f || !f.ownerOnly || !granted(f.route)
     })
     expect(stale).toEqual([])
   })
@@ -112,7 +125,34 @@ describe("admin page guards agree with the permission registry", () => {
       "newsletter/[id]/edit/page.tsx",
     ]) {
       expect(KNOWN_OWNER_ONLY_PAGES).not.toContain(rel)
-      expect(GUARDED_FILES.find((f) => f.rel === rel)?.ownerOnlyGuard).toBe(false)
+      expect(PAGES.find((f) => f.rel === rel)?.ownerOnly).toBe(false)
     }
+  })
+})
+
+describe("admin API route guards agree with the permission registry", () => {
+  it("walks a real tree", () => {
+    expect(ROUTES.length).toBeGreaterThan(200)
+    // Controls: still owner-only, and owner-only in the registry, so not offenders.
+    expect(ROUTES.find((f) => f.rel === "admin/ai-chat/route.ts")?.route).toBe("/api/admin/ai-chat")
+    expect(resolvePathRequirement("/api/admin/ai-chat").kind).toBe("owner_only")
+  })
+
+  it("no route a teammate can be granted refuses them — beyond the known list", () => {
+    const offenders = ROUTES.filter((f) => f.ownerOnly && granted(f.route))
+      .map((f) => f.rel)
+      .filter((rel) => !KNOWN_OWNER_ONLY_ROUTES.includes(rel))
+    // A new entry here: replace the role check with canAccessAdminPath(session.user)
+    // (pass `request` too for a route outside the proxy), or make the path
+    // owner-only in the registry if the route must stay the owner's.
+    expect(offenders).toEqual([])
+  })
+
+  it("every entry on the known route list is still a real offender", () => {
+    const stale = KNOWN_OWNER_ONLY_ROUTES.filter((rel) => {
+      const f = ROUTES.find((r) => r.rel === rel)
+      return !f || !f.ownerOnly || !granted(f.route)
+    })
+    expect(stale).toEqual([])
   })
 })

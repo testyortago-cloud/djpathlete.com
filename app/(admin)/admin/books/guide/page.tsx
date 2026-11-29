@@ -1,5 +1,4 @@
-import { auth } from "@/lib/auth"
-import { redirect } from "next/navigation"
+import { requirePermission } from "@/lib/permissions/guard"
 import Link from "next/link"
 import Image from "next/image"
 import {
@@ -275,8 +274,7 @@ function B({ children }: { children: React.ReactNode }) {
 }
 
 export default async function BooksGuidePage() {
-  const session = await auth()
-  if (session?.user?.role !== "admin") redirect("/login?callbackUrl=/admin/books/guide")
+  const session = await requirePermission("accounting")
 
   return (
     <div className="space-y-6 pb-16">

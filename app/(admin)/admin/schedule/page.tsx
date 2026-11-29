@@ -1,4 +1,4 @@
-import { auth } from "@/lib/auth"
+import { requirePermission } from "@/lib/permissions/guard"
 import { redirect } from "next/navigation"
 import { recurringSessionsEnabled } from "@/lib/packs/flags"
 import { ensureUpcomingSessions } from "@/lib/services/session-schedule"
@@ -29,8 +29,7 @@ export default async function SchedulePage({
 }: {
   searchParams: Promise<{ view?: string; anchor?: string }>
 }) {
-  const session = await auth()
-  if (session?.user?.role !== "admin") redirect("/login")
+  const session = await requirePermission("schedule")
   // Bookings, not the dashboard: the sidebar's Schedule link opens here, and with
   // the flag off this keeps the person inside the Schedule tabs.
   if (!(await recurringSessionsEnabled())) redirect("/admin/bookings")

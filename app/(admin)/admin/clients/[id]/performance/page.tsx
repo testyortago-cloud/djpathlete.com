@@ -1,5 +1,6 @@
-import { auth } from "@/lib/auth"
-import { redirect } from "next/navigation"
+import { notFound } from "next/navigation"
+import { requirePermission } from "@/lib/permissions/guard"
+import { canViewClient } from "@/lib/permissions/client-scope"
 import {
   getLatest,
   getReadinessTrend,
@@ -47,9 +48,14 @@ export default async function AdminPerformanceHubPage({
   params: Promise<{ id: string }>
   searchParams: Promise<{ tab?: string }>
 }) {
-  const session = await auth()
-  if (!session?.user?.id || session.user.role !== "admin") redirect("/login")
+  const session = await requirePermission("clients")
   const { id } = await params
+  // An unassigned client gets the same 404 as a missing one (see clients/[id]/page.tsx).
+  const visible = await canViewClient(
+    { id: session.user.id, role: session.user.role, permissions: session.user.permissions ?? {} },
+    id,
+  )
+  if (!visible) notFound()
   const { tab = "overview" } = await searchParams
 
   // Public test-report link for the preview panel. Mirrors the report's own

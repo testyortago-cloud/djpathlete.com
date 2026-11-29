@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
+import { canViewClient } from "@/lib/permissions/client-scope"
 import { injuryFormSchema } from "@/lib/validators/injury"
 import { update, getById, resolve } from "@/lib/db/injuries"
 import { recordAudit } from "@/lib/audit/record"
@@ -10,7 +11,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params
   const injury = await getById(id)
   if (!injury) return NextResponse.json({ error: "not_found" }, { status: 404 })
-  if (session.user.role !== "admin" && injury.client_user_id !== session.user.id) {
+  if (injury.client_user_id !== session.user.id &&
+    !(await canViewClient(
+      { id: session.user.id, role: session.user.role, permissions: session.user.permissions ?? {} },
+      injury.client_user_id,
+    ))) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 })
   }
   return NextResponse.json({ injury })
@@ -27,7 +32,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
   const existing = await getById(id)
   if (!existing) return NextResponse.json({ error: "not_found" }, { status: 404 })
-  if (session.user.role !== "admin" && existing.client_user_id !== session.user.id) {
+  if (existing.client_user_id !== session.user.id &&
+    !(await canViewClient(
+      { id: session.user.id, role: session.user.role, permissions: session.user.permissions ?? {} },
+      existing.client_user_id,
+    ))) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 })
   }
   if (body.action === "resolve" && parsed.data.date_resolved) {

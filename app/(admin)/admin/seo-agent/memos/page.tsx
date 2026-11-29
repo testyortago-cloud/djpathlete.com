@@ -1,8 +1,7 @@
+import { requirePermission } from "@/lib/permissions/guard"
 import type { ReactNode } from "react"
 import Link from "next/link"
-import { redirect } from "next/navigation"
 import { FileText, HelpCircle, Lightbulb, Link2, RefreshCw } from "lucide-react"
-import { auth } from "@/lib/auth"
 import { Button } from "@/components/ui/button"
 import { DataTableBadge, type DataTableBadgeTone } from "@/components/ui/data-table"
 import { MarkHandledButton, WriteDraftButton } from "@/components/admin/seo-agent/MemoActionButtons"
@@ -354,10 +353,7 @@ async function loadLookups(memos: SeoAgentMemo[], viewerId: string): Promise<Loo
 }
 
 export default async function SeoAgentMemosPage() {
-  const session = await auth()
-  if (!session?.user || session.user.role !== "admin") {
-    redirect("/login?callbackUrl=/admin/seo-agent/memos")
-  }
+  const session = await requirePermission("seo")
   const memos = await listMemos(25)
   const lk = await loadLookups(memos, session.user.id)
 

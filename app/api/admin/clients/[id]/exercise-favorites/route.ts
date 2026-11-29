@@ -4,24 +4,32 @@ import { adminExerciseFavoriteSchema } from "@/lib/validators/exercise-favorite"
 import { addFavorite, removeFavorite } from "@/lib/db/exercise-favorites"
 import { recordAudit } from "@/lib/audit/record"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
+import { canViewClient } from "@/lib/permissions/client-scope"
 
-async function requireAdmin() {
+/**
+ * The caller, when they may reach this path AND open this client's record.
+ * A staff member with `clients` reaches the path for every client; only their
+ * assigned clients pass the second check.
+ */
+async function requireClientActor(clientUserId: string) {
   const session = await auth()
-  const actorId = session?.user?.id as string | undefined
-  if (!actorId || !(await canAccessAdminPath(session?.user))) return null
-  return actorId
+  const user = session?.user
+  if (!user?.id || !(await canAccessAdminPath(user))) return null
+  const actor = { id: user.id, role: user.role, permissions: user.permissions ?? {} }
+  if (!(await canViewClient(actor, clientUserId))) return null
+  return actor
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const adminId = await requireAdmin()
-  if (!adminId) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   const { id: clientUserId } = await params
+  const actor = await requireClientActor(clientUserId)
+  if (!actor) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
 
   const parsed = adminExerciseFavoriteSchema.safeParse(await request.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 400 })
 
   try {
-    await addFavorite(clientUserId, parsed.data.exerciseId, { createdBy: adminId, source: "admin" })
+    await addFavorite(clientUserId, parsed.data.exerciseId, { createdBy: actor.id, source: "admin" })
   } catch {
     return NextResponse.json({ error: "Could not add favorite" }, { status: 500 })
   }
@@ -31,16 +39,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     category: "admin_write",
     target: { type: "user", id: clientUserId },
     metadata: { exercise_id: parsed.data.exerciseId, client_user_id: clientUserId, source: "admin" },
-    actor: { id: adminId, role: "admin" },
+    actor: { id: actor.id, role: actor.role },
     request,
   })
   return NextResponse.json({ ok: true })
 }
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const adminId = await requireAdmin()
-  if (!adminId) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   const { id: clientUserId } = await params
+  const actor = await requireClientActor(clientUserId)
+  if (!actor) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
 
   const parsed = adminExerciseFavoriteSchema.safeParse(await request.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 400 })
@@ -56,7 +64,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     category: "admin_write",
     target: { type: "user", id: clientUserId },
     metadata: { exercise_id: parsed.data.exerciseId, client_user_id: clientUserId, source: "admin" },
-    actor: { id: adminId, role: "admin" },
+    actor: { id: actor.id, role: actor.role },
     request,
   })
   return NextResponse.json({ ok: true })

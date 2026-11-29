@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
+import { canViewClient } from "@/lib/permissions/client-scope"
 import { trainingSessionFormSchema } from "@/lib/validators/training-session"
 import { update, deleteOne, getById } from "@/lib/db/training-sessions"
 import { runEvaluation } from "@/lib/coach-intel/run-evaluation"
@@ -12,7 +13,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const { id } = await params
   const existing = await getById(id)
   if (!existing) return NextResponse.json({ error: "not_found" }, { status: 404 })
-  if (session.user.role !== "admin" && existing.client_user_id !== session.user.id) {
+  if (
+    existing.client_user_id !== session.user.id &&
+    !(await canViewClient(
+      { id: session.user.id, role: session.user.role, permissions: session.user.permissions ?? {} },
+      existing.client_user_id,
+    ))
+  ) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 })
   }
   const body = await req.json()
@@ -70,7 +77,13 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   const { id } = await params
   const existing = await getById(id)
   if (!existing) return NextResponse.json({ error: "not_found" }, { status: 404 })
-  if (session.user.role !== "admin" && existing.client_user_id !== session.user.id) {
+  if (
+    existing.client_user_id !== session.user.id &&
+    !(await canViewClient(
+      { id: session.user.id, role: session.user.role, permissions: session.user.permissions ?? {} },
+      existing.client_user_id,
+    ))
+  ) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 })
   }
   await deleteOne(id)

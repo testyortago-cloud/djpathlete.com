@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation"
-import { requireAdmin } from "@/lib/auth-helpers"
+import { requirePermission } from "@/lib/permissions/guard"
 import { getSubmissionById } from "@/lib/db/team-video-submissions"
 import { getCurrentVersion, listVersionsForSubmission } from "@/lib/db/team-video-versions"
 import { listAuthorsForIds, listCommentsForSubmission } from "@/lib/db/team-video-comments"
@@ -17,7 +17,7 @@ interface Props {
 export const metadata = { title: "Team Video Review" }
 
 export default async function TeamVideoReviewPage({ params }: Props) {
-  await requireAdmin()
+  await requirePermission("social")
   const { id } = await params
   const submission = await getSubmissionById(id)
   if (!submission) notFound()

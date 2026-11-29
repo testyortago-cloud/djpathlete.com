@@ -1,4 +1,4 @@
-import { requireAdmin } from "@/lib/auth-helpers"
+import { requirePermission } from "@/lib/permissions/guard"
 import { getAllDocuments, getConsentCountsByDocument } from "@/lib/db/legal-documents"
 import { PageHeader } from "@/components/shared/PageHeader"
 import { LegalDocumentList } from "@/components/admin/LegalDocumentList"
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic"
 export const metadata = { title: "Legal Documents | DJP Athlete Admin" }
 
 export default async function AdminLegalPage() {
-  await requireAdmin()
+  await requirePermission("website")
 
   const [documents, consentCounts] = await Promise.all([getAllDocuments(), getConsentCountsByDocument()])
 

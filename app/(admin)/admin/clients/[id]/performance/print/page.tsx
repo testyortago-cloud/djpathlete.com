@@ -1,5 +1,6 @@
-import { auth } from "@/lib/auth"
-import { redirect } from "next/navigation"
+import { notFound } from "next/navigation"
+import { requirePermission } from "@/lib/permissions/guard"
+import { canViewClient } from "@/lib/permissions/client-scope"
 import { getUserById } from "@/lib/db/users"
 import { listByUser as listTests, getPRsByUser } from "@/lib/db/performance-tests"
 import { listByUser as listGoals } from "@/lib/db/athlete-goals"
@@ -47,9 +48,14 @@ export default async function AthleteResultPrintPage({
 }: {
   params: Promise<{ id: string }>
 }) {
-  const session = await auth()
-  if (!session?.user?.id || session.user.role !== "admin") redirect("/login")
+  const session = await requirePermission("clients")
   const { id } = await params
+  // An unassigned client gets the same 404 as a missing one (see clients/[id]/page.tsx).
+  const visible = await canViewClient(
+    { id: session.user.id, role: session.user.role, permissions: session.user.permissions ?? {} },
+    id,
+  )
+  if (!visible) notFound()
 
   const today = new Date().toISOString().slice(0, 10)
   const from = addDays(today, -(CHRONIC_WINDOW_DAYS + 7))

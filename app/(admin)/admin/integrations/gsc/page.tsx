@@ -7,9 +7,8 @@ import {
   DataTableRow,
 } from "@/components/ui/data-table"
 
-import { redirect } from "next/navigation"
 import Link from "next/link"
-import { auth } from "@/lib/auth"
+import { requirePermission } from "@/lib/permissions/guard"
 import { getGscProperty } from "@/lib/db/gsc-properties"
 import { getSetting } from "@/lib/db/system-settings"
 import { getGscStats, getRecentTopRows, getClickedRows, type RecentGscRow } from "@/lib/db/gsc-query-daily"
@@ -83,10 +82,11 @@ export default async function GscIntegrationPage({
 }: {
   searchParams: Promise<{ connected?: string; error?: string }>
 }) {
-  const session = await auth()
-  if (!session?.user || session.user.role !== "admin") {
-    redirect("/login?callbackUrl=/admin/integrations/gsc")
-  }
+  const session = await requirePermission("seo")
+  // Connect/Disconnect replace or drop the one site-wide token, and the cron
+  // toggles live on an owner-only page: owner decision 2026-11-29. The routes
+  // behind them (/api/admin/integrations) are owner-only in the registry too.
+  const isOwner = session.user.role === "admin"
   const params = await searchParams
 
   const [property, oauthBroken] = await Promise.all([getGscProperty(), getSetting<boolean>("gsc_oauth_broken", false)])
@@ -175,21 +175,27 @@ export default async function GscIntegrationPage({
             <p className="text-xs text-muted-foreground">
               The SEO agent stays idle until <code>distinctDates ≥ {WARM_UP_TARGET}</code>. GSC has a 2–4 day reporting
               lag, so the most recent days will lag the calendar.{" "}
-              <Link href="/admin/automation" className="text-primary underline">
-                Manage cron toggles
-              </Link>
+              {isOwner && (
+                <Link href="/admin/automation" className="text-primary underline">
+                  Manage cron toggles
+                </Link>
+              )}
             </p>
 
-            <form action="/api/admin/integrations/gsc/disconnect" method="post">
-              <Button type="submit" variant="destructive">
-                Disconnect
-              </Button>
-            </form>
+            {isOwner && (
+              <form action="/api/admin/integrations/gsc/disconnect" method="post">
+                <Button type="submit" variant="destructive">
+                  Disconnect
+                </Button>
+              </form>
+            )}
           </div>
-        ) : (
+        ) : isOwner ? (
           <Button asChild>
             <Link href="/api/admin/integrations/gsc/authorize">Connect Google Search Console</Link>
           </Button>
+        ) : (
+          <p className="text-sm text-muted-foreground">Not connected yet. The account owner connects it.</p>
         )}
       </section>
 
@@ -215,11 +221,17 @@ export default async function GscIntegrationPage({
 
       {property && recentRows.length === 0 && (
         <section className="rounded-md border bg-surface p-6 text-center text-sm text-muted-foreground">
-          No rows synced yet. The first nightly sync runs at 03:15 UTC. Or trigger a manual run from{" "}
-          <Link href="/admin/automation" className="text-primary underline">
-            /admin/automation
-          </Link>
-          .
+          No rows synced yet. The first nightly sync runs at 03:15 UTC.
+          {isOwner && (
+            <>
+              {" "}
+              Or trigger a manual run from{" "}
+              <Link href="/admin/automation" className="text-primary underline">
+                /admin/automation
+              </Link>
+              .
+            </>
+          )}
         </section>
       )}
     </div>

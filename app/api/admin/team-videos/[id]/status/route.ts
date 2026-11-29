@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
+import { canAccessAdminPath } from "@/lib/permissions/guard"
 import {
   getSubmissionById, setSubmissionStatus, approveSubmission, reopenSubmission,
 } from "@/lib/db/team-video-submissions"
@@ -20,7 +21,7 @@ export async function POST(
 ) {
   const session = await auth()
   if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  if (session.user.role !== "admin") return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await canAccessAdminPath(session.user))) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
 
   const { id } = await ctx.params
   const submission = await getSubmissionById(id)

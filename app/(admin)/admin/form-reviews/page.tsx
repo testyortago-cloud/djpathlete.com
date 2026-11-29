@@ -1,11 +1,11 @@
-import { requireAdmin } from "@/lib/auth-helpers"
+import { requirePermission } from "@/lib/permissions/guard"
 import { getAllFormReviews, getFormReviewCounts } from "@/lib/db/form-reviews"
 import { FormReviewList } from "@/components/admin/FormReviewList"
 
 export const metadata = { title: "Form Reviews | Admin | DJP Athlete" }
 
 export default async function AdminFormReviewsPage() {
-  await requireAdmin()
+  await requirePermission("form_reviews")
 
   let reviews: Awaited<ReturnType<typeof getAllFormReviews>> = []
   let counts = { pending: 0, in_progress: 0, reviewed: 0, total: 0 }

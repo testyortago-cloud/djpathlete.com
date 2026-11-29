@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
-import { requireAdmin } from "@/lib/auth-helpers"
+import { auth } from "@/lib/auth"
+import { canAccessAdminPath } from "@/lib/permissions/guard"
 import { affiliateProductInputSchema } from "@/lib/validators/shop-phase2"
 import { createAffiliateProduct } from "@/lib/db/shop-products"
 import { extractAsin } from "@/lib/shop/amazon"
@@ -20,7 +21,10 @@ export const POST = withAudit(
     },
   },
   async (req: Request) => {
-    await requireAdmin()
+    const session = await auth()
+    if (!session?.user?.id || !(await canAccessAdminPath(session.user))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
     const parsed = affiliateProductInputSchema.safeParse(await req.json())
     if (!parsed.success) {
       const flat = parsed.error.flatten()

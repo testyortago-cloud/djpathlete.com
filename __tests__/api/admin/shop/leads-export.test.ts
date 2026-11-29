@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from "vitest"
 import { GET } from "@/app/api/admin/shop/leads/export/route"
 
-vi.mock("@/lib/auth-helpers", () => ({
-  requireAdmin: vi.fn().mockResolvedValue({ id: "u1", role: "admin" }),
+vi.mock("@/lib/auth", () => ({
+  auth: vi.fn().mockResolvedValue({ user: { id: "u1", role: "admin" } }),
+}))
+vi.mock("@/lib/permissions/guard", () => ({
+  canAccessAdminPath: vi.fn().mockResolvedValue(true),
 }))
 
 describe("GET /api/admin/shop/leads/export", () => {

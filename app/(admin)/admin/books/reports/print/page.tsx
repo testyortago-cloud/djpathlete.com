@@ -1,5 +1,4 @@
-import { redirect } from "next/navigation"
-import { auth } from "@/lib/auth"
+import { requirePermission } from "@/lib/permissions/guard"
 import { loadReportBundle } from "@/lib/bookkeeping/report-data"
 import { listAllDocuments, listAssets } from "@/lib/db/bookkeeping"
 import {
@@ -73,8 +72,7 @@ function PnlBlock({ pnl }: { pnl: ProfitAndLoss }) {
 }
 
 export default async function AccountantPackPrintPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
-  const session = await auth()
-  if (!session?.user?.id || session.user.role !== "admin") redirect("/login")
+  await requirePermission("accounting")
 
   const sp = await searchParams
   const today = new Date().toISOString().slice(0, 10)

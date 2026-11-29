@@ -1,5 +1,4 @@
-import { auth } from "@/lib/auth"
-import { redirect } from "next/navigation"
+import { requireAdminPanelAccess } from "@/lib/permissions/guard"
 import Link from "next/link"
 import {
   Ticket,
@@ -68,8 +67,7 @@ function Tip({ children }: { children: React.ReactNode }) {
 }
 
 export default async function AdminGuidePage() {
-  const session = await auth()
-  if (session?.user?.role !== "admin") redirect("/login")
+  const session = await requireAdminPanelAccess()
 
   return (
     <div className="space-y-6 max-w-3xl">

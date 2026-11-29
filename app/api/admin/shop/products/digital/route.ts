@@ -1,6 +1,7 @@
 // app/api/admin/shop/products/digital/route.ts
 import { NextResponse } from "next/server"
-import { requireAdmin } from "@/lib/auth-helpers"
+import { auth } from "@/lib/auth"
+import { canAccessAdminPath } from "@/lib/permissions/guard"
 import { digitalProductInputSchema } from "@/lib/validators/shop-phase2"
 import { createDigitalProduct } from "@/lib/db/shop-products"
 import { withAudit } from "@/lib/audit/with-audit"
@@ -20,7 +21,10 @@ export const POST = withAudit(
     },
   },
   async (req: Request) => {
-    await requireAdmin()
+    const session = await auth()
+    if (!session?.user?.id || !(await canAccessAdminPath(session.user))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
     const parsed = digitalProductInputSchema.safeParse(await req.json())
     if (!parsed.success) {
       const flat = parsed.error.flatten()

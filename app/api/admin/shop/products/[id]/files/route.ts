@@ -1,6 +1,7 @@
 // app/api/admin/shop/products/[id]/files/route.ts
 import { NextResponse } from "next/server"
-import { requireAdmin } from "@/lib/auth-helpers"
+import { auth } from "@/lib/auth"
+import { canAccessAdminPath } from "@/lib/permissions/guard"
 import { attachFileToProduct } from "@/lib/db/shop-product-files"
 import { z } from "zod"
 
@@ -16,7 +17,10 @@ export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  await requireAdmin()
+  const session = await auth()
+  if (!session?.user?.id || !(await canAccessAdminPath(session.user))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
   const { id } = await params
   const parsed = body.safeParse(await req.json())
   if (!parsed.success) return NextResponse.json({ error: parsed.error }, { status: 400 })

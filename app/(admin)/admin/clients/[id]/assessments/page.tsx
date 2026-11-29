@@ -10,7 +10,8 @@ import {
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { ArrowLeft, ClipboardCheck, Activity, Calendar, Target, Video } from "lucide-react"
-import { requireAdmin } from "@/lib/auth-helpers"
+import { requirePermission } from "@/lib/permissions/guard"
+import { canViewClient } from "@/lib/permissions/client-scope"
 import { getUserById } from "@/lib/db/users"
 import { getAssessmentResultsByUser } from "@/lib/db/assessments"
 import { getPerformanceAssessmentsByClient } from "@/lib/db/performance-assessments"
@@ -40,8 +41,14 @@ function formatDate(dateString: string): string {
 }
 
 export default async function ClientAssessmentsPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireAdmin()
+  const session = await requirePermission("clients")
   const { id } = await params
+  // An unassigned client gets the same 404 as a missing one (see clients/[id]/page.tsx).
+  const visible = await canViewClient(
+    { id: session.user.id, role: session.user.role, permissions: session.user.permissions ?? {} },
+    id,
+  )
+  if (!visible) notFound()
 
   let user
   try {

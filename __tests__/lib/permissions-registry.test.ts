@@ -86,7 +86,9 @@ describe("resolvePathRequirement", () => {
     expect(resolvePathRequirement("/admin/team")).toEqual({ kind: "owner_only" })
     expect(resolvePathRequirement("/admin/team-media")).toEqual({ kind: "permission", permission: "social" })
     expect(resolvePathRequirement("/api/admin/team")).toEqual({ kind: "owner_only" })
-    expect(resolvePathRequirement("/api/admin/team-videos")).toEqual({ kind: "owner_only" })
+    // Opened to `social` on 2026-11-29 (owner decision); the owner-only
+    // /api/admin/team prefix above must not swallow it.
+    expect(resolvePathRequirement("/api/admin/team-videos")).toEqual({ kind: "permission", permission: "social" })
   })
 
   it("prefers the longest matching prefix", () => {

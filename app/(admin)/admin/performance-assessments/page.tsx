@@ -1,4 +1,4 @@
-import { requireAdmin } from "@/lib/auth-helpers"
+import { requirePermission } from "@/lib/permissions/guard"
 import {
   getAllPerformanceAssessments,
   getPerformanceAssessmentCounts,
@@ -16,7 +16,7 @@ import type { User } from "@/types/database"
 export const metadata = { title: "Performance Assessments | Admin | DJP Athlete" }
 
 export default async function AdminPerformanceAssessmentsPage() {
-  await requireAdmin()
+  await requirePermission("form_reviews")
 
   let assessments: Awaited<ReturnType<typeof getAllPerformanceAssessments>> = []
   let counts = { draft: 0, in_progress: 0, completed: 0, total: 0 }

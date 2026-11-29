@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
+import { canViewClient } from "@/lib/permissions/client-scope"
 import { z } from "zod"
 import { completeMilestone, getById } from "@/lib/db/injuries"
 
@@ -23,7 +24,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
   const existing = await getById(id)
   if (!existing) return NextResponse.json({ error: "not_found" }, { status: 404 })
-  if (session.user.role !== "admin" && existing.client_user_id !== session.user.id) {
+  if (
+    existing.client_user_id !== session.user.id &&
+    !(await canViewClient(
+      { id: session.user.id, role: session.user.role, permissions: session.user.permissions ?? {} },
+      existing.client_user_id,
+    ))
+  ) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 })
   }
   const injury = await completeMilestone(id, idx, parsed.data.completed_date, parsed.data.notes ?? undefined)

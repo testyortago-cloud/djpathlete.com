@@ -110,8 +110,10 @@ describe("Accounting how-to guide", () => {
     expect(source).toMatch(/lg:sticky/)
   })
 
-  it("is admin-gated", () => {
-    expect(source).toMatch(/session\?\.user\?\.role\s*!==\s*"admin"/)
-    expect(source).toContain("redirect(")
+  // The registry grants /admin/books to `accounting`; the page agreed only
+  // with itself (owner-only) until 2026-11-29.
+  it("is gated on the accounting permission, as the registry says", () => {
+    expect(source).toContain('requirePermission("accounting")')
+    expect(source).not.toMatch(/role\s*!==\s*"admin"/)
   })
 })

@@ -25,6 +25,13 @@ export async function listByUser(
   return data as RiskFlag[]
 }
 
+/** The flag's client, for the scope check before a write. Null when no such flag. */
+export async function getFlagClientId(id: string): Promise<string | null> {
+  const { data, error } = await getClient().from("risk_flags").select("client_user_id").eq("id", id).maybeSingle()
+  if (error) throw error
+  return (data?.client_user_id as string | undefined) ?? null
+}
+
 export async function getOpenByUser(clientUserId: string) {
   return listByUser(clientUserId, { status: "open" })
 }

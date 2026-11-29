@@ -1,10 +1,10 @@
-import { requireAdmin } from "@/lib/auth-helpers"
+import { requirePermission } from "@/lib/permissions/guard"
 import { AiUsageDashboard } from "@/components/admin/AiUsageDashboard"
 
 export const metadata = { title: "AI Usage | Admin | DJP Athlete" }
 
 export default async function AiUsagePage() {
-  await requireAdmin()
+  await requirePermission("ai_tools")
 
   return (
     <div>

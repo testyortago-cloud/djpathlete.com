@@ -1,4 +1,4 @@
-import { requireAdmin } from "@/lib/auth-helpers"
+import { requirePermission } from "@/lib/permissions/guard"
 import { notFound } from "next/navigation"
 import { getFormReviewById, getFormReviewMessages } from "@/lib/db/form-reviews"
 import { getSignedVideoUrl } from "@/lib/firebase-admin"
@@ -9,7 +9,7 @@ import Link from "next/link"
 export const metadata = { title: "Review Detail | Admin | DJP Athlete" }
 
 export default async function AdminFormReviewDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const session = await requireAdmin()
+  const session = await requirePermission("form_reviews")
   const { id } = await params
 
   let review: Awaited<ReturnType<typeof getFormReviewById>>

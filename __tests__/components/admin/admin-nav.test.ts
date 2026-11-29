@@ -337,12 +337,23 @@ describe("getAdminNav — where things live", () => {
     expect(labels).not.toContain("Messages")
   })
 
-  // AI Templates and AI Usage use `ai_tools`. Settings is owner-only, so they
-  // must NOT be moved there, or staff holding `ai_tools` lose them.
-  it("keeps AI Templates and Usage in a hub staff with ai_tools can open", () => {
+  // Owner decision 2026-11-29: the assistant's tools read every area with no
+  // permission filter, and templates are the agents' live prompts, so both are
+  // owner-only. `ai_tools` now opens the two read-only reports.
+  it("gives staff holding ai_tools the AI reports, not the assistant or templates", () => {
     const nav = getAdminNav({ contentStudioEnabled: false, actor: { role: "staff", permissions: { ai_tools: true } } })
+    const hrefs = getAllHrefs(nav)
+    expect(hrefs).toContain("/admin/ai-usage")
+    expect(hrefs).toContain("/admin/ai-insights")
+    expect(hrefs).not.toContain("/admin/ai-assistant")
+    expect(hrefs).not.toContain("/admin/ai-templates")
+    // The AI Assistant hub is left with one tab, so it becomes a plain "Usage" link.
+    expect(owner(nav, "/admin/ai-usage")).toMatchObject({ label: "Usage", href: "/admin/ai-usage" })
+  })
+
+  it("shows the owner the whole AI Assistant hub", () => {
+    const nav = getAdminNav({ contentStudioEnabled: false, actor: { role: "admin" } })
     expect(owner(nav, "/admin/ai-templates")?.label).toBe("AI Assistant")
-    expect(owner(nav, "/admin/ai-usage")?.label).toBe("AI Assistant")
   })
 })
 
@@ -425,10 +436,21 @@ describe("filterNavForActor — the texts inbox is gated on `contacts`", () => {
     expect(hrefs({ role: "staff", permissions: { contacts: true } })).toContain("/admin/sms")
   })
 
-  it("hides it from staff holding only messages", () => {
-    const visible = hrefs({ role: "staff", permissions: { messages: true } })
+  // Was the `messages` actor: that key is gone (client chat is owner-only since
+  // 2026-11-29), so the control is now `leads`, which opens the Email tab of the
+  // same Inbox hub and must not open Texts.
+  it("hides it from staff holding only leads", () => {
+    const visible = hrefs({ role: "staff", permissions: { leads: true } })
     expect(visible).not.toContain("/admin/sms")
-    expect(visible).toContain("/admin/messages")
+    expect(visible).toContain("/admin/inbox")
+  })
+
+  it("never shows client chat to staff: it is owner-only", () => {
+    expect(resolvePathRequirement("/admin/messages")).toEqual({ kind: "owner_only" })
+    const everything = Object.fromEntries(
+      ["clients", "contacts", "schedule", "leads", "form_reviews"].map((k) => [k, true]),
+    )
+    expect(hrefs({ role: "staff", permissions: everything })).not.toContain("/admin/messages")
   })
 
   it("hides it from staff holding nothing", () => {

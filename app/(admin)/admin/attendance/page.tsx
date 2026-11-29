@@ -1,5 +1,4 @@
-import { auth } from "@/lib/auth"
-import { redirect } from "next/navigation"
+import { requirePermission } from "@/lib/permissions/guard"
 import Link from "next/link"
 import { Building2 } from "lucide-react"
 import {
@@ -37,8 +36,7 @@ export default async function AttendancePage({
 }: {
   searchParams: Promise<{ month?: string }>
 }) {
-  const session = await auth()
-  if (session?.user?.role !== "admin") redirect("/login")
+  const session = await requirePermission("schedule")
 
   const params = await searchParams
   // An unparseable ?month= falls back to this month rather than throwing — a

@@ -3,6 +3,17 @@ import { auth } from "@/lib/auth"
 import { athleteGoalFormSchema } from "@/lib/validators/athlete-goal"
 import { archive, getById, markAchieved, update } from "@/lib/db/athlete-goals"
 import { withAudit } from "@/lib/audit/with-audit"
+import { canViewClient } from "@/lib/permissions/client-scope"
+import type { PermissionMap } from "@/lib/permissions/registry"
+
+/** The athlete themselves, or anyone allowed to open that athlete's record. */
+async function mayEditGoal(
+  user: { id: string; role: string; permissions?: PermissionMap },
+  goalClientId: string,
+): Promise<boolean> {
+  if (goalClientId === user.id) return true
+  return canViewClient({ id: user.id, role: user.role, permissions: user.permissions ?? {} }, goalClientId)
+}
 
 export const PATCH = withAudit(
   {
@@ -20,7 +31,7 @@ export const PATCH = withAudit(
     const { id } = await params
     const existing = await getById(id)
     if (!existing) return NextResponse.json({ error: "not_found" }, { status: 404 })
-    if (session.user.role !== "admin" && existing.client_user_id !== session.user.id) {
+    if (!(await mayEditGoal(session.user, existing.client_user_id))) {
       return NextResponse.json({ error: "forbidden" }, { status: 403 })
     }
     const body = await req.json()
@@ -57,7 +68,7 @@ export const DELETE = withAudit(
     const { id } = await params
     const existing = await getById(id)
     if (!existing) return NextResponse.json({ error: "not_found" }, { status: 404 })
-    if (session.user.role !== "admin" && existing.client_user_id !== session.user.id) {
+    if (!(await mayEditGoal(session.user, existing.client_user_id))) {
       return NextResponse.json({ error: "forbidden" }, { status: 403 })
     }
     await archive(id)

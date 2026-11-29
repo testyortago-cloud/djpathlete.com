@@ -1,4 +1,4 @@
-import { requireAdmin } from "@/lib/auth-helpers"
+import { requirePermission } from "@/lib/permissions/guard"
 import { listAllSubmissions } from "@/lib/db/team-video-submissions"
 import { countOpenNotesOnCurrentVersions } from "@/lib/db/team-video-comments"
 import { TeamVideoTable } from "@/components/admin/team-videos/TeamVideoTable"
@@ -6,7 +6,7 @@ import { TeamVideoTable } from "@/components/admin/team-videos/TeamVideoTable"
 export const metadata = { title: "Team Media" }
 
 export default async function TeamVideosPage() {
-  await requireAdmin()
+  await requirePermission("social")
   const submissions = await listAllSubmissions()
   const openNotes = Object.fromEntries(
     await countOpenNotesOnCurrentVersions(submissions.map((s) => s.id)),

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
-import { requireAdmin } from "@/lib/auth-helpers"
+import { auth } from "@/lib/auth"
+import { canAccessAdminPath } from "@/lib/permissions/guard"
 import { getLead, markLeadFailed, markLeadSynced } from "@/lib/db/shop-leads"
 import { addContactToAudience } from "@/lib/shop/resend-audience"
 import { getProductById } from "@/lib/db/shop-products"
@@ -8,7 +9,10 @@ export async function POST(
   _req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  await requireAdmin()
+  const session = await auth()
+  if (!session?.user?.id || !(await canAccessAdminPath(session.user))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
   const { id } = await params
   const lead = await getLead(id)
   if (!lead) return NextResponse.json({ error: "not found" }, { status: 404 })

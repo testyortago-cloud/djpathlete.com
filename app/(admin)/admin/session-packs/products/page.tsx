@@ -1,13 +1,11 @@
-import { auth } from "@/lib/auth"
-import { redirect } from "next/navigation"
+import { requirePermission } from "@/lib/permissions/guard"
 import { listAllProducts } from "@/lib/db/session-pack-products"
 import { ProductCatalogueManager } from "@/components/admin/packs/ProductCatalogueManager"
 
 export const metadata = { title: "Session Pack Catalogue" }
 
 export default async function PackCataloguePage() {
-  const session = await auth()
-  if (session?.user?.role !== "admin") redirect("/login")
+  const session = await requirePermission("commerce")
   const products = await listAllProducts()
 
   return (

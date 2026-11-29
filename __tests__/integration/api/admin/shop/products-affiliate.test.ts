@@ -2,8 +2,11 @@ import { describe, expect, it, vi, afterAll } from "vitest"
 import { POST } from "@/app/api/admin/shop/products/affiliate/route"
 import { TestCleanup } from "../../../_helpers/cleanup"
 
-vi.mock("@/lib/auth-helpers", () => ({
-  requireAdmin: vi.fn().mockResolvedValue({ id: "u1", role: "admin" }),
+vi.mock("@/lib/auth", () => ({
+  auth: vi.fn().mockResolvedValue({ user: { id: "u1", role: "admin" } }),
+}))
+vi.mock("@/lib/permissions/guard", () => ({
+  canAccessAdminPath: vi.fn().mockResolvedValue(true),
 }))
 
 const cleanup = new TestCleanup()

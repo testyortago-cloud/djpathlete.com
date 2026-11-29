@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
+import { canAccessAdminPath } from "@/lib/permissions/guard"
 import { getCommentById, resolveComment, reopenComment } from "@/lib/db/team-video-comments"
 
 export async function POST(
@@ -8,7 +9,7 @@ export async function POST(
 ) {
   const session = await auth()
   if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  if (session.user.role !== "admin") return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await canAccessAdminPath(session.user))) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
 
   const { commentId } = await ctx.params
   const comment = await getCommentById(commentId)

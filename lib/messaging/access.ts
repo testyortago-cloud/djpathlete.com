@@ -34,14 +34,22 @@ export async function resolveParticipant(
   if (session?.user?.role === "admin") {
     return { role: "admin", userId, conversation }
   }
-  if (conversation.client_user_id === userId) {
+  // Role checked too: before 2026-11-29 staff were sorted as clients and got
+  // threads naming themselves as the client. Those rows must not stay usable.
+  if (session?.user?.role === "client" && conversation.client_user_id === userId) {
     return { role: "client", userId, conversation }
   }
   return null
 }
 
-/** The viewer's side of any conversation, without loading one. */
+/**
+ * The viewer's side of any conversation, without loading one. Only the owner
+ * and clients have one: the chat is coach-to-client and owner-only on the
+ * coach side, so staff and editors get null (every caller answers 401/403).
+ */
 export function sideForSession(session: SessionLike | null): MessageSenderRole | null {
   if (!session?.user?.id) return null
-  return session.user.role === "admin" ? "admin" : "client"
+  if (session.user.role === "admin") return "admin"
+  if (session.user.role === "client") return "client"
+  return null
 }

@@ -1,7 +1,8 @@
 import Link from "next/link"
-import { redirect, notFound } from "next/navigation"
+import { notFound } from "next/navigation"
 import { ArrowLeft } from "lucide-react"
-import { auth } from "@/lib/auth"
+import { requirePermission } from "@/lib/permissions/guard"
+import { canViewClient } from "@/lib/permissions/client-scope"
 import { getTestHistory } from "@/lib/db/performance-tests"
 import { TEST_TYPES, TEST_TYPE_LABELS } from "@/lib/validators/performance-test"
 import { otherSide, sidesLabel } from "@/lib/coach-intel/test-cards"
@@ -30,9 +31,14 @@ export default async function AdminPerformanceTestTypePage({
 }: {
   params: Promise<{ id: string; testType: string }>
 }) {
-  const session = await auth()
-  if (!session?.user?.id || session.user.role !== "admin") redirect("/login")
+  const session = await requirePermission("clients")
   const { id, testType } = await params
+  // An unassigned client gets the same 404 as a missing one (see clients/[id]/page.tsx).
+  const visible = await canViewClient(
+    { id: session.user.id, role: session.user.role, permissions: session.user.permissions ?? {} },
+    id,
+  )
+  if (!visible) notFound()
   if (!(TEST_TYPES as readonly string[]).includes(testType)) notFound()
   const type = testType as (typeof TEST_TYPES)[number]
   const partner = otherSide(type)

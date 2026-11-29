@@ -5,6 +5,7 @@ import { upsert, listByUser } from "@/lib/db/training-sessions"
 import { runEvaluation } from "@/lib/coach-intel/run-evaluation"
 import { checkGoals } from "@/lib/coach-intel/check-goals"
 import { recordAudit } from "@/lib/audit/record"
+import { canViewClient } from "@/lib/permissions/client-scope"
 
 export async function GET(req: Request) {
   const session = await auth()
@@ -26,8 +27,17 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "validation", issues: parsed.error.issues }, { status: 400 })
   }
-  const clientUserId =
-    session.user.role === "admin" && body.client_user_id ? (body.client_user_id as string) : session.user.id
+  // Filing for someone else needs the right to open their record. Refuse
+  // rather than fall back to the caller's own id, which saved a staff member's
+  // session (and ran the evaluation and goal checks) under the staff member.
+  let clientUserId = session.user.id
+  if (body.client_user_id && body.client_user_id !== session.user.id) {
+    const actor = { id: session.user.id, role: session.user.role, permissions: session.user.permissions ?? {} }
+    if (!(await canViewClient(actor, body.client_user_id))) {
+      return NextResponse.json({ error: "forbidden" }, { status: 403 })
+    }
+    clientUserId = body.client_user_id as string
+  }
 
   const result = await upsert(clientUserId, parsed.data)
 

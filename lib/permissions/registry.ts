@@ -33,7 +33,6 @@ export type BooleanPermissionKey =
   | "programs"
   | "schedule"
   | "form_reviews"
-  | "messages"
   | "blog"
   | "social"
   | "website"
@@ -147,13 +146,6 @@ export const PERMISSIONS: readonly PermissionDef[] = [
     group: "coaching",
     kind: "boolean",
   },
-  {
-    key: "messages",
-    label: "Client Messages",
-    description: "The coach-to-client chat.",
-    group: "coaching",
-    kind: "boolean",
-  },
 
   // -- Marketing -------------------------------------------------------------
   {
@@ -233,7 +225,7 @@ export const PERMISSIONS: readonly PermissionDef[] = [
   {
     key: "ai_tools",
     label: "AI Tools",
-    description: "AI assistant, insights and templates. Uses paid API credit.",
+    description: "AI Insights and AI Usage reports. The assistant and templates are owner-only.",
     group: "tools",
     kind: "boolean",
   },
@@ -286,7 +278,6 @@ export const PRESETS: readonly PresetDef[] = [
       programs: true,
       schedule: true,
       form_reviews: true,
-      messages: true,
     },
   },
   {
@@ -323,7 +314,6 @@ export const PRESETS: readonly PresetDef[] = [
     permissions: {
       clients: true,
       schedule: true,
-      messages: true,
       leads: true,
     },
   },
@@ -391,7 +381,6 @@ export const OWNER_ONLY_PREFIXES: readonly string[] = [
   "/api/admin/ads",
   "/api/admin/users",
   "/api/admin/team",
-  "/api/admin/team-videos",
   "/api/admin/audit-logs",
   "/api/admin/automation",
   "/api/admin/platform-connections",
@@ -400,6 +389,22 @@ export const OWNER_ONLY_PREFIXES: readonly string[] = [
   "/api/admin/output-sports",
   "/api/admin/reset-data",
   "/api/admin/internal",
+  // Owner decisions, 2026-11-29 (the page-guards audit):
+  // - The AI assistant's tools read every area (revenue, household books, Ads)
+  //   with no permission filter, and its memory spans users; templates are the
+  //   live prompts the agents run on. Owner-only until the tools are filtered.
+  // - The coach-to-client chat models only the owner: a staff member was
+  //   treated as a CLIENT and given a thread with themselves. Owner-only, and
+  //   the `messages` key is gone, as `ads` went: a key with no page is a lie.
+  // - Search Console connect/disconnect replaces or drops the one site-wide
+  //   token. Staff holding `seo` still see the data at /admin/integrations/gsc.
+  "/admin/ai-assistant",
+  "/admin/ai-templates",
+  "/api/admin/ai-chat",
+  "/api/admin/ai-templates",
+  "/admin/messages",
+  "/api/admin/messages",
+  "/api/admin/integrations",
 ] as const
 
 /** Reachable by any signed-in staff member regardless of permissions. */
@@ -452,8 +457,8 @@ export const PATH_PERMISSIONS: readonly PathRule[] = [
 
   // SMS threads are contact history of the same sensitivity as /admin/chat
   // and /admin/sequences, which `contacts` already owns. Deliberately NOT
-  // the `messages` key — that is the coach-to-client chat, and granting it
-  // must not also grant the ability to text a lead. No new key is minted:
+  // the coach-to-client chat, which is owner-only: whoever may chat with
+  // clients must not thereby be able to text a lead. No new key is minted:
   // hasPermission falls through to the tiered branch on an unknown key and
   // GRANTS, so an unused key is a hazard.
   { prefix: "/admin/sms", permission: "contacts" },
@@ -477,9 +482,6 @@ export const PATH_PERMISSIONS: readonly PathRule[] = [
   { prefix: "/api/admin/form-reviews", permission: "form_reviews" },
   { prefix: "/api/admin/performance-assessments", permission: "form_reviews" },
   { prefix: "/api/admin/questionnaires", permission: "form_reviews" },
-
-  { prefix: "/admin/messages", permission: "messages" },
-  { prefix: "/api/admin/messages", permission: "messages" },
 
   // -- Marketing -------------------------------------------------------------
   { prefix: "/admin/blog", permission: "blog" },
@@ -512,6 +514,9 @@ export const PATH_PERMISSIONS: readonly PathRule[] = [
   { prefix: "/api/admin/content-studio", permission: "social" },
   { prefix: "/api/admin/videos", permission: "social" },
   { prefix: "/api/admin/media-assets", permission: "social" },
+  // Was owner-only until 2026-11-29, which left /admin/team-media (granted to
+  // `social`) showing teammates buttons that all failed. Owner decision: open.
+  { prefix: "/api/admin/team-videos", permission: "social" },
 
   { prefix: "/admin/marketing", permission: "website" },
   { prefix: "/admin/legal", permission: "website" },
@@ -535,7 +540,6 @@ export const PATH_PERMISSIONS: readonly PathRule[] = [
   { prefix: "/admin/integrations/gsc", permission: "seo" },
   { prefix: "/admin/seo-agent", permission: "seo" },
   { prefix: "/admin/strategy", permission: "seo" },
-  { prefix: "/api/admin/integrations", permission: "seo" },
   { prefix: "/api/admin/strategy", permission: "seo" },
   { prefix: "/api/admin/indexnow", permission: "seo" },
 
@@ -566,18 +570,18 @@ export const PATH_PERMISSIONS: readonly PathRule[] = [
   { prefix: "/api/admin/memberships", permission: "commerce" },
   { prefix: "/api/admin/sessions/fees", permission: "commerce" },
   { prefix: "/api/admin/events", permission: "commerce" },
+  // Read only by the routes themselves — see the note above /api/upload/blog-image.
+  // Both rows: matching is segment-aware, so /api/uploads/shop does not cover shop-pdf.
+  { prefix: "/api/uploads/shop", permission: "commerce" },
+  { prefix: "/api/uploads/shop-pdf", permission: "commerce" },
 
   { prefix: "/admin/analytics", permission: "analytics" },
   { prefix: "/api/admin/analytics", permission: "analytics" },
 
   // -- Tools -----------------------------------------------------------------
-  { prefix: "/admin/ai-assistant", permission: "ai_tools" },
   { prefix: "/admin/ai-insights", permission: "ai_tools" },
-  { prefix: "/admin/ai-templates", permission: "ai_tools" },
   { prefix: "/admin/ai-usage", permission: "ai_tools" },
   { prefix: "/api/admin/ai", permission: "ai_tools" },
-  { prefix: "/api/admin/ai-chat", permission: "ai_tools" },
-  { prefix: "/api/admin/ai-templates", permission: "ai_tools" },
 ] as const
 
 /**
@@ -714,7 +718,6 @@ const HOME_PRIORITY: readonly { permission: PermissionKey; path: string }[] = [
   { permission: "clients", path: "/admin/clients" },
   { permission: "contacts", path: "/admin/contacts" },
   { permission: "schedule", path: "/admin/schedule" },
-  { permission: "messages", path: "/admin/messages" },
   { permission: "leads", path: "/admin/inbox" },
   { permission: "programs", path: "/admin/programs" },
   { permission: "form_reviews", path: "/admin/form-reviews" },
@@ -727,7 +730,7 @@ const HOME_PRIORITY: readonly { permission: PermissionKey; path: string }[] = [
   { permission: "payments", path: "/admin/payments" },
   { permission: "commerce", path: "/admin/shop/products" },
   { permission: "analytics", path: "/admin/analytics" },
-  { permission: "ai_tools", path: "/admin/ai-assistant" },
+  { permission: "ai_tools", path: "/admin/ai-insights" },
 ] as const
 
 export const NO_ACCESS_PATH = "/admin/no-access"

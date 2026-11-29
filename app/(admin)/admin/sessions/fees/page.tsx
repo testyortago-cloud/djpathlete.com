@@ -1,4 +1,4 @@
-import { auth } from "@/lib/auth"
+import { requirePermission } from "@/lib/permissions/guard"
 import { redirect } from "next/navigation"
 import { recurringSessionsEnabled, noShowFeeCents, lateCancelFeeCents, cancelWindowHours } from "@/lib/packs/flags"
 import { listFeeCharges } from "@/lib/db/session-fee-charges"
@@ -7,8 +7,7 @@ import { FeesManager } from "@/components/admin/billing/FeesManager"
 export const metadata = { title: "Session Fees" }
 
 export default async function SessionFeesPage() {
-  const session = await auth()
-  if (session?.user?.role !== "admin") redirect("/login")
+  const session = await requirePermission("commerce")
   if (!(await recurringSessionsEnabled())) redirect("/admin/dashboard")
 
   const [noShow, late, windowH, charges] = await Promise.all([

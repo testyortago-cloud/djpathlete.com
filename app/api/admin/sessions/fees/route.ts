@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth"
 import { getSetting, setSetting } from "@/lib/db/system-settings"
 import { NO_SHOW_FEE_CENTS_KEY, LATE_CANCEL_FEE_CENTS_KEY, CANCEL_WINDOW_HOURS_KEY } from "@/lib/packs/flags"
 import { listFeeCharges } from "@/lib/db/session-fee-charges"
+import { canAccessAdminPath } from "@/lib/permissions/guard"
 
 const configSchema = z.object({
   noShowFeeCents: z.number().int().nonnegative(),
@@ -11,14 +12,15 @@ const configSchema = z.object({
   cancelWindowHours: z.number().int().nonnegative().max(168),
 })
 
-async function requireAdmin() {
+/** Admin, or staff holding the permission the registry maps this path to (commerce). */
+async function requireAccess() {
   const session = await auth()
-  return session?.user?.id && session.user.role === "admin" ? session : null
+  return session?.user?.id && (await canAccessAdminPath(session.user)) ? session : null
 }
 
 /** GET — current fee config + recent charges. */
 export async function GET() {
-  if (!(await requireAdmin())) return NextResponse.json({ error: "Unauthorized" }, { status: 403 })
+  if (!(await requireAccess())) return NextResponse.json({ error: "Unauthorized" }, { status: 403 })
   const [noShow, late, windowH, charges] = await Promise.all([
     getSetting<number>(NO_SHOW_FEE_CENTS_KEY, 0),
     getSetting<number>(LATE_CANCEL_FEE_CENTS_KEY, 0),
@@ -33,7 +35,7 @@ export async function GET() {
 
 /** POST — update fee config. */
 export async function POST(request: Request) {
-  const session = await requireAdmin()
+  const session = await requireAccess()
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 403 })
   const parsed = configSchema.safeParse(await request.json())
   if (!parsed.success) return NextResponse.json({ error: "Invalid config" }, { status: 400 })

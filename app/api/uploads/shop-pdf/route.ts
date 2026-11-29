@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
-import { requireAdmin } from "@/lib/auth-helpers"
+import { auth } from "@/lib/auth"
+import { canAccessAdminPath } from "@/lib/permissions/guard"
 import { getPrivateBucket } from "@/lib/firebase-admin"
 import crypto from "node:crypto"
 
@@ -12,7 +13,13 @@ const ALLOWED_MIMES = new Set([
 const MAX_BYTES = 500 * 1024 * 1024 // 500 MB
 
 export async function POST(req: Request) {
-  await requireAdmin()
+  const session = await auth()
+  // /api/uploads is outside the proxy matcher, so there is no path stamp and
+  // this check is the only guard: pass the request so the registry evaluates
+  // this route's own path.
+  if (!session?.user?.id || !(await canAccessAdminPath(session.user, req))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
 
   const formData = await req.formData()
   const file = formData.get("file")

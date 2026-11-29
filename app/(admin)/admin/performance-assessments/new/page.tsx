@@ -1,4 +1,4 @@
-import { requireAdmin } from "@/lib/auth-helpers"
+import { requirePermission } from "@/lib/permissions/guard"
 import { getClients } from "@/lib/db/users"
 import { getExercises } from "@/lib/db/exercises"
 import { CreatePerformanceAssessmentForm } from "@/components/admin/CreatePerformanceAssessmentForm"
@@ -8,7 +8,7 @@ import Link from "next/link"
 export const metadata = { title: "New Assessment | Admin | DJP Athlete" }
 
 export default async function NewPerformanceAssessmentPage() {
-  await requireAdmin()
+  await requirePermission("form_reviews")
 
   const [clients, exercises] = await Promise.all([getClients(), getExercises()])
 

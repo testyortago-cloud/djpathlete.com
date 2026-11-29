@@ -2,13 +2,17 @@ import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { randomBytes } from "node:crypto"
 import { getAdminStorage } from "@/lib/firebase-admin"
+import { canAccessAdminPath } from "@/lib/permissions/guard"
 
 const MAX_BYTES = 5 * 1024 * 1024
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"])
 
 export async function POST(request: Request) {
   const session = await auth()
-  if (!session?.user?.id || session.user.role !== "admin") {
+  // /api/uploads is outside the proxy matcher, so there is no path stamp and
+  // this check is the only guard: pass the request so the registry evaluates
+  // this route's own path.
+  if (!session?.user?.id || !(await canAccessAdminPath(session.user, request))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 

@@ -1,4 +1,4 @@
-import { auth } from "@/lib/auth"
+import { requirePermission } from "@/lib/permissions/guard"
 import { redirect } from "next/navigation"
 import { sessionMembershipsEnabled } from "@/lib/packs/flags"
 import { listAllMembershipPlans } from "@/lib/db/membership-plans"
@@ -7,8 +7,7 @@ import { MembershipPlansManager } from "@/components/admin/billing/MembershipPla
 export const metadata = { title: "Membership Plans" }
 
 export default async function MembershipPlansPage() {
-  const session = await auth()
-  if (session?.user?.role !== "admin") redirect("/login")
+  await requirePermission("commerce")
   if (!(await sessionMembershipsEnabled())) redirect("/admin/dashboard")
   const plans = await listAllMembershipPlans()
 

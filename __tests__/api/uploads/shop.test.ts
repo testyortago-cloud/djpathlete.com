@@ -9,6 +9,11 @@ vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
 }))
 
+const canAccessAdminPathMock = vi.fn()
+vi.mock("@/lib/permissions/guard", () => ({
+  canAccessAdminPath: (...a: unknown[]) => canAccessAdminPathMock(...a),
+}))
+
 const mockSave = vi.fn()
 const mockMakePublic = vi.fn()
 const mockFile = vi.fn(() => ({ save: mockSave, makePublic: mockMakePublic }))
@@ -30,13 +35,15 @@ const mockAuth = vi.mocked(auth)
 
 beforeEach(() => {
   vi.clearAllMocks()
+  canAccessAdminPathMock.mockResolvedValue(true)
   mockSave.mockResolvedValue(undefined)
   mockMakePublic.mockResolvedValue(undefined)
 })
 
-function makeFormData(file?: File): FormData {
+function makeFormData(file?: NodeFile): FormData {
   const fd = new FormData()
-  if (file) fd.append("file", file)
+  // node:buffer's File is the runtime's real File; only the DOM lib's type disagrees.
+  if (file) fd.append("file", file as unknown as Blob)
   return fd
 }
 
@@ -57,11 +64,33 @@ describe("POST /api/uploads/shop", () => {
     expect(body.error).toBe("Forbidden")
   })
 
-  it("returns 403 when the user is not an admin", async () => {
+  it("returns 403 when the registry guard refuses (e.g. a client)", async () => {
     mockAuth.mockResolvedValue({ user: { id: "user-1", role: "client" } } as never)
+    canAccessAdminPathMock.mockResolvedValue(false)
     const fd = makeFormData(new NodeFile([Buffer.from("hi")], "x.png", { type: "image/png" }))
     const res = await POST(makeRequest(fd))
     expect(res.status).toBe(403)
+  })
+
+  it("lets staff upload when the registry grants this route's own path", async () => {
+    const staff = { id: "staff-1", role: "staff", permissions: { commerce: "edit" } }
+    mockAuth.mockResolvedValue({ user: staff } as never)
+    const fd = makeFormData(new NodeFile([Buffer.from("png-data")], "photo.png", { type: "image/png" }))
+    const request = makeRequest(fd)
+    const res = await POST(request)
+    expect(res.status).toBe(200)
+    // /api/uploads is outside the proxy, so the guard must be handed the request
+    // (its own path) rather than reading a proxy stamp that is never set.
+    expect(canAccessAdminPathMock).toHaveBeenCalledWith(staff, request)
+  })
+
+  it("returns 403 for staff the registry refuses, and stores nothing", async () => {
+    mockAuth.mockResolvedValue({ user: { id: "staff-1", role: "staff", permissions: {} } } as never)
+    canAccessAdminPathMock.mockResolvedValue(false)
+    const fd = makeFormData(new NodeFile([Buffer.from("png-data")], "photo.png", { type: "image/png" }))
+    const res = await POST(makeRequest(fd))
+    expect(res.status).toBe(403)
+    expect(mockSave).not.toHaveBeenCalled()
   })
 
   it("returns 400 when form data is missing the file field", async () => {

@@ -1,4 +1,6 @@
-import { requireAdmin } from "@/lib/auth-helpers"
+import { NextResponse } from "next/server"
+import { auth } from "@/lib/auth"
+import { canAccessAdminPath } from "@/lib/permissions/guard"
 import { listLeads } from "@/lib/db/shop-leads"
 
 function escape(v: string): string {
@@ -9,7 +11,10 @@ function escape(v: string): string {
 }
 
 export async function GET(req: Request) {
-  await requireAdmin()
+  const session = await auth()
+  if (!session?.user?.id || !(await canAccessAdminPath(session.user))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
   const url = new URL(req.url)
   const productId = url.searchParams.get("product_id") ?? undefined
   const statusParam = url.searchParams.get("status")
