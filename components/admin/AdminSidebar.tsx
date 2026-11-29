@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react"
 import { ChevronDown, Settings, LogOut } from "lucide-react"
 import { signOut } from "next-auth/react"
 import { cn } from "@/lib/utils"
-import { getAdminNav, getAllHrefs, findActiveHref, type NavItem } from "./admin-nav"
+import { getAdminNav, getAllHrefs, findActiveHref, isNavItemActive, type NavItem } from "./admin-nav"
 import { SidebarSearchTrigger } from "./command-palette/SidebarSearchTrigger"
 import type { PermissionActor } from "@/lib/permissions/registry"
 
@@ -30,7 +30,7 @@ export function AdminSidebar({ contentStudioEnabled = false, actor }: AdminSideb
     () =>
       nav.groupedSections.reduce(
         (acc, section) => {
-          acc[section.title] = section.items.some((i) => i.href === activeHref)
+          acc[section.title] = section.items.some((i) => isNavItemActive(i, activeHref))
           return acc
         },
         {} as Record<string, boolean>,
@@ -97,15 +97,15 @@ export function AdminSidebar({ contentStudioEnabled = false, actor }: AdminSideb
         {/* Top-level links (no group wrapper) */}
         <div className="space-y-0.5">
           {nav.topLinks.map((item) => (
-            <SidebarLink key={item.href} item={item} isActive={item.href === activeHref} />
+            <SidebarLink key={item.href} item={item} isActive={isNavItemActive(item, activeHref)} />
           ))}
         </div>
 
         {/* Grouped sections */}
         {nav.groupedSections.map((section) => {
           const isOpen = section.pinned ? true : (openSections[section.title] ?? false)
-          const hasActiveChild = section.items.some((item) => item.href === activeHref)
-          const contentId = `admin-sidebar-section-${section.title.toLowerCase()}`
+          const hasActiveChild = section.items.some((item) => isNavItemActive(item, activeHref))
+          const contentId = `admin-sidebar-section-${section.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`
 
           return (
             <div key={section.title}>
@@ -137,7 +137,7 @@ export function AdminSidebar({ contentStudioEnabled = false, actor }: AdminSideb
                 )}
               >
                 {section.items.map((item) => (
-                  <SidebarLink key={item.href} item={item} isActive={item.href === activeHref} />
+                  <SidebarLink key={item.href} item={item} isActive={isNavItemActive(item, activeHref)} />
                 ))}
               </div>
             </div>
@@ -150,7 +150,7 @@ export function AdminSidebar({ contentStudioEnabled = false, actor }: AdminSideb
         {/* Standalone links */}
         <div className="space-y-0.5">
           {nav.standaloneLinks.map((item) => (
-            <SidebarLink key={item.href} item={item} isActive={item.href === activeHref} />
+            <SidebarLink key={item.href} item={item} isActive={isNavItemActive(item, activeHref)} />
           ))}
         </div>
       </nav>

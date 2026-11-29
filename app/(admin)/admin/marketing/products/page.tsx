@@ -12,7 +12,7 @@ import Link from "next/link"
 import { Plus, Package } from "lucide-react"
 import { listMarketingProducts } from "@/lib/db/marketing-products"
 
-export const metadata = { title: "Marketing Products — DJP Athlete" }
+export const metadata = { title: "Ad Products — DJP Athlete" }
 export const dynamic = "force-dynamic"
 
 export default async function MarketingProductsPage() {
@@ -26,7 +26,7 @@ export default async function MarketingProductsPage() {
           <Package className="size-6" />
         </div>
         <div className="flex-1 min-w-0">
-          <h1 className="text-2xl font-heading text-primary">Marketing Products</h1>
+          <h1 className="text-2xl font-heading text-primary">Ad Products</h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
             Always-on programs the ads agent can propose campaigns for. Specific clinic/camp instances live under Events
             — the agent reads from both. Only rows with status &quot;active&quot; are visible to the agent.

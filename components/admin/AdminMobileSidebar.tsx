@@ -7,7 +7,7 @@ import { useMemo } from "react"
 import { X, Settings, LogOut } from "lucide-react"
 import { signOut } from "next-auth/react"
 import { cn } from "@/lib/utils"
-import { getAdminNav, getAllHrefs, findActiveHref, type NavItem } from "./admin-nav"
+import { getAdminNav, getAllHrefs, findActiveHref, isNavItemActive, type NavItem } from "./admin-nav"
 import { SidebarSearchTrigger } from "./command-palette/SidebarSearchTrigger"
 import type { PermissionActor } from "@/lib/permissions/registry"
 
@@ -61,7 +61,7 @@ export function AdminMobileSidebar({ open, onClose, contentStudioEnabled = false
           {/* Top-level links */}
           <div className="space-y-0.5">
             {nav.topLinks.map((item) => (
-              <MobileLink key={item.href} item={item} isActive={item.href === activeHref} onClick={onClose} />
+              <MobileLink key={item.href} item={item} isActive={isNavItemActive(item, activeHref)} onClick={onClose} />
             ))}
           </div>
 
@@ -73,7 +73,12 @@ export function AdminMobileSidebar({ open, onClose, contentStudioEnabled = false
               </p>
               <div className="space-y-0.5">
                 {section.items.map((item) => (
-                  <MobileLink key={item.href} item={item} isActive={item.href === activeHref} onClick={onClose} />
+                  <MobileLink
+                    key={item.href}
+                    item={item}
+                    isActive={isNavItemActive(item, activeHref)}
+                    onClick={onClose}
+                  />
                 ))}
               </div>
             </div>
@@ -82,7 +87,7 @@ export function AdminMobileSidebar({ open, onClose, contentStudioEnabled = false
           {/* Standalone links */}
           <div className="space-y-0.5 border-t border-white/10 pt-3">
             {nav.standaloneLinks.map((item) => (
-              <MobileLink key={item.href} item={item} isActive={item.href === activeHref} onClick={onClose} />
+              <MobileLink key={item.href} item={item} isActive={isNavItemActive(item, activeHref)} onClick={onClose} />
             ))}
           </div>
         </nav>

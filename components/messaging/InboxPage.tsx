@@ -54,8 +54,10 @@ export function InboxPage({ initialConversationId }: { initialConversationId?: s
     )
   }
 
+  // Coach view: 4.5rem shorter than the client's, for the Inbox tab strip
+  // (AdminHubTabs) that sits above /admin/messages.
   return (
-    <div className="flex h-[calc(100dvh-12rem)] overflow-hidden rounded-xl border border-border bg-white">
+    <div className="flex h-[calc(100dvh-16.5rem)] overflow-hidden rounded-xl border border-border bg-white">
       <aside className="flex w-full max-w-xs shrink-0 flex-col border-r border-border">
         <div className="space-y-2 border-b border-border p-3">
           <div className="flex items-center gap-2">

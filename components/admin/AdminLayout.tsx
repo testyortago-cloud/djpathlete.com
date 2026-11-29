@@ -4,6 +4,7 @@ import { useState } from "react"
 import { AdminSidebar } from "./AdminSidebar"
 import { AdminTopBar } from "./AdminTopBar"
 import { AdminMobileSidebar } from "./AdminMobileSidebar"
+import { AdminHubTabs } from "./AdminHubTabs"
 import { JobsNotificationDock } from "./JobsNotificationDock"
 import { AdminCommandPalette } from "./command-palette/AdminCommandPalette"
 import { AdminWeightUnitProvider } from "@/hooks/use-admin-weight-unit"
@@ -53,7 +54,10 @@ export function AdminLayout({
               />
               {/* lg:pb-20: the last row of any page (a table's page arrows) clears the Messages dock. */}
               <main className="flex-1 p-6 lg:pb-20">
-                <div className="w-full">{children}</div>
+                <div className="w-full">
+                  <AdminHubTabs contentStudioEnabled={contentStudioEnabled} actor={actor} />
+                  {children}
+                </div>
               </main>
             </div>
           </div>

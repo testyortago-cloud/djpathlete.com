@@ -23,6 +23,14 @@ describe("the Settings page's Configuration list", () => {
     const source = readFileSync("app/(admin)/admin/settings/page.tsx", "utf8")
     expect(source).toContain('{ label: "Business Settings", href: "/admin/businesses"')
   })
+
+  // These two left the sidebar on 2026-11-29 (admin-nav.test.ts asserts they
+  // are gone from it). This list is now their only door, so it is pinned.
+  it("links to Team & Permissions and Audit Logs", () => {
+    const source = readFileSync("app/(admin)/admin/settings/page.tsx", "utf8")
+    expect(source).toContain('{ label: "Team & Permissions", href: "/admin/team"')
+    expect(source).toContain('{ label: "Audit Logs", href: "/admin/audit-logs"')
+  })
 })
 
 // Whole-branch review, 2026-09-27: the old "Platform Settings" card sat

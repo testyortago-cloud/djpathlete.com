@@ -10,7 +10,7 @@ import {
 import Link from "next/link"
 import { buildPipelineFunnelWithComparison, computeRates, type FunnelDeltaPct } from "@/lib/ads/pipeline"
 
-export const metadata = { title: "Google Ads — Pipeline" }
+export const metadata = { title: "Google Ads — Funnel Report" }
 export const dynamic = "force-dynamic"
 
 const DAY_OPTIONS = [7, 28, 90] as const
@@ -66,7 +66,7 @@ export default async function PipelinePage({ searchParams }: PageProps) {
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-heading text-primary">Pipeline</h1>
+          <h1 className="text-2xl font-heading text-primary">Funnel Report</h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
             Visit → newsletter signup → booking → paid customer funnel by campaign and source. Revenue is sum of{" "}
             <code className="font-mono text-xs">payments.amount_cents</code> in the window where status is{" "}

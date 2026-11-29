@@ -17,6 +17,8 @@ import {
   Building2,
   Gauge,
   Activity,
+  Users2,
+  ScrollText,
 } from "lucide-react"
 import Link from "next/link"
 import { auth } from "@/lib/auth"
@@ -132,6 +134,8 @@ export default async function SettingsPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {[
             { label: "Business Settings", href: "/admin/businesses", icon: Building2 },
+            { label: "Team & Permissions", href: "/admin/team", icon: Users2 },
+            { label: "Audit Logs", href: "/admin/audit-logs", icon: ScrollText },
             { label: "AI Policy", href: "/admin/settings/ai-policy", icon: Sparkles },
             { label: "Trained & Elite Standards", href: "/admin/settings/performance-standards", icon: Gauge },
             { label: "Output Sports", href: "/admin/settings/output-sports", icon: Activity },

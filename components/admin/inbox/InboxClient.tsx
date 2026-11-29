@@ -270,7 +270,7 @@ export function InboxClient({ connectedEmail }: InboxClientProps) {
               No messages match this view.
             </div>
           ) : (
-            <ul className="divide-y divide-border max-h-[calc(100vh-260px)] overflow-y-auto">
+            <ul className="divide-y divide-border max-h-[calc(100vh-332px)] overflow-y-auto">
               {threads.map((t) => (
                 <li key={t.id}>
                   <button
@@ -502,7 +502,7 @@ function ThreadView({
   }, [lastMessage, connectedEmail])
 
   return (
-    <div className="flex h-full max-h-[calc(100vh-220px)] flex-col">
+    <div className="flex h-full max-h-[calc(100vh-292px)] flex-col">
       <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
         <div className="min-w-0">
           <h2 className="truncate text-lg font-semibold text-primary">{subject}</h2>

@@ -16,9 +16,10 @@ import {
   ShieldCheck,
   Timer,
   TrendingUp,
+  Users2,
   Workflow,
 } from "lucide-react"
-import { getAdminNav, type NavItem } from "@/components/admin/admin-nav"
+import { getAdminNav, itemPages, type NavItem } from "@/components/admin/admin-nav"
 import { canAccessPath, type PermissionActor } from "@/lib/permissions/registry"
 
 export interface CommandPaletteItem {
@@ -100,7 +101,7 @@ const NAV_KEYWORDS: Record<string, string[]> = {
   "/admin/content": ["content studio", "edit video", "clip video", "captions", "create clip"],
   "/admin/team-media": ["team video", "upload team media"],
   "/admin/topic-suggestions": ["blog ideas", "content ideas", "topic research", "what to write about"],
-  "/admin/marketing/products": ["new product page", "product landing page"],
+  "/admin/marketing/products": ["ad products", "marketing products", "what ads can promote"],
   "/admin/integrations/gsc": ["search console", "seo console", "google search console"],
   "/admin/seo-agent/memos": ["seo memo", "seo agent", "seo strategy"],
   "/admin/social": ["social media", "post scheduler", "instagram", "facebook"],
@@ -114,7 +115,7 @@ const NAV_KEYWORDS: Record<string, string[]> = {
 
   "/admin/ads": ["google ads overview", "ad spend"],
   "/admin/ads/campaigns": ["new campaign", "ad campaign", "create campaign"],
-  "/admin/ads/pipeline": ["ads pipeline", "lead pipeline"],
+  "/admin/ads/pipeline": ["funnel report", "ads pipeline", "ads funnel", "conversion funnel"],
   "/admin/ads/agent": ["ai ads agent"],
   "/admin/ads/recommendations": ["ad recommendations"],
 
@@ -259,6 +260,23 @@ const EXTRA_ROUTES: CommandPaletteItem[] = [
     icon: Settings,
     keywords: ["account settings", "profile settings", "password", "security settings"],
   },
+  // Moved off the sidebar into Settings (both owner-only); kept searchable.
+  {
+    id: "/admin/team",
+    label: "Team & Permissions",
+    href: "/admin/team",
+    section: "More",
+    icon: Users2,
+    keywords: NAV_KEYWORDS["/admin/team"],
+  },
+  {
+    id: "/admin/audit-logs",
+    label: "Audit Logs",
+    href: "/admin/audit-logs",
+    section: "More",
+    icon: Activity,
+    keywords: NAV_KEYWORDS["/admin/audit-logs"],
+  },
   {
     id: "/admin/settings/ai-policy",
     label: "AI Policy",
@@ -293,15 +311,18 @@ const EXTRA_ROUTES: CommandPaletteItem[] = [
   },
 ]
 
+/** One palette item per page: a hub contributes each of its tabs, filed under the hub's name. */
 function toItems(navItems: NavItem[], section: string): CommandPaletteItem[] {
-  return navItems.map((item) => ({
-    id: item.href,
-    label: item.label,
-    href: item.href,
-    section,
-    icon: item.icon,
-    keywords: NAV_KEYWORDS[item.href] ?? [],
-  }))
+  return navItems.flatMap((item) =>
+    itemPages(item).map((page) => ({
+      id: page.href,
+      label: page.label,
+      href: page.href,
+      section: item.tabs ? item.label : section,
+      icon: page.icon,
+      keywords: NAV_KEYWORDS[page.href] ?? [],
+    })),
+  )
 }
 
 /**

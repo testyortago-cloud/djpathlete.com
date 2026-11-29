@@ -715,7 +715,10 @@ export function AdminAiChat() {
   const groupOrder = ["Today", "Yesterday", "Previous 7 days", "Older"]
 
   return (
-    <div className="fixed inset-0 flex lg:left-64" style={{ top: "4rem" }}>
+    // Starts below AdminHubTabs (AI Assistant / Templates / Usage): 4rem top
+    // bar + 1.5rem page padding + 3rem tab strip + 1rem gap. Fixed from the
+    // top bar down would paint over the strip and strand the other two tabs.
+    <div className="fixed inset-0 flex lg:left-64" style={{ top: "9.5rem" }}>
       {/* ── Mobile sidebar backdrop ───────────────────────────────────── */}
       <AnimatePresence>
         {sidebarOpen && (

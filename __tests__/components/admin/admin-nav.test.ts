@@ -6,111 +6,219 @@
 // from passing at a glance. It covers the permission registry and the sidebar
 // that reads it, so it going quiet is exactly the coverage you cannot afford
 // to lose.
+//
+// 2026-11-29: the sidebar was regrouped from 58 links to 27, with the rest
+// moved into HUBS (one sidebar link, a tab switch across several pages).
+// "Reachable" therefore means "in getAllHrefs", which lists every hub tab as
+// well as every plain link. The URL-only guarantees below (pipeline, texts,
+// chat assistant, campaign revenue) were retargeted to that, not dropped.
 import { describe, expect, it } from "vitest"
-import { filterNavForActor, getAdminNav, getAllHrefs } from "@/components/admin/admin-nav"
+import {
+  filterNavForActor,
+  findHubForPath,
+  getAdminNav,
+  getAllHrefs,
+  isNavItemActive,
+  itemPages,
+  type AdminNav,
+  type NavItem,
+} from "@/components/admin/admin-nav"
 import { resolvePathRequirement, type PermissionActor } from "@/lib/permissions/registry"
 
-describe("getAdminNav", () => {
-  it("returns the expected top-link count", () => {
+function items(nav: AdminNav): NavItem[] {
+  return [...nav.topLinks, ...nav.groupedSections.flatMap((s) => s.items), ...nav.standaloneLinks]
+}
+
+function section(nav: AdminNav, title: string) {
+  return nav.groupedSections.find((s) => s.title === title)
+}
+
+/** The hub (or plain link) whose pages include `href`. */
+function owner(nav: AdminNav, href: string): NavItem | undefined {
+  return items(nav).find((i) => itemPages(i).some((p) => p.href === href))
+}
+
+describe("getAdminNav — shape", () => {
+  it("has Dashboard, Inbox and AI Assistant on top", () => {
     const nav = getAdminNav({ contentStudioEnabled: false })
-    expect(nav.topLinks).toHaveLength(3)
+    expect(nav.topLinks.map((l) => l.label)).toEqual(["Dashboard", "Inbox", "AI Assistant"])
   })
 
-  it("keeps Messages (client chat) distinct from Inbox (lead inquiries)", () => {
+  it("has four sections, Coaching first and the only pinned one", () => {
     const nav = getAdminNav({ contentStudioEnabled: false })
-    expect(nav.topLinks.map((l) => l.href)).toEqual(["/admin/dashboard", "/admin/inbox", "/admin/messages"])
+    expect(nav.groupedSections.map((s) => s.title)).toEqual(["Coaching", "Leads & Sales", "Content", "Money"])
+    expect(nav.groupedSections.filter((s) => s.pinned).map((s) => s.title)).toEqual(["Coaching"])
   })
 
-  it("returns the expected grouped-section count", () => {
-    const nav = getAdminNav({ contentStudioEnabled: false })
-    expect(nav.groupedSections).toHaveLength(6)
-  })
-
-  it("returns the expected standalone links", () => {
-    const nav = getAdminNav({ contentStudioEnabled: false })
-    // Pin labels, not just count: "How-to Guide" shipped with the pack
-    // payment-links work (fc918bac); the next addition should be a
-    // conscious edit here, not a mystery red.
-    expect(nav.standaloneLinks.map((l) => l.label)).toEqual(["Strategy", "How-to Guide"])
-  })
-
-  it("has no empty sections", () => {
-    const nav = getAdminNav({ contentStudioEnabled: false })
-    for (const section of nav.groupedSections) {
-      expect(section.items.length).toBeGreaterThan(0)
+  it("keeps the sidebar to 27 links plus Settings (it was 58), under both content flags", () => {
+    for (const contentStudioEnabled of [false, true]) {
+      expect(items(getAdminNav({ contentStudioEnabled }))).toHaveLength(27)
     }
   })
 
-  it("has no duplicate hrefs across the entire nav", () => {
+  it("leaves How-to Guide as the only standalone link", () => {
     const nav = getAdminNav({ contentStudioEnabled: false })
-    const hrefs = getAllHrefs(nav)
-    const unique = new Set(hrefs)
-    expect(unique.size).toBe(hrefs.length)
+    expect(nav.standaloneLinks.map((l) => l.label)).toEqual(["How-to Guide"])
   })
 
-  it("has no duplicate hrefs when contentStudioEnabled=true", () => {
-    const nav = getAdminNav({ contentStudioEnabled: true })
-    const hrefs = getAllHrefs(nav)
-    const unique = new Set(hrefs)
-    expect(unique.size).toBe(hrefs.length)
-  })
-
-  it("swaps Marketing items when contentStudioEnabled=true", () => {
-    const off = getAdminNav({ contentStudioEnabled: false })
-    const on = getAdminNav({ contentStudioEnabled: true })
-    const marketingOff = off.groupedSections.find((s) => s.title === "Marketing")
-    const marketingOn = on.groupedSections.find((s) => s.title === "Marketing")
-    expect(marketingOff?.items.some((i) => i.label === "Social")).toBe(true)
-    expect(marketingOn?.items.some((i) => i.label === "Content Studio")).toBe(true)
-    expect(marketingOn?.items.some((i) => i.label === "Social")).toBe(false)
-  })
-
-  it("includes Settings in the flattened hrefs", () => {
-    const nav = getAdminNav({ contentStudioEnabled: false })
-    expect(getAllHrefs(nav)).toContain("/admin/settings")
-  })
-
-  it("includes Dashboard and Inbox in topLinks", () => {
-    const nav = getAdminNav({ contentStudioEnabled: false })
-    const labels = nav.topLinks.map((l) => l.label)
-    expect(labels).toContain("Dashboard")
-    expect(labels).toContain("Inbox")
-  })
-
-  it("includes Strategy in standaloneLinks", () => {
-    const nav = getAdminNav({ contentStudioEnabled: false })
-    expect(nav.standaloneLinks.map((l) => l.label)).toContain("Strategy")
-  })
-
-  it("every href begins with /admin/", () => {
-    const nav = getAdminNav({ contentStudioEnabled: false })
-    for (const href of getAllHrefs(nav)) {
-      expect(href.startsWith("/admin/") || href === "/admin/settings").toBe(true)
+  it("has no empty sections and no hub with fewer than two tabs", () => {
+    for (const contentStudioEnabled of [false, true]) {
+      const nav = getAdminNav({ contentStudioEnabled })
+      for (const s of nav.groupedSections) expect(s.items.length).toBeGreaterThan(0)
+      for (const i of items(nav)) if (i.tabs) expect(i.tabs.length).toBeGreaterThan(1)
     }
   })
 
-  it("marks Coaching as pinned (always expanded)", () => {
-    const nav = getAdminNav({ contentStudioEnabled: false })
-    const coaching = nav.groupedSections.find((s) => s.title === "Coaching")
-    expect(coaching?.pinned).toBe(true)
-  })
-
-  it("non-pinned sections do not have pinned=true", () => {
-    const nav = getAdminNav({ contentStudioEnabled: false })
-    const nonPinned = nav.groupedSections.filter((s) => s.title !== "Coaching")
-    for (const section of nonPinned) {
-      expect(section.pinned).not.toBe(true)
+  it("points every hub's link at its first tab", () => {
+    for (const i of items(getAdminNav({ contentStudioEnabled: false }))) {
+      if (i.tabs) expect(i.href).toBe(i.tabs[0].href)
     }
   })
 
+  it("has no duplicate hrefs across the whole nav, under both content flags", () => {
+    for (const contentStudioEnabled of [false, true]) {
+      const hrefs = getAllHrefs(getAdminNav({ contentStudioEnabled }))
+      expect(new Set(hrefs).size).toBe(hrefs.length)
+    }
+  })
+
+  // The old sidebar reused ten icons across different pages (Workflow on three).
+  // A page's icon is how people find it at a glance, so each page gets its own.
+  // A hub may share its icon with ITS OWN tabs only.
+  it("gives every page its own icon", () => {
+    for (const contentStudioEnabled of [false, true]) {
+      const nav = getAdminNav({ contentStudioEnabled })
+      const pages = items(nav).flatMap(itemPages)
+      expect(new Set(pages.map((p) => p.icon)).size, `contentStudioEnabled=${contentStudioEnabled}`).toBe(pages.length)
+      for (const hub of items(nav).filter((i) => i.tabs)) {
+        const others = items(nav)
+          .filter((i) => i !== hub)
+          .flatMap(itemPages)
+        expect(
+          others.some((p) => p.icon === hub.icon),
+          `${hub.label}'s icon is used by another page`,
+        ).toBe(false)
+      }
+    }
+  })
+
+  it("names no two pages alike, so 'Pipeline' and 'Products' each mean one thing", () => {
+    const pages = items(getAdminNav({ contentStudioEnabled: false })).flatMap(itemPages)
+    const labels = pages.map((p) => p.label)
+    // A hub's first tab may repeat the hub's own name (Payments > Payments).
+    expect(new Set(labels).size).toBe(labels.length)
+    expect(labels.filter((l) => l === "Pipeline")).toHaveLength(1)
+    expect(owner(getAdminNav({ contentStudioEnabled: false }), "/admin/ads/pipeline")?.tabs?.[2].label).toBe(
+      "Funnel Report",
+    )
+  })
+
+  it("swaps Social for Content Studio when contentStudioEnabled=true", () => {
+    const off = section(getAdminNav({ contentStudioEnabled: false }), "Content")
+    const on = section(getAdminNav({ contentStudioEnabled: true }), "Content")
+    expect(off?.items.find((i) => i.label === "Social")?.tabs?.map((t) => t.href)).toEqual([
+      "/admin/social",
+      "/admin/calendar",
+      "/admin/videos",
+    ])
+    expect(on?.items.some((i) => i.label === "Content Studio")).toBe(true)
+    expect(on?.items.some((i) => i.label === "Social")).toBe(false)
+  })
+
+  it("includes Settings in the flattened hrefs, and every href begins with /admin/", () => {
+    const hrefs = getAllHrefs(getAdminNav({ contentStudioEnabled: false }))
+    expect(hrefs).toContain("/admin/settings")
+    for (const href of hrefs) expect(href.startsWith("/admin/")).toBe(true)
+  })
+})
+
+// THE REGROUP MUST NOT LOSE A PAGE. This is every href the sidebar carried
+// before 2026-11-29. Each one must still be reachable as a link or a hub tab,
+// except Team & Permissions and Audit Logs, which moved to the Settings page
+// (owner-only, like them) — settings-page-links.test.ts pins those two.
+describe("getAdminNav — every page the old sidebar reached is still reachable", () => {
+  const BOTH = [
+    "/admin/dashboard",
+    "/admin/inbox",
+    "/admin/messages",
+    "/admin/pipeline",
+    "/admin/contacts",
+    "/admin/sequences",
+    "/admin/sms",
+    "/admin/clients",
+    "/admin/schedule",
+    "/admin/attendance",
+    "/admin/programs",
+    "/admin/exercises",
+    "/admin/form-reviews",
+    "/admin/performance-assessments",
+    "/admin/blog",
+    "/admin/newsletter",
+    "/admin/testimonials",
+    "/admin/team-media",
+    "/admin/topic-suggestions",
+    "/admin/marketing/products",
+    "/admin/pages",
+    "/admin/funnels",
+    "/admin/chat",
+    "/admin/integrations/gsc",
+    "/admin/seo-agent/memos",
+    "/admin/marketing/faqs",
+    "/admin/marketing/about",
+    "/admin/marketing/athletes",
+    "/admin/marketing/step-up",
+    "/admin/ads",
+    "/admin/ads/campaigns",
+    "/admin/ads/pipeline",
+    "/admin/ads/agent",
+    "/admin/ads/recommendations",
+    "/admin/ai-assistant",
+    "/admin/ai-insights",
+    "/admin/ai-templates",
+    "/admin/ai-usage",
+    "/admin/bookings",
+    "/admin/events",
+    "/admin/payments",
+    "/admin/books",
+    "/admin/session-packs/products",
+    "/admin/memberships/plans",
+    "/admin/sessions/fees",
+    "/admin/analytics",
+    "/admin/insights/campaign-revenue",
+    "/admin/reviews",
+    "/admin/shop/products",
+    "/admin/shop/orders",
+    "/admin/strategy",
+    "/admin/guide",
+  ]
+  const STUDIO_OFF = ["/admin/social", "/admin/calendar", "/admin/videos"]
+  const STUDIO_ON = ["/admin/content"]
+
+  it("with Content Studio off", () => {
+    const hrefs = getAllHrefs(getAdminNav({ contentStudioEnabled: false }))
+    expect([...BOTH, ...STUDIO_OFF].filter((h) => !hrefs.includes(h))).toEqual([])
+  })
+
+  it("with Content Studio on", () => {
+    const hrefs = getAllHrefs(getAdminNav({ contentStudioEnabled: true }))
+    expect([...BOTH, ...STUDIO_ON].filter((h) => !hrefs.includes(h))).toEqual([])
+  })
+
+  it("and Team & Permissions and Audit Logs are no longer in it", () => {
+    const hrefs = getAllHrefs(getAdminNav({ contentStudioEnabled: false }))
+    expect(hrefs).not.toContain("/admin/team")
+    expect(hrefs).not.toContain("/admin/audit-logs")
+  })
+})
+
+describe("getAdminNav — where things live", () => {
   // Same defect class as the pipeline board below: an admin page reachable
   // only by typing its URL is a page nobody discovers. /admin/chat is the
   // only place a blocked reply can be read, so it has to be findable.
-  it("registers the chat assistant list in the Marketing section, under both content flags", () => {
+  it("puts the chat assistant list in the Inbox hub, under both content flags", () => {
     for (const contentStudioEnabled of [false, true]) {
       const nav = getAdminNav({ contentStudioEnabled })
-      const marketing = nav.groupedSections.find((s) => s.title === "Marketing")
-      expect(marketing?.items.some((i) => i.href === "/admin/chat")).toBe(true)
+      expect(owner(nav, "/admin/chat")?.label).toBe("Inbox")
     }
   })
 
@@ -183,85 +291,71 @@ describe("getAdminNav", () => {
   // Final review, Important 2: the Lead Engine pipeline board was URL-only —
   // reachable, but not registered anywhere in the sidebar, so a person
   // navigating the app had no way to discover it.
-  it("registers the Lead Engine pipeline board in the Coaching section", () => {
+  it("registers the Lead Engine pipeline board as its own link in Leads & Sales", () => {
     const nav = getAdminNav({ contentStudioEnabled: false })
-    const coaching = nav.groupedSections.find((s) => s.title === "Coaching")
-    expect(coaching?.items.some((i) => i.href === "/admin/pipeline")).toBe(true)
+    expect(section(nav, "Leads & Sales")?.items.find((i) => i.href === "/admin/pipeline")?.tabs).toBeUndefined()
   })
 
   // Two-way SMS, Task 9/10. Same defect class again: /admin/sms was reachable
   // only by typing its URL.
-  it("registers the texts inbox in the Coaching section", () => {
+  it("puts the texts inbox in the Inbox hub, under both content flags", () => {
     for (const contentStudioEnabled of [false, true]) {
-      const nav = getAdminNav({ contentStudioEnabled })
-      const coaching = nav.groupedSections.find((s) => s.title === "Coaching")
-      expect(coaching?.items.some((i) => i.href === "/admin/sms")).toBe(true)
+      expect(owner(getAdminNav({ contentStudioEnabled }), "/admin/sms")?.label).toBe("Inbox")
     }
   })
 
-  // THE LABEL IS LOAD-BEARING. `Messages -> /admin/messages` is the
-  // coach-to-client in-app chat and is already in topLinks; a second item
-  // called "Messages" is the exact confusion the separate route exists to
-  // avoid. Pinned as an equality so a rename has to come through here.
-  it("calls it Texts, and leaves Messages pointing at the in-app chat", () => {
-    const nav = getAdminNav({ contentStudioEnabled: false })
-    const coaching = nav.groupedSections.find((s) => s.title === "Coaching")
-    const texts = coaching?.items.find((i) => i.href === "/admin/sms")
-    expect(texts?.label).toBe("Texts")
+  // THE LABEL IS LOAD-BEARING. /admin/messages is the coach-to-client in-app
+  // chat; calling the SMS screen "Messages" too is the exact confusion the
+  // separate route exists to avoid. Pinned as equalities so a rename has to
+  // come through here.
+  it("names the Inbox tabs by medium: Email, Client Chat, Texts, Website Chat", () => {
+    const inbox = getAdminNav({ contentStudioEnabled: false }).topLinks.find((l) => l.label === "Inbox")
+    expect(inbox?.tabs?.map((t) => [t.label, t.href])).toEqual([
+      ["Email", "/admin/inbox"],
+      ["Client Chat", "/admin/messages"],
+      ["Texts", "/admin/sms"],
+      ["Website Chat", "/admin/chat"],
+    ])
+    const labels = items(getAdminNav({ contentStudioEnabled: false }))
+      .flatMap(itemPages)
+      .map((p) => p.label)
+    expect(labels.filter((l) => l === "Texts")).toHaveLength(1)
+    expect(labels).not.toContain("Messages")
+  })
 
-    const messages = nav.topLinks.find((l) => l.href === "/admin/messages")
-    expect(messages?.label).toBe("Messages")
-    // And nothing else in the whole nav is called Texts or points at
-    // /admin/messages a second time.
-    const allLabels = [...nav.topLinks, ...nav.groupedSections.flatMap((s) => s.items), ...nav.standaloneLinks].map(
-      (i) => i.label,
-    )
-    expect(allLabels.filter((l) => l === "Texts")).toHaveLength(1)
-    expect(allLabels.filter((l) => l === "Messages")).toHaveLength(1)
+  // AI Templates and AI Usage use `ai_tools`. Settings is owner-only, so they
+  // must NOT be moved there, or staff holding `ai_tools` lose them.
+  it("keeps AI Templates and Usage in a hub staff with ai_tools can open", () => {
+    const nav = getAdminNav({ contentStudioEnabled: false, actor: { role: "staff", permissions: { ai_tools: true } } })
+    expect(owner(nav, "/admin/ai-templates")?.label).toBe("AI Assistant")
+    expect(owner(nav, "/admin/ai-usage")?.label).toBe("AI Assistant")
   })
 })
 
-// ---------------------------------------------------------------------------
-// Permission gating for the texts inbox.
-//
-// This nav carries no per-item permission field: `filterNavForActor` asks
-// `canAccessPath(actor, href, "GET")`, which resolves the href through
-// PATH_PERMISSIONS. So the assertion that matters is not "the item names the
-// right key" — there is no key on the item — but that the REGISTRY resolves
-// /admin/sms to `contacts`, the same permission the page's own
-// `requirePermission` call uses, and that the filter therefore behaves.
-//
-// The `messages` actor is the control, and it is the whole point: a staff
-// member who can use the in-app chat but was never given contacts must NOT
-// see the texts inbox, because the texts belong to the contacts.
-// ---------------------------------------------------------------------------
 // Small admin fixes, 2026-09-27: the campaign-to-revenue report
 // (app/(admin)/admin/insights/campaign-revenue/page.tsx, Task 9) was URL-only —
 // the same defect class as the pipeline board and the texts inbox above.
-describe("getAdminNav — Campaign Revenue in the Business section", () => {
-  it("sits immediately after Analytics, under both contentStudioEnabled variants", () => {
+describe("getAdminNav — Campaign Revenue in the Reports hub", () => {
+  it("is the tab right after Analytics, under both contentStudioEnabled variants", () => {
     for (const contentStudioEnabled of [false, true]) {
-      const nav = getAdminNav({ contentStudioEnabled })
-      const business = nav.groupedSections.find((s) => s.title === "Business")
-      const labels = business?.items.map((i) => i.label) ?? []
-      const analyticsIndex = labels.indexOf("Analytics")
-      expect(analyticsIndex).toBeGreaterThanOrEqual(0)
-      expect(labels[analyticsIndex + 1]).toBe("Campaign Revenue")
-      expect(business?.items.find((i) => i.label === "Campaign Revenue")?.href).toBe(
-        "/admin/insights/campaign-revenue",
-      )
+      const reports = owner(getAdminNav({ contentStudioEnabled }), "/admin/analytics")
+      expect(reports?.label).toBe("Reports")
+      expect(reports?.tabs?.slice(0, 2).map((t) => [t.label, t.href])).toEqual([
+        ["Analytics", "/admin/analytics"],
+        ["Campaign Revenue", "/admin/insights/campaign-revenue"],
+      ])
     }
   })
 })
 
-// The Business section carries no per-item permission field, same as Texts
-// above: `filterNavForActor` asks the registry through `canAccessPath`. Pinned
-// here rather than assumed, per the review note: /admin/insights/campaign-revenue
-// is in none of OWNER_ONLY_PREFIXES, OPEN_PREFIXES or PATH_PERMISSIONS, so
+// This nav carries no per-item permission field: `filterNavForActor` asks
+// `canAccessPath(actor, href, "GET")` for each link and each hub tab. Pinned
+// here rather than assumed: /admin/insights/campaign-revenue is in none of
+// OWNER_ONLY_PREFIXES, OPEN_PREFIXES or PATH_PERMISSIONS, so
 // `resolvePathRequirement` answers `unmapped` — and `canAccessPath` treats an
 // unmapped path as a DENIAL for every non-admin actor, whatever permissions
-// they hold. That is the property the nav item rides on: nobody built it a
-// permission key, so nobody but the owner can even load the page.
+// they hold. Nobody built it a permission key, so nobody but the owner can
+// even load the page.
 describe("filterNavForActor — Campaign Revenue is unmapped, so it denies by default", () => {
   it("resolves /admin/insights/campaign-revenue to `unmapped` in the registry", () => {
     const requirement = resolvePathRequirement("/admin/insights/campaign-revenue")
@@ -269,21 +363,18 @@ describe("filterNavForActor — Campaign Revenue is unmapped, so it denies by de
   })
 
   it("hides it from staff even holding the neighbouring `analytics` permission", () => {
-    const nav = filterNavForActor(getAdminNav({ contentStudioEnabled: false }), {
-      role: "staff",
-      permissions: { analytics: "view" },
-    })
-    const business = nav.groupedSections.find((s) => s.title === "Business")
-    // The presence control: this actor still sees Analytics itself.
-    expect(business?.items.some((i) => i.href === "/admin/analytics")).toBe(true)
-    expect(business?.items.some((i) => i.href === "/admin/insights/campaign-revenue")).toBe(false)
+    const hrefs = getAllHrefs(
+      filterNavForActor(getAdminNav({ contentStudioEnabled: false }), {
+        role: "staff",
+        permissions: { analytics: "view" },
+      }),
+    )
+    expect(hrefs).toContain("/admin/analytics")
+    expect(hrefs).not.toContain("/admin/insights/campaign-revenue")
   })
 
   it("hides it from staff holding nothing", () => {
-    const nav = filterNavForActor(getAdminNav({ contentStudioEnabled: false }), {
-      role: "staff",
-      permissions: {},
-    })
+    const nav = filterNavForActor(getAdminNav({ contentStudioEnabled: false }), { role: "staff", permissions: {} })
     expect(getAllHrefs(nav)).not.toContain("/admin/insights/campaign-revenue")
   })
 
@@ -294,14 +385,24 @@ describe("filterNavForActor — Campaign Revenue is unmapped, so it denies by de
   })
 })
 
+// ---------------------------------------------------------------------------
+// Permission gating for the texts inbox.
+//
+// The assertion that matters is not "the item names the right key" — there is
+// no key on the item — but that the REGISTRY resolves /admin/sms to
+// `contacts`, the same permission the page's own `requirePermission` call
+// uses, and that the filter therefore behaves.
+//
+// The `messages` actor is the control, and it is the whole point: a staff
+// member who can use the in-app chat but was never given contacts must NOT
+// see the texts inbox, because the texts belong to the contacts.
+// ---------------------------------------------------------------------------
 describe("filterNavForActor — the texts inbox is gated on `contacts`", () => {
   function hrefs(actor: PermissionActor): string[] {
     return getAllHrefs(filterNavForActor(getAdminNav({ contentStudioEnabled: false }), actor))
   }
 
   it("resolves /admin/sms to the `contacts` permission in the registry", () => {
-    // The single source of truth the nav, the page guard and the proxy all
-    // read. If this ever stops saying `contacts`, the three drift apart.
     const requirement = resolvePathRequirement("/admin/sms")
     expect(requirement).toEqual({ kind: "permission", permission: "contacts" })
   })
@@ -313,8 +414,6 @@ describe("filterNavForActor — the texts inbox is gated on `contacts`", () => {
   it("hides it from staff holding only messages", () => {
     const visible = hrefs({ role: "staff", permissions: { messages: true } })
     expect(visible).not.toContain("/admin/sms")
-    // The presence control: an absence assertion passes just as well when
-    // nothing rendered at all. This actor DOES still see the in-app chat.
     expect(visible).toContain("/admin/messages")
   })
 
@@ -324,5 +423,54 @@ describe("filterNavForActor — the texts inbox is gated on `contacts`", () => {
 
   it("shows it to the owner", () => {
     expect(hrefs({ role: "admin" })).toContain("/admin/sms")
+  })
+})
+
+describe("filterNavForActor — hubs", () => {
+  it("moves a hub's link to the first tab the actor can open", () => {
+    // contacts opens Texts and Website Chat, not Email (leads) or Client Chat (messages).
+    const nav = getAdminNav({ contentStudioEnabled: false, actor: { role: "staff", permissions: { contacts: true } } })
+    const inbox = nav.topLinks.find((l) => l.label === "Inbox")
+    expect(inbox?.tabs?.map((t) => t.href)).toEqual(["/admin/sms", "/admin/chat"])
+    expect(inbox?.href).toBe("/admin/sms")
+  })
+
+  it("turns a hub with one tab left into a plain link named after that page", () => {
+    // `website` opens the four page editors and Ad Products, but no other Ads tab:
+    // the Ads hub must not lead them to a lone "Ad Products" page under the name "Ads".
+    const nav = getAdminNav({ contentStudioEnabled: false, actor: { role: "staff", permissions: { website: true } } })
+    const adProducts = items(nav).find((i) => i.href === "/admin/marketing/products")
+    expect(adProducts?.label).toBe("Ad Products")
+    expect(adProducts?.tabs).toBeUndefined()
+    expect(items(nav).some((i) => i.label === "Ads")).toBe(false)
+  })
+
+  it("drops a hub with no tab left", () => {
+    const nav = getAdminNav({ contentStudioEnabled: false, actor: { role: "staff", permissions: { clients: true } } })
+    expect(items(nav).some((i) => i.label === "Inbox")).toBe(false)
+  })
+})
+
+describe("findHubForPath / isNavItemActive", () => {
+  const nav = getAdminNav({ contentStudioEnabled: false })
+
+  it("finds the hub on each of its tabs' own pages", () => {
+    expect(findHubForPath(nav, "/admin/sms")?.label).toBe("Inbox")
+    expect(findHubForPath(nav, "/admin/sessions/fees")?.label).toBe("Payments")
+  })
+
+  // A strip of sibling lists does not belong above a funnel's builder or an
+  // order's detail page.
+  it("finds no hub on a page below a tab, or on a plain link's page", () => {
+    expect(findHubForPath(nav, "/admin/funnels/abc-123")).toBeNull()
+    expect(findHubForPath(nav, "/admin/shop/orders/abc-123")).toBeNull()
+    expect(findHubForPath(nav, "/admin/clients")).toBeNull()
+  })
+
+  it("lights a hub's sidebar link for any of its tabs, and nothing else", () => {
+    const offers = items(nav).find((i) => i.label === "Offers")!
+    expect(isNavItemActive(offers, "/admin/shop/orders")).toBe(true)
+    expect(isNavItemActive(offers, "/admin/payments")).toBe(false)
+    expect(isNavItemActive(offers, null)).toBe(false)
   })
 })
