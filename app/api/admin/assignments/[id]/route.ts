@@ -4,6 +4,7 @@ import { withAudit } from "@/lib/audit/with-audit"
 import { recordAudit } from "@/lib/audit/record"
 import { auth } from "@/lib/auth"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
+import { canViewClient } from "@/lib/permissions/client-scope"
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
@@ -64,6 +65,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const existing = await getAssignmentById(id)
     if (!existing) {
       return NextResponse.json({ error: "Assignment not found" }, { status: 404 })
+    }
+    if (!(await canViewClient(session.user, existing.user_id))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
 
     const updates: Record<string, unknown> = {}
@@ -136,6 +140,9 @@ export const DELETE = withAudit(
       const existing = await getAssignmentById(id)
       if (!existing) {
         return NextResponse.json({ error: "Assignment not found" }, { status: 404 })
+      }
+      if (!(await canViewClient(session.user, existing.user_id))) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 })
       }
 
       await deleteAssignment(id)

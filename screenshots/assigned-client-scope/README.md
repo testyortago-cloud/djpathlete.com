@@ -9,6 +9,7 @@ Marcus is a seeded teammate with the Coach preset and 5 assigned clients; Darren
 | 02-coach-assessment-picker.png | "Assign to athletes" lists only his 5 clients |
 | 03-coach-program-assign.png | The program "Assign" picker lists only his 5 clients; 1 of the 2 clients on the program is his |
 | 04-coach-other-clients-assessment.png | Opening another client's assessment answers not found |
+| 07-coach-week-panel.png | The program's "Client week access" panel lists only his client (it used to list the other as "Unknown Client", with working controls) |
 | 05-owner-assessment-picker.png | The owner still sees all 57 clients |
 | 06-owner-program-assign.png | The owner still sees all 57, with both clients on the program marked Assigned |
 

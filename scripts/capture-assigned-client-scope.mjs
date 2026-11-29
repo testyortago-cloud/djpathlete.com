@@ -212,6 +212,37 @@ try {
   })
   await page.keyboard.press("Escape")
 
+  // "Copy from" lists every program with its clients: only his may be named.
+  const { sources } = await (await page.request.get(`${APP}/api/admin/programs/copy-sources?exclude=${PROGRAM}`)).json()
+  const named = sources.flatMap((s) => s.assignees.map((a) => a.id))
+  console.log(
+    `  Marcus's Copy from: ${sources.length} programs, ${named.length} client names, all his: ${named.every((id) => assigned.has(id))}`,
+  )
+  if (!named.every((id) => assigned.has(id))) throw new Error("Copy from names a client outside Marcus's list")
+
+  // The week panel loads its own list of who is on the program.
+  const panel = page.getByRole("button", { name: /Client week access/ })
+  await panel.scrollIntoViewIfNeeded()
+  await panel.click()
+  await page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => {})
+  await page.waitForTimeout(1000)
+  await panel.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }))
+  await page.evaluate(() => window.scrollBy({ top: -90, behavior: "instant" }))
+  const unknownRows = await page.getByText("Unknown Client").count()
+  const badge = (await panel.textContent()) ?? ""
+  console.log(`  Marcus's week panel: "${badge.trim()}", Unknown Client rows: ${unknownRows}`)
+  if (unknownRows !== 0 || !/1 client\b/.test(badge))
+    throw new Error("the week panel shows a client outside Marcus's list")
+  await shoot(page, "07-coach-week-panel.png", {
+    title: "The week panel lists only his client",
+    subtitle:
+      "Same program, “Client week access” opened. Two clients are on “Back Build”; Marcus can see and change weeks " +
+      "only for his own. Before, the other client appeared as “Unknown Client” with working controls.",
+    markers: [
+      await markerOn(page, panel.getByText(/client$/), "1 client: his. The other is not listed.", { place: "right" }),
+    ],
+  })
+
   await page.goto(`${APP}/admin/performance-assessments/${othersAssessment}`, { waitUntil: "domcontentloaded" })
   await page.waitForTimeout(2000)
   await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" })

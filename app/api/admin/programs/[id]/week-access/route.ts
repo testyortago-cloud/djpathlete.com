@@ -1,10 +1,34 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { getActiveAssignmentsForProgram, getAssignmentById } from "@/lib/db/assignments"
-import { getWeekAccessByAssignment, getWeekAccess, createWeekAccess, updateWeekAccess } from "@/lib/db/week-access"
+import {
+  getWeekAccessByAssignment,
+  getWeekAccess,
+  getWeekAccessById,
+  createWeekAccess,
+  updateWeekAccess,
+} from "@/lib/db/week-access"
 import { weekAccessSchema } from "@/lib/validators/week-access"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
 import { recordAudit } from "@/lib/audit/record"
+import { applyClientScope, canViewClient, resolveClientScope } from "@/lib/permissions/client-scope"
+import type { PermissionActor } from "@/lib/permissions/registry"
+
+/**
+ * The response refusing a change to this assignment, or null to go ahead. The
+ * assignment must be on the program in the URL and its client in the actor's
+ * scope: a teammate changes weeks only for their assigned clients.
+ */
+async function refuseAssignment(actor: PermissionActor, programId: string, assignmentId: string) {
+  const assignment = await getAssignmentById(assignmentId).catch(() => null)
+  if (!assignment || assignment.program_id !== programId) {
+    return NextResponse.json({ error: "Assignment not found" }, { status: 404 })
+  }
+  if (!(await canViewClient(actor, assignment.user_id))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+  return null
+}
 
 /** GET — Fetch all week access records for all active assignments on a program */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -15,7 +39,14 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     }
 
     const { id } = await params
-    const assignments = await getActiveAssignmentsForProgram(id)
+    const [all, scope] = await Promise.all([getActiveAssignmentsForProgram(id), resolveClientScope(session.user)])
+    const visible = new Set(
+      applyClientScope(
+        scope,
+        all.map((a) => a.user_id),
+      ),
+    )
+    const assignments = all.filter((a) => visible.has(a.user_id))
 
     const accessByAssignment: Record<string, Awaited<ReturnType<typeof getWeekAccessByAssignment>>> = {}
     await Promise.all(
@@ -31,7 +62,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 }
 
 /** PUT — Update a specific week access record (change type, price) */
-export async function PUT(request: Request) {
+export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await auth()
     if (!session?.user?.id || !(await canAccessAdminPath(session.user))) {
@@ -44,6 +75,10 @@ export async function PUT(request: Request) {
     if (!weekAccessId) {
       return NextResponse.json({ error: "weekAccessId is required" }, { status: 400 })
     }
+    const row = await getWeekAccessById(weekAccessId).catch(() => null)
+    if (!row) return NextResponse.json({ error: "Week access record not found" }, { status: 404 })
+    const refused = await refuseAssignment(session.user, (await params).id, row.assignment_id)
+    if (refused) return refused
 
     const parsed = weekAccessSchema.safeParse(updates)
     if (!parsed.success) {
@@ -84,17 +119,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!assignmentId || !weekNumber) {
       return NextResponse.json({ error: "assignmentId and weekNumber required" }, { status: 400 })
     }
+    // Checked below for set_visibility, the only action that reads it.
+    const { visibility } = body as { visibility?: "auto" | "shown" | "hidden" }
+    if (action === "set_visibility" && visibility !== "auto" && visibility !== "shown" && visibility !== "hidden") {
+      return NextResponse.json({ error: "visibility must be auto, shown or hidden" }, { status: 400 })
+    }
+    // Every action, not only set_visibility: grant_free and mark_paid checked neither the program nor the client.
+    const refused = await refuseAssignment(session.user, (await params).id, assignmentId)
+    if (refused) return refused
 
     if (action === "set_visibility") {
-      const { visibility } = body as { visibility?: unknown }
-      if (visibility !== "auto" && visibility !== "shown" && visibility !== "hidden") {
-        return NextResponse.json({ error: "visibility must be auto, shown or hidden" }, { status: 400 })
-      }
-      const { id: programId } = await params
-      const assignment = await getAssignmentById(assignmentId)
-      if (!assignment || assignment.program_id !== programId) {
-        return NextResponse.json({ error: "Assignment not found" }, { status: 404 })
-      }
       const existing = await getWeekAccess(assignmentId, weekNumber)
       const row = existing
         ? await updateWeekAccess(existing.id, { visibility })

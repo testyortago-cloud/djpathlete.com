@@ -186,20 +186,46 @@ describe("every client-record route checks which client it is", () => {
 // assessment id, so each one must check the scope itself, as above.
 describe("every assessment and program-assign route checks which client it is", () => {
   const SCOPE_CHECK = /\b(canViewClient|canActOnAssessment|resolveClientScope)\s*\(/
-  const PROGRAM_ROUTES = ["admin/programs/[id]/assign/route.ts", "admin/programs/[id]/give/route.ts"]
+  // Routes the program builder page calls with client data, not only assign/give.
+  const PROGRAM_ROUTES = [
+    "admin/programs/[id]/assign/route.ts",
+    "admin/programs/[id]/give/route.ts",
+    "admin/programs/[id]/week-access/route.ts",
+    "admin/programs/copy-sources/route.ts",
+    "admin/assignments/[id]/route.ts",
+  ]
   const scoped = ROUTES.filter(
     (f) => f.rel.startsWith("admin/performance-assessments/") || PROGRAM_ROUTES.includes(f.rel),
   )
 
   it("finds them", () => {
     expect(scoped.map((f) => f.rel)).toEqual(expect.arrayContaining(PROGRAM_ROUTES))
-    expect(scoped.length).toBeGreaterThanOrEqual(7)
+    expect(scoped.length).toBeGreaterThanOrEqual(10)
   })
 
   it("each one calls a scope check", () => {
     const missing = scoped
       .filter((f) => !SCOPE_CHECK.test(code(readFileSync(join(API_DIR, f.rel), "utf8"))))
       .map((f) => f.rel)
+    expect(missing).toEqual([])
+  })
+})
+
+// The same rule for the pages that render these clients' names. A page has no
+// request to refuse, so the check is that it resolves the scope before reading.
+describe("every assessment and program-builder page reads through the scope", () => {
+  const SCOPED_PAGES = [
+    "performance-assessments/page.tsx",
+    "performance-assessments/new/page.tsx",
+    "performance-assessments/[id]/page.tsx",
+    "programs/[id]/page.tsx",
+  ]
+
+  it("each one calls a scope check", () => {
+    const missing = SCOPED_PAGES.filter((rel) => {
+      const source = code(readFileSync(join(ADMIN_DIR, rel), "utf8"))
+      return !/\b(resolveClientScope|canActOnAssessment)\s*\(/.test(source)
+    })
     expect(missing).toEqual([])
   })
 })

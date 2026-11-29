@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { createServiceRoleClient } from "@/lib/supabase"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
+import { applyClientScope, resolveClientScope } from "@/lib/permissions/client-scope"
 
 interface CopySource {
   programId: string
@@ -39,7 +40,12 @@ export async function GET(request: Request) {
     if (programsRes.error) throw programsRes.error
     if (assignmentsRes.error) throw assignmentsRes.error
 
-    const userIds = Array.from(new Set((assignmentsRes.data ?? []).map((a) => a.user_id as string)))
+    // A teammate is shown only their assigned clients' names; other assignees are never looked up.
+    const scope = await resolveClientScope(session.user)
+    const userIds = applyClientScope(
+      scope,
+      Array.from(new Set((assignmentsRes.data ?? []).map((a) => a.user_id as string))),
+    )
     let userMap = new Map<string, string>()
     if (userIds.length > 0) {
       const { data: users, error: usersErr } = await supabase
