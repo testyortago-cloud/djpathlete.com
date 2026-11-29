@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { canViewClient } from "@/lib/permissions/client-scope"
-import { performanceTestFormSchema } from "@/lib/validators/performance-test"
+import { performanceTestUpdateSchema } from "@/lib/validators/performance-test"
 import { update, deleteTest, getById } from "@/lib/db/performance-tests"
 import { withAudit } from "@/lib/audit/with-audit"
 
@@ -21,7 +21,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     return NextResponse.json({ error: "forbidden" }, { status: 403 })
   }
   const body = await req.json()
-  const parsed = performanceTestFormSchema.partial().safeParse(body)
+  const parsed = performanceTestUpdateSchema.safeParse(body)
   if (!parsed.success) {
     return NextResponse.json({ error: "validation", issues: parsed.error.issues }, { status: 400 })
   }

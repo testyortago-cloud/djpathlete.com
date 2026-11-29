@@ -16,19 +16,9 @@ vi.mock("@/lib/db/team-members", () => ({ listAssignedClientIds: vi.fn() }))
 vi.mock("@/lib/audit/record", () => ({ recordAudit: vi.fn() }))
 vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: vi.fn() }))
 vi.mock("@/lib/coach-intel/run-evaluation", () => ({ runEvaluation: vi.fn(async () => undefined) }))
-// KNOWN PRE-EXISTING BUG, not under test here: `injuryFormSchema.partial()` and
-// `performanceTestFormSchema.partial()` THROW in Zod 4 ("cannot be used on object
-// schemas containing refinements"), so both PATCH handlers 500 for everyone before
-// they reach the guard's DAL write. Those two schemas are swapped for a permissive
-// stand-in so the guard can be exercised; delete this when the routes are fixed.
-vi.mock("@/lib/validators/injury", async (orig) => {
-  const { z } = await import("zod")
-  return { ...(await orig<object>()), injuryFormSchema: { partial: () => z.object({}).passthrough() } }
-})
-vi.mock("@/lib/validators/performance-test", async (orig) => {
-  const { z } = await import("zod")
-  return { ...(await orig<object>()), performanceTestFormSchema: { partial: () => z.object({}).passthrough() } }
-})
+// The real validators run. Until 2026-11-29 both PATCH handlers called
+// `.partial()` on a refined schema, which Zod 4 refuses, so they answered 500
+// for everyone; they now use injuryUpdateSchema / performanceTestUpdateSchema.
 vi.mock("@/lib/db/injuries", () => ({
   getById: vi.fn(),
   update: vi.fn(async () => ({ id: "row-1" })),

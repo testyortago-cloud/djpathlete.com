@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { toast } from "sonner"
+import { useSession } from "next-auth/react"
 import { Sparkles, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { EnhancePreviewModal, type EnhancePayload } from "./enhance-preview-modal"
@@ -16,6 +17,9 @@ export function EnhanceTextareaButton({ value, scope, onApply }: Props) {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<EnhancePayload | null>(null)
+  // /api/admin/ai-templates/enhance is owner-only (owner decision 2026-11-29),
+  // so teammates are not shown a button that can only answer "Unauthorized".
+  const isOwner = useSession().data?.user?.role === "admin"
 
   async function runEnhance() {
     if (!value.trim()) return
@@ -42,6 +46,8 @@ export function EnhanceTextareaButton({ value, scope, onApply }: Props) {
     if (payload.mode === "polish") onApply(payload.prompt)
     setOpen(false)
   }
+
+  if (!isOwner) return null
 
   return (
     <>

@@ -116,22 +116,34 @@ export function reduceTrials(values: number[], method: (typeof BEST_METHODS)[num
   }
 }
 
-export const performanceTestFormSchema = z
-  .object({
-    test_type: z.enum(TEST_TYPES),
-    custom_name: z.string().min(1).max(100).nullable(),
-    result_value: z.number(),
-    result_unit: z.string().min(1).max(20),
-    trial_values: z.array(z.number()).max(20).nullable(),
-    best_method: z.enum(BEST_METHODS),
-    test_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    body_weight_kg: z.number().positive().max(500).nullable(),
-    notes: z.string().max(2000).nullable(),
-    video_url: z.string().url().nullable(),
-  })
-  .refine((d) => !(d.test_type === "custom" && !d.custom_name), {
-    message: "custom_name required when test_type='custom'",
-    path: ["custom_name"],
-  })
+/**
+ * The fields alone, for partial updates. Zod 4 refuses `.partial()` on a
+ * schema with a refinement, which made PATCH /api/performance-tests/[id]
+ * answer 500 for everyone.
+ */
+export const performanceTestFormFields = z.object({
+  test_type: z.enum(TEST_TYPES),
+  custom_name: z.string().min(1).max(100).nullable(),
+  result_value: z.number(),
+  result_unit: z.string().min(1).max(20),
+  trial_values: z.array(z.number()).max(20).nullable(),
+  best_method: z.enum(BEST_METHODS),
+  test_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  body_weight_kg: z.number().positive().max(500).nullable(),
+  notes: z.string().max(2000).nullable(),
+  video_url: z.string().url().nullable(),
+})
+
+const customNeedsNameMsg = { message: "custom_name required when test_type='custom'", path: ["custom_name"] }
+
+export const performanceTestFormSchema = performanceTestFormFields.refine(
+  (d) => !(d.test_type === "custom" && !d.custom_name),
+  customNeedsNameMsg,
+)
+
+/** PATCH body: any subset; switching to "custom" in the same edit still needs a name if one is sent. */
+export const performanceTestUpdateSchema = performanceTestFormFields
+  .partial()
+  .refine((d) => !(d.test_type === "custom" && "custom_name" in d && !d.custom_name), customNeedsNameMsg)
 
 export type PerformanceTestFormData = z.infer<typeof performanceTestFormSchema>

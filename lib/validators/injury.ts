@@ -55,23 +55,35 @@ export const rehabMilestoneSchema = z.object({
   notes: z.string().max(1000).nullable(),
 })
 
-export const injuryFormSchema = z
-  .object({
-    body_region: z.enum(BODY_REGIONS),
-    side: z.enum(INJURY_SIDES),
-    injury_type: z.string().min(1).max(100),
-    severity: z.enum(INJURY_SEVERITIES),
-    mechanism: z.string().max(500).nullable(),
-    description: z.string().max(2000).nullable(),
-    date_occurred: isoDate,
-    date_resolved: isoDate.nullable(),
-    status: z.enum(INJURY_STATUSES),
-    rehab_milestones: z.array(rehabMilestoneSchema),
-  })
-  .refine((d) => !(d.status === "resolved" && !d.date_resolved), {
-    message: "Resolved injuries must have a date_resolved",
-    path: ["date_resolved"],
-  })
+/**
+ * The fields alone, for partial updates. Zod 4 refuses `.partial()` on a
+ * schema with a refinement ("cannot be used on object schemas containing
+ * refinements"), which made PATCH /api/injuries/[id] answer 500 for everyone.
+ */
+export const injuryFormFields = z.object({
+  body_region: z.enum(BODY_REGIONS),
+  side: z.enum(INJURY_SIDES),
+  injury_type: z.string().min(1).max(100),
+  severity: z.enum(INJURY_SEVERITIES),
+  mechanism: z.string().max(500).nullable(),
+  description: z.string().max(2000).nullable(),
+  date_occurred: isoDate,
+  date_resolved: isoDate.nullable(),
+  status: z.enum(INJURY_STATUSES),
+  rehab_milestones: z.array(rehabMilestoneSchema),
+})
+
+const resolvedNeedsDate = (d: { status?: string; date_resolved?: string | null }) =>
+  !(d.status === "resolved" && "date_resolved" in d && !d.date_resolved)
+const resolvedNeedsDateMsg = { message: "Resolved injuries must have a date_resolved", path: ["date_resolved"] }
+
+export const injuryFormSchema = injuryFormFields.refine(
+  (d) => !(d.status === "resolved" && !d.date_resolved),
+  resolvedNeedsDateMsg,
+)
+
+/** PATCH body: any subset of the fields; resolving in the same edit still needs the date if the date is sent. */
+export const injuryUpdateSchema = injuryFormFields.partial().refine(resolvedNeedsDate, resolvedNeedsDateMsg)
 
 export type InjuryFormData = z.infer<typeof injuryFormSchema>
 export type RehabMilestoneFormData = z.infer<typeof rehabMilestoneSchema>

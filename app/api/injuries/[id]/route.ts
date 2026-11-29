@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { canViewClient } from "@/lib/permissions/client-scope"
-import { injuryFormSchema } from "@/lib/validators/injury"
+import { injuryUpdateSchema } from "@/lib/validators/injury"
 import { update, getById, resolve } from "@/lib/db/injuries"
 import { recordAudit } from "@/lib/audit/record"
 
@@ -26,7 +26,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (!session?.user?.id) return NextResponse.json({ error: "unauthorized" }, { status: 401 })
   const { id } = await params
   const body = await req.json()
-  const parsed = injuryFormSchema.partial().safeParse(body)
+  const parsed = injuryUpdateSchema.safeParse(body)
   if (!parsed.success) {
     return NextResponse.json({ error: "validation", issues: parsed.error.issues }, { status: 400 })
   }

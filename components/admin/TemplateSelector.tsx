@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from "react"
 import Link from "next/link"
 import { toast } from "sonner"
+import { useSession } from "next-auth/react"
 import { FileText, Pencil, Trash2, Plus, Settings } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { PROMPT_TEMPLATES, PROMPT_TEMPLATE_CATEGORIES, type PromptTemplate as BuiltInTemplate } from "@/lib/prompt-templates"
@@ -24,6 +25,9 @@ export function TemplateSelector({ onSelect, scope, currentText = "" }: Template
   const [editorOpen, setEditorOpen] = useState(false)
   const [editingTemplate, setEditingTemplate] = useState<PromptTemplate | null>(null)
   const [seedForNew, setSeedForNew] = useState<{ prompt: string; scope: "week" | "day" } | null>(null)
+  // Saved templates are owner-only (they include the agents' live prompts; owner
+  // decision 2026-11-29). Teammates get the built-ins and nothing that would 403.
+  const isOwner = useSession().data?.user?.role === "admin"
 
   const fetchCustom = useCallback(async () => {
     setLoading(true)
@@ -40,8 +44,8 @@ export function TemplateSelector({ onSelect, scope, currentText = "" }: Template
   }, [scope])
 
   useEffect(() => {
-    if (open) fetchCustom()
-  }, [open, fetchCustom])
+    if (open && isOwner) fetchCustom()
+  }, [open, isOwner, fetchCustom])
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -147,6 +151,8 @@ export function TemplateSelector({ onSelect, scope, currentText = "" }: Template
               </div>
             ))}
 
+            {isOwner && (
+              <>
             <p className="mt-1 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground bg-surface/50">
               Custom
             </p>
@@ -203,6 +209,8 @@ export function TemplateSelector({ onSelect, scope, currentText = "" }: Template
                 Manage templates
               </Link>
             </div>
+              </>
+            )}
           </div>
         )}
       </div>

@@ -9,10 +9,15 @@
 -- be opened again; they are junk in the owner's inbox.
 --
 -- Keyed on the users' role, not on ids read off a clone: prod held 2 such rows
--- (0 messages) on 2026-11-29 and the dev clone held 7. Messages, reads and
--- attachments go with them (ON DELETE CASCADE, 00199).
+-- (0 messages) on 2026-11-29 and the dev clone held 7 (0 messages).
+--
+-- EMPTY threads only. A thread with messages is kept even when its client is no
+-- longer a client (an athlete later made staff, say): it holds a real exchange,
+-- and deleting it would cascade the messages away (ON DELETE CASCADE, 00199).
+-- Such a thread is unreachable to staff now but stays visible to the owner.
 
 delete from conversations c
 using users u
 where u.id = c.client_user_id
-  and u.role <> 'client';
+  and u.role <> 'client'
+  and not exists (select 1 from messages m where m.conversation_id = c.id);

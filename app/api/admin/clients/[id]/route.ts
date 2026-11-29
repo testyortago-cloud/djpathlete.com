@@ -5,6 +5,7 @@ import { ghlDeleteContact } from "@/lib/ghl"
 import { withAudit } from "@/lib/audit/with-audit"
 import { z } from "zod"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
+import { canViewClient } from "@/lib/permissions/client-scope"
 
 const editClientSchema = z.object({
   firstName: z.string().min(1, "First name is required").max(50),
@@ -32,6 +33,11 @@ export const PATCH = withAudit(
       }
 
       const { id } = await params
+      // Staff reach only clients assigned to them; without this a teammate
+      // holding `clients` could edit or delete ANY user, the owner included.
+      if (!(await canViewClient(session.user, id))) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+      }
       const body = await request.json()
       const result = editClientSchema.safeParse(body)
 
@@ -89,6 +95,11 @@ export const DELETE = withAudit(
       }
 
       const { id } = await params
+      // Staff reach only clients assigned to them; without this a teammate
+      // holding `clients` could edit or delete ANY user, the owner included.
+      if (!(await canViewClient(session.user, id))) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+      }
 
       // Prevent self-deletion
       if (id === session.user.id) {

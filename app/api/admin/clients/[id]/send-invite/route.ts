@@ -5,6 +5,7 @@ import { createPasswordResetToken } from "@/lib/db/password-reset-tokens"
 import { sendLeadInviteEmail } from "@/lib/email"
 import { getBaseUrl } from "@/lib/url"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
+import { canViewClient } from "@/lib/permissions/client-scope"
 
 const INVITE_TOKEN_HOURS = 24 * 7
 
@@ -15,6 +16,11 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   }
 
   const { id } = await params
+  // Staff reach only clients assigned to them; without this a teammate
+  // holding `clients` could edit or delete ANY user, the owner included.
+  if (!(await canViewClient(session.user, id))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
 
   let user
   try {

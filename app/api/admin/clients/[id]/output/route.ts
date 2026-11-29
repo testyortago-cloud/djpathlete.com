@@ -3,6 +3,7 @@ import { z } from "zod"
 import { auth } from "@/lib/auth"
 import { withAudit } from "@/lib/audit/with-audit"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
+import { canViewClient } from "@/lib/permissions/client-scope"
 import { resolveAdminTenantForRequest } from "@/lib/tenancy/resolve"
 import { getUserById } from "@/lib/db/users"
 import { getProfileByUserId } from "@/lib/db/client-profiles"
@@ -24,6 +25,11 @@ async function contextOr(request: Request, ctx: Ctx) {
     return NextResponse.json({ error: "Unauthorized. Admin access required." }, { status: 403 })
   }
   const { id } = await ctx.params
+  // Staff reach only clients assigned to them; without this a teammate
+  // holding `clients` could edit or delete ANY user, the owner included.
+  if (!(await canViewClient(session.user, id))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
   const client = await getUserById(id).catch(() => null)
   if (!client) return NextResponse.json({ error: "Client not found" }, { status: 404 })
   const { businessId } = await resolveAdminTenantForRequest(request)

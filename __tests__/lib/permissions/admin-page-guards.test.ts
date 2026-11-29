@@ -156,3 +156,26 @@ describe("admin API route guards agree with the permission registry", () => {
     expect(stale).toEqual([])
   })
 })
+
+// The registry can only say "this teammate holds `clients`". WHICH clients is
+// canViewClient's job (team_member_clients), and the proxy cannot do it. Until
+// 2026-11-29 PATCH/DELETE /api/admin/clients/[id] checked only the registry: a
+// teammate holding `clients` could set the OWNER's email to their own and sign
+// in through a reset — an account takeover — or delete any user. Every route
+// that acts on one client record must check the scope itself.
+describe("every client-record route checks which client it is", () => {
+  const clientRoutes = ROUTES.filter((f) => f.rel.startsWith("admin/clients/[id]/"))
+
+  it("finds the client routes", () => {
+    expect(clientRoutes.map((f) => f.rel)).toContain("admin/clients/[id]/route.ts")
+    expect(clientRoutes.length).toBeGreaterThanOrEqual(10)
+  })
+
+  it("each one calls canViewClient", () => {
+    const fs = require("node:fs") as typeof import("node:fs")
+    const missing = clientRoutes
+      .filter((f) => !/\bcanViewClient\s*\(/.test(code(fs.readFileSync(join(API_DIR, f.rel), "utf8"))))
+      .map((f) => f.rel)
+    expect(missing).toEqual([])
+  })
+})

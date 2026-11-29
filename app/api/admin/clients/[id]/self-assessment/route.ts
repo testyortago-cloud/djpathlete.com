@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
+import { canViewClient } from "@/lib/permissions/client-scope"
 import { resolveAdminTenantForRequest } from "@/lib/tenancy/resolve"
 import { getClientQuizResult } from "@/lib/quizzes/client-result"
 
@@ -12,6 +13,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   }
   try {
     const { id } = await params
+    // Staff reach only clients assigned to them; without this a teammate
+    // holding `clients` could edit or delete ANY user, the owner included.
+    if (!(await canViewClient(session.user, id))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
     const { businessId } = await resolveAdminTenantForRequest(request)
     const result = await getClientQuizResult(businessId, id)
     return NextResponse.json({ result: result && { quizName: result.quizName, completedAt: result.completedAt } })

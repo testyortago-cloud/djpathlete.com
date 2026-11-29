@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import {
   performanceTestFormSchema,
+  performanceTestUpdateSchema,
   TEST_TYPES,
   TEST_TYPE_LABELS,
   TEST_TYPE_DEFAULTS,
@@ -54,5 +55,17 @@ describe("reduceTrials", () => {
   })
   it("median of [1, 2, 3, 4] = 2.5", () => {
     expect(reduceTrials([1, 2, 3, 4], "median")).toBe(2.5)
+  })
+})
+
+// PATCH /api/performance-tests/[id] used performanceTestFormSchema.partial(), which Zod 4
+// refuses on a refined schema, so every edit answered 500 (found 2026-11-29).
+describe("performanceTestUpdateSchema", () => {
+  it("accepts any subset of the fields", () => {
+    expect(performanceTestUpdateSchema.safeParse({ notes: "PB" }).success).toBe(true)
+  })
+
+  it("still refuses switching to custom with an empty name", () => {
+    expect(performanceTestUpdateSchema.safeParse({ test_type: "custom", custom_name: null }).success).toBe(false)
   })
 })

@@ -91,6 +91,13 @@ describe("resolvePathRequirement", () => {
     expect(resolvePathRequirement("/api/admin/team-videos")).toEqual({ kind: "permission", permission: "social" })
   })
 
+  // Outside the proxy, so read only by the routes themselves (canAccessAdminPath
+  // with the request). Segment-aware matching means each needs its own row.
+  it("maps the shop upload routes to commerce, each by its own row", () => {
+    expect(resolvePathRequirement("/api/uploads/shop")).toEqual({ kind: "permission", permission: "commerce" })
+    expect(resolvePathRequirement("/api/uploads/shop-pdf")).toEqual({ kind: "permission", permission: "commerce" })
+  })
+
   it("prefers the longest matching prefix", () => {
     expect(resolvePathRequirement("/api/admin/sessions")).toEqual({ kind: "permission", permission: "schedule" })
     expect(resolvePathRequirement("/api/admin/sessions/fees")).toEqual({ kind: "permission", permission: "commerce" })

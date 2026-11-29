@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest"
-import { injuryFormSchema, rehabMilestoneSchema, BODY_REGIONS, BODY_REGION_LABELS } from "@/lib/validators/injury"
+import {
+  injuryFormSchema,
+  injuryUpdateSchema,
+  rehabMilestoneSchema,
+  BODY_REGIONS,
+  BODY_REGION_LABELS,
+} from "@/lib/validators/injury"
 
 describe("injuryFormSchema", () => {
   const valid = {
@@ -40,5 +46,19 @@ describe("injuryFormSchema", () => {
         notes: null,
       }).success,
     ).toBe(true)
+  })
+})
+
+// PATCH /api/injuries/[id] used injuryFormSchema.partial(), which Zod 4 refuses on a
+// refined schema, so every edit answered 500 (found 2026-11-29).
+describe("injuryUpdateSchema", () => {
+  it("accepts any subset of the fields", () => {
+    expect(injuryUpdateSchema.safeParse({ severity: "minor" }).success).toBe(true)
+    expect(injuryUpdateSchema.safeParse({}).success).toBe(true)
+  })
+
+  it("still refuses resolving with an empty date, but not a status change that sends no date", () => {
+    expect(injuryUpdateSchema.safeParse({ status: "resolved", date_resolved: null }).success).toBe(false)
+    expect(injuryUpdateSchema.safeParse({ status: "resolved" }).success).toBe(true)
   })
 })

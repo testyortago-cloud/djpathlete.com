@@ -5,6 +5,7 @@ import { getUserById } from "@/lib/db/users"
 import { setBillingPayer, clearBillingPayer } from "@/lib/db/client-billing-payers"
 import { recordAudit } from "@/lib/audit/record"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
+import { canViewClient } from "@/lib/permissions/client-scope"
 
 const bodySchema = z.object({ payerUserId: z.string().uuid().nullable() })
 
@@ -17,6 +18,11 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 })
     }
     const { id } = await ctx.params
+    // Staff reach only clients assigned to them; without this a teammate
+    // holding `clients` could edit or delete ANY user, the owner included.
+    if (!(await canViewClient(session.user, id))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
     const parsed = bodySchema.safeParse(await request.json())
     if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 400 })
 
