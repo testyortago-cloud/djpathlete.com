@@ -24,6 +24,19 @@ describe("the Settings page's Configuration list", () => {
     expect(source).toContain('{ label: "Business Settings", href: "/admin/businesses"')
   })
 
+  // Output Sports, Platform Connections and Ads Settings left this list for the
+  // Integrations page; catalog.test.ts pins that each is still a card there.
+  it("links to Integrations, and no longer to the three screens it replaced", () => {
+    const source = readFileSync("app/(admin)/admin/settings/page.tsx", "utf8")
+    expect(source).toContain('{ label: "Integrations", href: "/admin/integrations"')
+    for (const gone of [
+      'href: "/admin/platform-connections"',
+      'href: "/admin/settings/output-sports"',
+      'href: "/admin/ads/settings"',
+    ])
+      expect(source).not.toContain(gone)
+  })
+
   // These two left the sidebar on 2026-11-29 (admin-nav.test.ts asserts they
   // are gone from it). This list is now their only door, so it is pinned.
   it("links to Team & Permissions and Audit Logs", () => {

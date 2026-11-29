@@ -11,12 +11,10 @@ import {
   Link2,
   PlayCircle,
   Scale,
-  Target,
   ChevronRight,
   SlidersHorizontal,
   Building2,
   Gauge,
-  Activity,
   Users2,
   ScrollText,
 } from "lucide-react"
@@ -138,11 +136,10 @@ export default async function SettingsPage() {
             { label: "Audit Logs", href: "/admin/audit-logs", icon: ScrollText },
             { label: "AI Policy", href: "/admin/settings/ai-policy", icon: Sparkles },
             { label: "Trained & Elite Standards", href: "/admin/settings/performance-standards", icon: Gauge },
-            { label: "Output Sports", href: "/admin/settings/output-sports", icon: Activity },
-            { label: "Platform Connections", href: "/admin/platform-connections", icon: Link2 },
+            // Output Sports, social platforms and Ads Settings are reached from here now.
+            { label: "Integrations", href: "/admin/integrations", icon: Link2 },
             { label: "Automation Rules", href: "/admin/automation", icon: PlayCircle },
             { label: "Legal Documents", href: "/admin/legal", icon: Scale },
-            { label: "Ads Settings", href: "/admin/ads/settings", icon: Target },
           ].map((item) => {
             const Icon = item.icon
             return (

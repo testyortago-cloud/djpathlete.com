@@ -57,6 +57,7 @@ import {
   LineChart,
   BadgeDollarSign,
   LifeBuoy,
+  Plug,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 import { canAccessPath, type PermissionActor } from "@/lib/permissions/registry"
@@ -253,7 +254,11 @@ export function getAdminNav(opts: { contentStudioEnabled: boolean; actor?: Permi
       },
     ],
     // Team & Permissions and Audit Logs moved to Settings (both owner-only).
-    standaloneLinks: [{ label: "How-to Guide", href: "/admin/guide", icon: LifeBuoy }],
+    standaloneLinks: [
+      // Owner-only: /admin/integrations is in no registry prefix, so staff never see it.
+      { label: "Integrations", href: "/admin/integrations", icon: Plug },
+      { label: "How-to Guide", href: "/admin/guide", icon: LifeBuoy },
+    ],
   }
 
   return opts.actor ? filterNavForActor(nav, opts.actor) : nav

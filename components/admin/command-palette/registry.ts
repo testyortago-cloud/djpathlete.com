@@ -148,6 +148,7 @@ const NAV_KEYWORDS: Record<string, string[]> = {
 
   "/admin/team": ["invite staff", "add coach", "new team member", "permissions", "roles"],
   "/admin/strategy": ["strategy brief", "weekly brief"],
+  "/admin/integrations": ["connections", "connect", "apps", "api keys", "stripe", "calendly", "gmail", "twilio"],
   "/admin/guide": ["help", "how to", "docs", "documentation"],
 }
 

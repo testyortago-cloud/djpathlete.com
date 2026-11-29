@@ -52,15 +52,27 @@ describe("getAdminNav — shape", () => {
     expect(nav.groupedSections.filter((s) => s.pinned).map((s) => s.title)).toEqual(["Coaching"])
   })
 
-  it("keeps the sidebar to 27 links plus Settings (it was 58), under both content flags", () => {
+  it("keeps the sidebar to 28 links plus Settings (it was 58), under both content flags", () => {
     for (const contentStudioEnabled of [false, true]) {
-      expect(items(getAdminNav({ contentStudioEnabled }))).toHaveLength(27)
+      expect(items(getAdminNav({ contentStudioEnabled }))).toHaveLength(28)
     }
   })
 
-  it("leaves How-to Guide as the only standalone link", () => {
+  it("has Integrations and How-to Guide as the standalone links", () => {
     const nav = getAdminNav({ contentStudioEnabled: false })
-    expect(nav.standaloneLinks.map((l) => l.label)).toEqual(["How-to Guide"])
+    expect(nav.standaloneLinks.map((l) => l.label)).toEqual(["Integrations", "How-to Guide"])
+  })
+
+  // Integrations is in no registry prefix, so it resolves to `unmapped`, which
+  // denies every staff member whatever they hold: an owner-only page.
+  it("shows Integrations to the owner and to no staff member", () => {
+    expect(resolvePathRequirement("/admin/integrations")).toEqual({ kind: "unmapped" })
+    expect(getAllHrefs(getAdminNav({ contentStudioEnabled: false }))).toContain("/admin/integrations")
+    const everything = Object.fromEntries(
+      ["clients", "contacts", "schedule", "seo", "website", "commerce", "ai_tools", "social"].map((k) => [k, true]),
+    )
+    const staff = getAdminNav({ contentStudioEnabled: false, actor: { role: "staff", permissions: everything } })
+    expect(getAllHrefs(staff)).not.toContain("/admin/integrations")
   })
 
   it("has no empty sections and no hub with fewer than two tabs", () => {
