@@ -77,6 +77,14 @@ export function ClientLayout({ children, flags }: { children: React.ReactNode; f
   }, [])
 
   const isMoreActive = moreItems.some((item) => pathname.startsWith(item.href))
+  // The open tab gets the desktop sidebar's solid fill; a coloured label alone was too faint to see on a phone.
+  const tabClass = (active: boolean) =>
+    cn(
+      "flex flex-col items-center justify-center gap-0.5 min-w-[56px] px-1.5 py-1.5 rounded-xl text-[10px] whitespace-nowrap transition-colors",
+      active
+        ? "bg-primary text-primary-foreground font-semibold shadow-sm"
+        : "font-medium text-muted-foreground hover:bg-surface hover:text-foreground",
+    )
 
   return (
     <div className="min-h-screen bg-surface">
@@ -165,7 +173,7 @@ export function ClientLayout({ children, flags }: { children: React.ReactNode; f
 
       {/* Mobile bottom tabs */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-border z-30 pb-[env(safe-area-inset-bottom)]">
-        <div className="flex items-center justify-around h-16">
+        <div className="flex items-center justify-around h-16 px-1">
           {bottomTabs.map((item) => {
             const isActive = pathname.startsWith(item.href)
             const Icon = item.icon
@@ -173,23 +181,15 @@ export function ClientLayout({ children, flags }: { children: React.ReactNode; f
               <Link
                 key={item.href}
                 href={item.href}
-                className={cn(
-                  "flex flex-col items-center justify-center gap-0.5 min-w-[64px] py-1 text-[10px] font-medium transition-colors",
-                  isActive ? "text-primary" : "text-muted-foreground",
-                )}
+                aria-current={isActive ? "page" : undefined}
+                className={tabClass(isActive)}
               >
                 <Icon className="size-5" strokeWidth={1.5} />
                 {item.label}
               </Link>
             )
           })}
-          <button
-            onClick={() => setMoreOpen(true)}
-            className={cn(
-              "flex flex-col items-center justify-center gap-0.5 min-w-[64px] py-1 text-[10px] font-medium transition-colors",
-              isMoreActive ? "text-primary" : "text-muted-foreground",
-            )}
-          >
+          <button onClick={() => setMoreOpen(true)} className={tabClass(isMoreActive)}>
             <MoreHorizontal className="size-5" strokeWidth={1.5} />
             More
           </button>
@@ -213,7 +213,7 @@ export function ClientLayout({ children, flags }: { children: React.ReactNode; f
                   href={item.href}
                   className={cn(
                     "flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-colors",
-                    isActive ? "bg-primary/10 text-primary" : "text-foreground hover:bg-surface",
+                    isActive ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-surface",
                   )}
                 >
                   <Icon className="size-5" strokeWidth={1.5} />

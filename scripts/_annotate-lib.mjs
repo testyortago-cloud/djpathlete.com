@@ -174,3 +174,38 @@ export async function annotate(src, out, opts) {
 
   return { width: W, height: H + bandH }
 }
+
+/**
+ * Joins two annotated images side by side under a heading, at their own pixel sizes (nothing is resized).
+ * Used for before/after pairs, so a reviewer sees both states in one picture.
+ */
+export async function sideBySide(left, right, out, { heading, subtitle = "" }) {
+  const PAD = 40
+  const GAP = 40
+  const HEADER = subtitle ? 120 : 90
+  const [l, r] = await Promise.all(
+    [left, right].map(async (file) => {
+      const { width, height } = await sharp(file).metadata()
+      if (!width || !height) throw new Error(`could not read dimensions of ${file}`)
+      return { file, width, height }
+    }),
+  )
+  const W = PAD + l.width + GAP + r.width + PAD
+  const H = HEADER + Math.max(l.height, r.height) + PAD
+  const font = `-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif`
+  const svg = `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
+    <rect width="100%" height="100%" fill="#F4F5F6"/>
+    <text x="${PAD}" y="62" font-family='${font}' font-size="38" font-weight="700" fill="${INK}">${esc(heading)}</text>
+    <text x="${PAD}" y="100" font-family='${font}' font-size="22" fill="#4A5D66">${esc(subtitle)}</text>
+    <rect x="${PAD - 1}" y="${HEADER - 1}" width="${l.width + 2}" height="${l.height + 2}" fill="#DFE3E6"/>
+    <rect x="${PAD + l.width + GAP - 1}" y="${HEADER - 1}" width="${r.width + 2}" height="${r.height + 2}" fill="#DFE3E6"/>
+  </svg>`
+  await sharp(Buffer.from(svg))
+    .composite([
+      { input: l.file, left: PAD, top: HEADER },
+      { input: r.file, left: PAD + l.width + GAP, top: HEADER },
+    ])
+    .png()
+    .toFile(out)
+  return { width: W, height: H }
+}
