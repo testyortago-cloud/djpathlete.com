@@ -1,6 +1,7 @@
 "use client"
 
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts"
+import { CHART_MARGIN, X_AXIS, Y_AXIS } from "@/lib/chart-style"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { SESSION_TYPE_LABELS } from "@/lib/validators/training-session"
 import type { TrainingSession } from "@/types/database"
@@ -30,10 +31,10 @@ export function MyTrainingHistory({ sessions }: { sessions: TrainingSession[] })
         <CardContent>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData}>
+              <BarChart data={chartData} margin={CHART_MARGIN}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                <XAxis dataKey="date" tickFormatter={(d) => d.slice(5)} />
-                <YAxis />
+                <XAxis dataKey="date" tickFormatter={(d) => d.slice(5)} {...X_AXIS} />
+                <YAxis {...Y_AXIS} />
                 <Tooltip />
                 <Bar dataKey="load" fill="var(--primary)" />
               </BarChart>

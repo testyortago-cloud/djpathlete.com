@@ -1,6 +1,7 @@
 "use client"
 
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer, Tooltip } from "recharts"
+import { AXIS_TICK } from "@/lib/chart-style"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { normalize, pickStandard, RADAR_CATEGORIES, type StandardRow } from "@/lib/coach-intel/test-normalization"
 import type { PerformanceTest, TestType } from "@/types/database"
@@ -44,10 +45,12 @@ export function AthleteRadarCard({
         ) : (
           <div className="h-72">
             <ResponsiveContainer width="100%" height="100%">
-              <RadarChart data={data}>
+              {/* 60% radius + 11px labels keep "Mobility" and "Power" inside a phone-width card; the
+                  0-100 scale numbers are hidden because they stacked on top of each other there. */}
+              <RadarChart data={data} outerRadius="60%">
                 <PolarGrid stroke="var(--border)" />
-                <PolarAngleAxis dataKey="category" />
-                <PolarRadiusAxis domain={[0, 100]} />
+                <PolarAngleAxis dataKey="category" tick={AXIS_TICK} />
+                <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
                 <Tooltip />
                 <Radar dataKey="score" stroke="var(--primary)" fill="var(--primary)" fillOpacity={0.3} />
               </RadarChart>

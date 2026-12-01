@@ -11,6 +11,7 @@ import {
   CartesianGrid,
   ReferenceDot,
 } from "recharts"
+import { CHART_MARGIN, X_AXIS, Y_AXIS } from "@/lib/chart-style"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import type { PerformanceTest } from "@/types/database"
 import { TEST_TYPE_LABELS } from "@/lib/validators/performance-test"
@@ -43,10 +44,10 @@ export function PerformanceTestHistoryChart({ tests }: { tests: PerformanceTest[
       <CardContent>
         <div className="h-80">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={tests}>
+            <LineChart data={tests} margin={CHART_MARGIN}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-              <XAxis dataKey="test_date" tickFormatter={(d) => d.slice(5)} />
-              <YAxis />
+              <XAxis dataKey="test_date" tickFormatter={(d) => d.slice(5)} {...X_AXIS} />
+              <YAxis {...Y_AXIS} />
               <Tooltip {...tooltipProps(tests[0].result_unit)} />
               <Line type="monotone" dataKey="result_value" name={label} stroke="var(--primary)" strokeWidth={2} dot />
               {tests
@@ -103,10 +104,10 @@ export function SidesHistoryChart({
       <CardContent>
         <div className="h-80">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data}>
+            <LineChart data={data} margin={CHART_MARGIN}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-              <XAxis dataKey="test_date" tickFormatter={(d) => d.slice(5)} />
-              <YAxis />
+              <XAxis dataKey="test_date" tickFormatter={(d) => d.slice(5)} {...X_AXIS} />
+              <YAxis {...Y_AXIS} />
               <Tooltip {...tooltipProps(unit)} />
               <Legend />
               <Line type="monotone" dataKey="Left" stroke="var(--primary)" strokeWidth={2} dot connectNulls />

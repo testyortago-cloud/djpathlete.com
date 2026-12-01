@@ -3,6 +3,7 @@
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, ReferenceLine } from "recharts"
 import { Badge } from "@/components/ui/badge"
 import { Trophy, TrendingUp, TrendingDown, Minus, Dumbbell, Repeat } from "lucide-react"
+import { useId } from "react"
 import { useWeightUnit } from "@/hooks/use-weight-unit"
 
 interface KeyLiftCardProps {
@@ -29,6 +30,8 @@ export function KeyLiftCard({
   onClick,
 }: KeyLiftCardProps) {
   const { formatWeight, displayWeight, unitLabel } = useWeightUnit()
+  // An SVG id must not hold spaces: url(#gradient-Back Squat) matched nothing and the area filled solid grey.
+  const gradientId = `gradient-${useId().replace(/[^\w-]/g, "")}`
   const isPR = currentBest != null && allTimePR != null && currentBest >= allTimePR
 
   // Compute trend from recent data
@@ -50,7 +53,7 @@ export function KeyLiftCard({
   return (
     <div
       onClick={onClick}
-      className={`bg-white rounded-xl border border-border p-4 sm:p-5 transition-all ${
+      className={`min-w-0 bg-white rounded-xl border border-border p-4 sm:p-5 transition-all ${
         onClick ? "cursor-pointer hover:shadow-md hover:border-primary/20" : ""
       }`}
     >
@@ -121,14 +124,14 @@ export function KeyLiftCard({
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={chartData}>
               <defs>
-                <linearGradient id={`gradient-${exerciseName}`} x1="0" y1="0" x2="0" y2="1">
+                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#0E3F50" stopOpacity={0.2} />
                   <stop offset="100%" stopColor="#0E3F50" stopOpacity={0} />
                 </linearGradient>
               </defs>
               <XAxis
                 dataKey="date"
-                tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }}
+                tick={{ fontSize: 9, fill: "var(--muted-foreground)" }}
                 tickLine={false}
                 axisLine={false}
                 interval="preserveStartEnd"
@@ -139,11 +142,11 @@ export function KeyLiftCard({
                 contentStyle={{
                   fontSize: 11,
                   borderRadius: 8,
-                  border: "1px solid hsl(var(--border))",
+                  border: "1px solid var(--border)",
                   boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)",
                   padding: "6px 10px",
                 }}
-                cursor={{ stroke: "hsl(var(--muted-foreground))", strokeWidth: 1, strokeDasharray: "4 4" }}
+                cursor={{ stroke: "var(--muted-foreground)", strokeWidth: 1, strokeDasharray: "4 4" }}
               />
               {allTimePR != null && (
                 <ReferenceLine
@@ -158,7 +161,7 @@ export function KeyLiftCard({
                 dataKey="weight"
                 stroke="#0E3F50"
                 strokeWidth={2}
-                fill={`url(#gradient-${exerciseName})`}
+                fill={`url(#${gradientId})`}
                 dot={{ r: 3, fill: "#0E3F50", strokeWidth: 0 }}
                 activeDot={{ r: 5, fill: "#0E3F50", strokeWidth: 2, stroke: "#fff" }}
               />
