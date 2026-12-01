@@ -183,6 +183,56 @@ describe("DELETE /api/admin/programs/[id]/exercises/[exerciseId]", () => {
   })
 })
 
+// The proxy only evaluates STAFF sessions under /api/admin: an anonymous or client request reaches the handler.
+// Until 2026-12-01 these three handlers had no check of their own, so anyone holding a row id could add, change
+// or delete a program's exercises through the service-role client.
+describe("the program exercise routes refuse a caller without admin access", () => {
+  const callers: Array<[string, () => void]> = [
+    ["nobody signed in", () => authMock.mockResolvedValue(null)],
+    ["a signed-in user without access (a client)", () => canAccess.mockResolvedValue(false)],
+  ]
+
+  it.each(callers)("POST adds nothing for %s", async (_who, arrange) => {
+    arrange()
+    const res = await add(
+      new Request("http://x/api", {
+        method: "POST",
+        body: JSON.stringify({ exercise_id: EX, day_of_week: 3, week_number: 2, order_index: 0 }),
+      }),
+      programCtx,
+    )
+    expect(res.status).toBe(403)
+    expect(pe.addExerciseToProgram).not.toHaveBeenCalled()
+    expect(logExerciseEdit).not.toHaveBeenCalled()
+  })
+
+  it.each(callers)("PATCH changes nothing for %s", async (_who, arrange) => {
+    arrange()
+    const res = await update(
+      new Request("http://x/api", { method: "PATCH", body: JSON.stringify({ sets: 9 }) }),
+      rowCtx,
+    )
+    expect(res.status).toBe(403)
+    expect(pe.updateProgramExercise).not.toHaveBeenCalled()
+    expect(pe.getProgramExerciseForEditLog).not.toHaveBeenCalled()
+  })
+
+  it.each(callers)("DELETE removes nothing for %s", async (_who, arrange) => {
+    arrange()
+    const res = await remove(new Request("http://x/api", { method: "DELETE" }), rowCtx)
+    expect(res.status).toBe(403)
+    expect(pe.removeExerciseFromProgram).not.toHaveBeenCalled()
+    expect(getBlockSuggestion).not.toHaveBeenCalled()
+  })
+
+  it("control: the same DELETE goes through for a caller with access", async () => {
+    pe.removeExerciseFromProgram.mockResolvedValue(null)
+    const res = await remove(new Request("http://x/api", { method: "DELETE" }), rowCtx)
+    expect(res.status).toBe(200)
+    expect(pe.removeExerciseFromProgram).toHaveBeenCalledWith("pe-1")
+  })
+})
+
 describe("PATCH /api/admin/programs/[id]/exercises/[exerciseId]", () => {
   const aiPick = {
     program_id: "prog-1",

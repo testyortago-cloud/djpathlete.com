@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { resolveEffectiveEquipment } from "../shared-helpers.js"
+import { analyzerEquipmentLine, resolveEffectiveEquipment } from "../shared-helpers.js"
 
 const PROFILE = ["dumbbell", "barbell", "cable_machine"]
 
@@ -221,5 +221,43 @@ describe("resolveEffectiveEquipment — the coach's default list", () => {
     })
     expect(r.equipment).toEqual(["trx"])
     expect(r.source).toBe("unknown")
+  })
+})
+
+// The analyzer reads the profile's own equipment list and writes avoid_equipment constraints the validator then
+// enforces. It has to be told whenever the run uses a different list, or it rules out what the default allowed.
+describe("analyzerEquipmentLine", () => {
+  const DEFAULT = ["barbell", "rack"]
+
+  it("names the coach's default list when the profile lists nothing", () => {
+    const line = analyzerEquipmentLine({ override: null, profileEquipment: [], defaultEquipment: DEFAULT })
+    expect(line).toContain("the coach's default list")
+    expect(line).toContain("barbell, rack")
+  })
+
+  it("says nothing when the profile lists its own equipment, or there is no default", () => {
+    expect(analyzerEquipmentLine({ override: null, profileEquipment: ["dumbbell"], defaultEquipment: DEFAULT })).toBe(
+      "",
+    )
+    expect(analyzerEquipmentLine({ override: null, profileEquipment: [], defaultEquipment: [] })).toBe("")
+    expect(analyzerEquipmentLine({ override: null, profileEquipment: [], defaultEquipment: undefined })).toBe("")
+  })
+
+  it("says nothing when there is no profile: the default does not apply there", () => {
+    expect(analyzerEquipmentLine({ override: null, profileEquipment: null, defaultEquipment: DEFAULT })).toBe("")
+  })
+
+  it("gives the per-run override, which outranks the default, in the wording used before", () => {
+    expect(analyzerEquipmentLine({ override: ["band"], profileEquipment: [], defaultEquipment: DEFAULT })).toBe(
+      "- Equipment override: band",
+    )
+  })
+
+  it("is what the full-program orchestrator sends the analyzer", async () => {
+    const { readFileSync } = await import("node:fs")
+    const src = readFileSync(new URL("../orchestrator.ts", import.meta.url), "utf8")
+    expect(src).toMatch(
+      /analyzerEquipmentLine\(\{ override: request\.equipment_override,[^}]*defaultEquipment: coachPolicy\?\.default_equipment \}\)/,
+    )
   })
 })

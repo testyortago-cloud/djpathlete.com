@@ -159,3 +159,39 @@ real generation (the resolver is unit-tested; every replayed request carried its
 
 328 edit rows that stand in for production's history (`program_id` and `week_number` null, dated 2026-11-28), ten
 rows from the capture script's real edits, and a 12-item default equipment list for the owner.
+
+## After the merge: independent review (2026-12-01)
+
+A fresh reviewer read the whole diff. Its report arrived after `main@cc911615` was pushed and deployed. Findings
+and what was done, in a follow-up change:
+
+1. **Pre-existing, not from this work: three routes had no access check.** `POST /api/admin/programs/[id]/exercises`
+   and `PATCH` / `DELETE .../exercises/[exerciseId]` never called `auth()`. The proxy only evaluates staff sessions
+   under `/api/admin`, so an anonymous or client request reached the handler, and anyone holding a row id could
+   add, change or delete a program's exercises through the service-role client. All three now refuse a caller
+   without admin access, as the sibling clear-day and delete-week routes always did. Other admin API routes were
+   not audited.
+2. **The analyzer was not told about the default equipment.** It reads the profile's own (empty) list and is told
+   to write `avoid_equipment` constraints, which the validator enforces, so a run could rule out the equipment the
+   default had just allowed. `analyzerEquipmentLine` now gives it the default list, as it already got an override.
+3. **A strict Exercise Pool was not exempt from the avoid mark** in the full-program path (`preferredIds` is only
+   set for a Preferred pool). The exemption now uses the pool ids in both modes.
+4. **The 1000-row window was shared with rows no lesson uses.** Set/rep changes and deleted weeks (one row per
+   pick) could push real removals out of it. The generator's read and the page's lesson read now leave them out;
+   the page reads its "latest changes" separately.
+5. **A one-click Block said nothing when it emptied a movement pattern.** It now warns, as the block dialog does.
+6. **The equipment notice treated an unreadable policy as "no default set"** and said "bodyweight-only". It now
+   says nothing when the policy cannot be read, and treats a profile with no list as an empty one.
+7. **"Used in your latest programs" counted lessons, not marks applied, and rows, not exercises.** It now records
+   the marks the run applied and the number of different marked exercises it used.
+8. Code live before migration 00303 would have failed the settings page and the policy save for that window. Not
+   changed: the migration finished before either deploy here. A future change of this shape should say so.
+
+Checked and found sound: variable scope in the long orchestrator function, that no log failure can fail a coach's
+action, the migration against the code, that every new read is by coach, the embedded selects, the twin files, and
+the new client components.
+
+Not addressed: the default equipment list is the requesting coach's own row (`coach_ai_policy` is keyed by coach,
+with no `business_id`), so a program a staff coach generates does not use the owner's default.
+
+Tests for these: 11 of 11 further mutants killed.

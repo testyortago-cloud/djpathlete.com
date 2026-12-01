@@ -22,6 +22,8 @@ vi.mock("@/lib/supabase", () => ({
         gte: note("gte"),
         is: note("is"),
         not: note("not"),
+        in: note("in"),
+        neq: note("neq"),
         order: () => builder,
         limit: () => builder,
         maybeSingle: async () => ({ data: table === "exercise_blocks" ? existingBlock : program, error: null }),
@@ -38,6 +40,7 @@ vi.mock("@/lib/supabase", () => ({
 
 import {
   getBlockSuggestion,
+  getExerciseEditSummary,
   getLessonUse,
   logBulkRemoval,
   logExerciseEdit,
@@ -256,6 +259,60 @@ describe("summarizeEdits", () => {
     })
     // A change is not a removal.
     expect(s.removed).toBe(0)
+  })
+})
+
+describe("getExerciseEditSummary", () => {
+  it("reads the lesson rows with the generator's filter, and the latest changes without it", async () => {
+    tableRows.program_exercise_edits = []
+    await getExerciseEditSummary("coach-1", new Date("2026-12-01T00:00:00Z"))
+    expect(filters).toEqual([
+      // The lessons: only rows a lesson can use, as functions/src/ai/edit-learning.ts reads them.
+      ["program_exercise_edits", "eq", "coach_id", "coach-1"],
+      ["program_exercise_edits", "in", "action", ["removed", "added"]],
+      ["program_exercise_edits", "neq", "source", "delete_week"],
+      ["program_exercise_edits", "gte", "created_at", "2026-06-04T00:00:00.000Z"],
+      // The latest changes: every kind.
+      ["program_exercise_edits", "eq", "coach_id", "coach-1"],
+      ["program_exercise_edits", "gte", "created_at", "2026-06-04T00:00:00.000Z"],
+    ])
+  })
+
+  it("lists set/rep changes and deleted weeks from the latest rows without letting them into the lessons", () => {
+    const base = {
+      ai_pick: true,
+      program_id: "p1",
+      client_id: null,
+      week_number: 1,
+      day_of_week: 1,
+      exercises: { name: "SQUAT", category: ["strength"], equipment_required: [] as string[] },
+      programs: { name: "Block A" },
+    }
+    const lessonRows = [{ ...base, exercise_id: "squat", action: "removed" as const, created_at: "2026-10-01" }]
+    const recentRows = [
+      {
+        ...base,
+        exercise_id: "squat",
+        action: "changed" as const,
+        created_at: "2026-10-03",
+        changes: { reps: { from: "10", to: "6" } },
+      },
+      {
+        ...base,
+        exercise_id: "squat",
+        action: "removed" as const,
+        created_at: "2026-10-02",
+        source: "delete_week" as const,
+      },
+      ...lessonRows,
+    ]
+    const s = summarizeEdits(lessonRows, recentRows)
+    expect(s.removed).toBe(1)
+    expect(s.recent.map((r) => [r.action, r.source, r.detail])).toEqual([
+      ["changed", "single", "reps 10 → 6"],
+      ["removed", "delete_week", null],
+      ["removed", "single", null],
+    ])
   })
 })
 

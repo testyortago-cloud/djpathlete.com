@@ -8,11 +8,20 @@ import {
 } from "@/lib/db/program-exercises"
 import { builderBlockSuggestion, logBuilderExerciseEdit } from "@/lib/program-exercise-edit-log"
 import type { ExerciseEditChanges } from "@/lib/db/program-exercise-edits"
+import { auth } from "@/lib/auth"
+import { canAccessAdminPath } from "@/lib/permissions/guard"
 
 type Params = { params: Promise<{ id: string; exerciseId: string }> }
 
 export async function PATCH(request: Request, { params }: Params) {
   try {
+    // These routes sit under /api/admin, but the proxy only evaluates staff sessions there: an anonymous or
+    // client request reaches the handler. Without this check anyone holding a row id could change a program.
+    const session = await auth()
+    if (!session?.user?.id || !(await canAccessAdminPath(session.user))) {
+      return NextResponse.json({ error: "Unauthorized. Admin access required." }, { status: 403 })
+    }
+
     const { exerciseId } = await params
     const body = await request.json()
     const result = programExerciseUpdateSchema.safeParse(body)
@@ -71,6 +80,13 @@ export async function PATCH(request: Request, { params }: Params) {
 
 export async function DELETE(request: Request, { params }: Params) {
   try {
+    // These routes sit under /api/admin, but the proxy only evaluates staff sessions there: an anonymous or
+    // client request reaches the handler. Without this check anyone holding a row id could change a program.
+    const session = await auth()
+    if (!session?.user?.id || !(await canAccessAdminPath(session.user))) {
+      return NextResponse.json({ error: "Unauthorized. Admin access required." }, { status: 403 })
+    }
+
     const { exerciseId } = await params
     const removed = await removeExerciseFromProgram(exerciseId)
     if (removed) {

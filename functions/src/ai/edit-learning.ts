@@ -157,6 +157,10 @@ export async function getCoachEditRowsFromFn(coachId: string, now = new Date()):
     .from("program_exercise_edits")
     .select("exercise_id, action, ai_pick, program_id, client_id, slot_role, source")
     .eq("coach_id", coachId)
+    // Only rows a lesson can use. Set/rep changes and deleted weeks teach nothing here, and a deleted week
+    // writes one row per pick, so leaving them in would push real removals out of the 1000-row window.
+    .in("action", ["removed", "added"])
+    .neq("source", "delete_week")
     .gte("created_at", since)
     // ponytail: the newest 1000 changes only (PostgREST's row cap). Page through if one coach ever passes it.
     .order("created_at", { ascending: false })

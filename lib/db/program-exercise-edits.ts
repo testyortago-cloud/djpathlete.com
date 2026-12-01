@@ -231,14 +231,18 @@ function describeChanges(changes: ExerciseEditChanges | null | undefined): strin
   return parts.length > 0 ? parts.join(", ") : null
 }
 
-/** The coach's changes over the learning window: the counts and lessons the generator uses, plus the latest changes. */
-export function summarizeEdits(rows: EditRow[], limit = 8): ExerciseEditSummary {
+/**
+ * The coach's changes over the learning window: the counts and lessons the generator uses (from `rows`), plus the
+ * latest changes of every kind (from `recentRows`, which may hold set/rep changes and deleted weeks that `rows`
+ * leaves out).
+ */
+export function summarizeEdits(rows: EditRow[], recentRows: EditRow[] = rows, limit = 8): ExerciseEditSummary {
   const sourceOf = (r: EditRow): EditSource => r.source ?? "single"
   // Removing an exercise the coach added themselves is not a verdict on the AI; the generator skips it too.
   const aiRemovals = rows.filter((r) => r.action === "removed" && r.ai_pick)
   const removed = aiRemovals.filter((r) => sourceOf(r) === "single")
   const added = rows.filter((r) => r.action === "added")
-  const changed = rows.filter((r) => r.action === "changed")
+  const recentAiRemovals = recentRows.filter((r) => r.action === "removed" && r.ai_pick)
 
   // The generator only picks from active exercises, so only those can carry a lesson.
   const exercises = new Map<string, LessonExercise>()
@@ -278,7 +282,7 @@ export function summarizeEdits(rows: EditRow[], limit = 8): ExerciseEditSummary 
   // A cleared day or a deleted week is one line, however many AI picks went with it. Its rows were inserted in
   // one statement, so they share a created_at.
   const bulk = new Map<string, RecentEdit>()
-  for (const r of aiRemovals) {
+  for (const r of recentAiRemovals) {
     const source = sourceOf(r)
     if (source === "single") continue
     const wholeWeek = source === "delete_week"
@@ -295,9 +299,9 @@ export function summarizeEdits(rows: EditRow[], limit = 8): ExerciseEditSummary 
     topAdded: top(added, limit),
     lessons,
     recent: [
-      ...removed.map((r) => line(r)),
-      ...added.map((r) => line(r)),
-      ...changed.map((r) => line(r, { detail: describeChanges(r.changes) })),
+      ...recentAiRemovals.filter((r) => sourceOf(r) === "single").map((r) => line(r)),
+      ...recentRows.filter((r) => r.action === "added").map((r) => line(r)),
+      ...recentRows.filter((r) => r.action === "changed").map((r) => line(r, { detail: describeChanges(r.changes) })),
       ...bulk.values(),
     ]
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
@@ -305,20 +309,41 @@ export function summarizeEdits(rows: EditRow[], limit = 8): ExerciseEditSummary 
   }
 }
 
+const EDIT_SUMMARY_SELECT =
+  "created_at, action, ai_pick, exercise_id, program_id, client_id, slot_role, source, changes, week_number, day_of_week, exercises(name, category, equipment_required, is_active), programs(name)"
+
+/** How many of the newest changes, of any kind, the "Your latest changes" list is built from. */
+const RECENT_EDIT_ROWS = 80
+
 export async function getExerciseEditSummary(coachId: string, now = new Date()): Promise<ExerciseEditSummary> {
   const supabase = createServiceRoleClient()
   const since = new Date(now.getTime() - EDIT_LEARNING_DAYS * 86_400_000).toISOString()
-  const { data, error } = await supabase
-    .from("program_exercise_edits")
-    .select(
-      "created_at, action, ai_pick, exercise_id, program_id, client_id, slot_role, source, changes, week_number, day_of_week, exercises(name, category, equipment_required, is_active), programs(name)",
-    )
-    .eq("coach_id", coachId)
-    .gte("created_at", since)
-    .order("created_at", { ascending: false })
-    .limit(1000)
-  if (error) throw error
-  return summarizeEdits((data ?? []) as unknown as EditRow[])
+  const [lessonRows, recentRows] = await Promise.all([
+    // The same rows, filter and cap as the generator's read (functions/src/ai/edit-learning.ts), so the lessons
+    // shown are the lessons applied.
+    supabase
+      .from("program_exercise_edits")
+      .select(EDIT_SUMMARY_SELECT)
+      .eq("coach_id", coachId)
+      .in("action", ["removed", "added"])
+      .neq("source", "delete_week")
+      .gte("created_at", since)
+      .order("created_at", { ascending: false })
+      .limit(1000),
+    supabase
+      .from("program_exercise_edits")
+      .select(EDIT_SUMMARY_SELECT)
+      .eq("coach_id", coachId)
+      .gte("created_at", since)
+      .order("created_at", { ascending: false })
+      .limit(RECENT_EDIT_ROWS),
+  ])
+  if (lessonRows.error) throw lessonRows.error
+  if (recentRows.error) throw recentRows.error
+  return summarizeEdits(
+    (lessonRows.data ?? []) as unknown as EditRow[],
+    (recentRows.data ?? []) as unknown as EditRow[],
+  )
 }
 
 /**

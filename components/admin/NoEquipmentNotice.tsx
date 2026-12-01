@@ -28,12 +28,15 @@ export function NoEquipmentNotice({
     let cancelled = false
     Promise.all([
       fetch(`/api/admin/questionnaires/${clientId}`).then((r) => (r.ok ? r.json() : null)),
-      fetch("/api/admin/ai-policy").then((r) => (r.ok ? r.json() : null)),
+      // A policy that cannot be read must not become "no default set": reject, and the notice stays silent.
+      fetch("/api/admin/ai-policy").then((r) => (r.ok ? r.json() : Promise.reject(new Error("policy unreadable")))),
     ])
       .then(([questionnaire, policy]) => {
         if (cancelled) return
-        const kit = questionnaire?.profile?.available_equipment
-        if (!questionnaire?.profile || !Array.isArray(kit) || kit.length > 0) return
+        if (!questionnaire?.profile) return
+        // A profile with no list at all reads as an empty one to the generator.
+        const kit = questionnaire.profile.available_equipment ?? []
+        if (!Array.isArray(kit) || kit.length > 0) return
         const fallback = policy?.policy?.default_equipment
         setDefaultCount(Array.isArray(fallback) ? fallback.length : 0)
       })

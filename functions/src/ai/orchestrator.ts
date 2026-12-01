@@ -100,6 +100,7 @@ import {
   planExclusions,
   buildPoolPatternSection,
   resolveEffectiveEquipment,
+  analyzerEquipmentLine,
   libraryEquipmentOf,
   withPreferredPool,
 } from "./shared-helpers.js"
@@ -448,7 +449,7 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
     const combinedInstructions = [request.additional_instructions, policyInstructions].filter(Boolean).join("\n\n")
     const coachInstructionsSection = buildCoachInstructionsSection(combinedInstructions)
 
-    const agent1UserMessage = `Client Profile:\n${profileContext}\n\nTraining Request:\n- Goals: ${request.goals.join(", ")}\n- Duration: ${request.duration_weeks} weeks\n- Sessions per week: ${request.sessions_per_week}\n- Session length: ${request.session_minutes ?? 60} minutes\n${request.split_type ? `- Requested split type: ${request.split_type}` : ""}\n${request.periodization ? `- Requested periodization: ${request.periodization}` : ""}\n${request.equipment_override ? `- Equipment override: ${request.equipment_override.join(", ")}` : ""}${coachInstructionsSection}${assessmentSection}${previousProgramSection}${selfAssessmentSection}`
+    const agent1UserMessage = `Client Profile:\n${profileContext}\n\nTraining Request:\n- Goals: ${request.goals.join(", ")}\n- Duration: ${request.duration_weeks} weeks\n- Sessions per week: ${request.sessions_per_week}\n- Session length: ${request.session_minutes ?? 60} minutes\n${request.split_type ? `- Requested split type: ${request.split_type}` : ""}\n${request.periodization ? `- Requested periodization: ${request.periodization}` : ""}\n${analyzerEquipmentLine({ override: request.equipment_override, profileEquipment: profile ? (profile.available_equipment ?? []) : null, defaultEquipment: coachPolicy?.default_equipment })}${coachInstructionsSection}${assessmentSection}${previousProgramSection}${selfAssessmentSection}`
 
     // RAG
     const ragQuery = `${request.goals.join(", ")} ${request.duration_weeks}wk ${request.sessions_per_week}x/wk ${profile?.experience_level ?? "beginner"}`
@@ -959,10 +960,12 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
     const staples = request.staple_exercises ?? []
     const stapleMisses = new Map<number, string[]>()
     // What the coach named, pooled or made a staple for THIS program outranks the history: never marked "avoid".
-    const programChoiceIds = new Set([...unlockedIds, ...(preferredIds ?? []), ...staples.map((s) => s.exercise_id)])
+    // poolIds covers both pool modes: preferredIds is only set for a Preferred pool.
+    const programChoiceIds = new Set([...unlockedIds, ...(poolIds ?? []), ...staples.map((s) => s.exercise_id)])
     const coachMarks = coachMarksFor(learning.lessons, programChoiceIds)
     const lessonsNote = formatLessonsNote(learning.lessons)
-    const markedPicks = { avoid: 0, prefer: 0 }
+    // Distinct exercises, across every week this run generates.
+    const usedMarked = { avoid: new Set<string>(), prefer: new Set<string>() }
     weekLoop: for (const week of skeleton.weeks) {
       // Stop before starting a week there is no time to finish: a week aborted
       // mid-flight costs its whole spend and produces nothing.
@@ -1286,8 +1289,10 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
 
       completedWeeksSync.push({ week_number: weekNum, assignments: weekAssignment.assignments })
       const weekMarked = countMarkedPicks(weekAssignment.assignments, coachMarks)
-      markedPicks.avoid += weekMarked.avoid
-      markedPicks.prefer += weekMarked.prefer
+      for (const a of weekAssignment.assignments) {
+        const mark = coachMarks.get(a.exercise_id)
+        if (mark) usedMarked[mark].add(a.exercise_id)
+      }
       if (coachMarks.size > 0) {
         console.log(
           `[orchestrator:sync] Week ${weekNum} lessons: ${weekMarked.avoid} avoid-marked and ${weekMarked.prefer} prefer-marked exercises picked`,
@@ -1523,10 +1528,11 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
         // What the coach's past edits did to this run (Settings > AI Program Policy, "Used in your latest
         // programs"). Counts cover the weeks this run generated.
         lessons: {
-          avoid_marked: learning.lessons.avoid.length,
-          prefer_marked: learning.lessons.prefer.length,
-          avoid_used: markedPicks.avoid,
-          prefer_used: markedPicks.prefer,
+          // Marks this run applied (after the exemptions), and how many different marked exercises it used.
+          avoid_marked: [...coachMarks.values()].filter((m) => m === "avoid").length,
+          prefer_marked: [...coachMarks.values()].filter((m) => m === "prefer").length,
+          avoid_used: usedMarked.avoid.size,
+          prefer_used: usedMarked.prefer.size,
           tendencies: learning.lessons.tendencies.map((t) => `${t.direction}:${t.kind}`),
           equipment_source: resolvedEquipment.source,
         },

@@ -996,6 +996,25 @@ export function resolveEffectiveEquipment(opts: {
   }
 }
 
+/**
+ * The equipment line of the profile analyzer's request. The analyzer reads the profile's own list and is told
+ * to write avoid_equipment constraints for missing kit, which the validator then enforces. So whenever the
+ * generation will use a list OTHER than the profile's, the analyzer has to hear it: the per-run override, or the
+ * coach's default standing in for a profile that lists nothing (same condition as resolveEffectiveEquipment).
+ * Without the second line it reads the empty list and rules out the very equipment the default just allowed.
+ */
+export function analyzerEquipmentLine(opts: {
+  override?: string[] | null
+  profileEquipment: string[] | null
+  defaultEquipment?: string[] | null
+}): string {
+  if (Array.isArray(opts.override)) return `- Equipment override: ${opts.override.join(", ")}`
+  if (opts.profileEquipment !== null && opts.profileEquipment.length === 0 && opts.defaultEquipment && opts.defaultEquipment.length > 0) {
+    return `- Equipment available (the coach's default list; the profile lists none, so use this instead of the profile): ${opts.defaultEquipment.join(", ")}`
+  }
+  return ""
+}
+
 /** Every equipment item the library uses — the "unknown" set for resolveEffectiveEquipment. */
 export function libraryEquipmentOf(exercises: Array<{ equipment_required?: string[] | null }>): string[] {
   return [...new Set(exercises.flatMap((e) => e.equipment_required ?? []))].sort()

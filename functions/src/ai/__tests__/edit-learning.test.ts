@@ -19,6 +19,14 @@ vi.mock("../../lib/supabase.js", () => ({
         filters.push(["gte", col, val])
         return builder
       },
+      in: (col: string, val: unknown) => {
+        filters.push(["in", col, val])
+        return builder
+      },
+      neq: (col: string, val: unknown) => {
+        filters.push(["neq", col, val])
+        return builder
+      },
       order: () => builder,
       limit: () => builder,
       then: (resolve: (v: unknown) => unknown) => resolve({ data: rows, error: null }),
@@ -78,8 +86,11 @@ describe("getCoachEditRowsFromFn", () => {
     rows = [removed("squat")]
     const read = await getCoachEditRowsFromFn("coach-1", new Date("2026-10-31T00:00:00Z"))
     expect(read).toEqual(rows)
+    // Set/rep changes and deleted weeks teach nothing, so they must not use up the 1000-row window.
     expect(filters).toEqual([
       ["eq", "coach_id", "coach-1"],
+      ["in", "action", ["removed", "added"]],
+      ["neq", "source", "delete_week"],
       ["gte", "created_at", "2026-05-04T00:00:00.000Z"],
     ])
   })
@@ -221,6 +232,9 @@ describe("generator wiring", () => {
       // The selector sees the lessons too: marks on the library rows and the note in its request.
       expect(src).toMatch(/formatLibraryWithPrepOnly\(\w+, prepOnly, coachMarks\)/)
       expect(src).toMatch(/formatLessonsNote\(learning\.lessons\)/)
+      // A pool exercise is the coach's own choice for this program in BOTH pool modes, so it is never marked
+      // avoid. (preferredIds alone is undefined for a strict pool.)
+      expect(src).toMatch(/const programChoiceIds = new Set\(\[.*\.\.\.\(?(poolIds|historyExemptIds)\b/)
     },
   )
 })

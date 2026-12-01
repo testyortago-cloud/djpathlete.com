@@ -2,9 +2,18 @@ import { NextResponse } from "next/server"
 import { programExerciseSchema } from "@/lib/validators/program-exercise"
 import { addExerciseToProgram } from "@/lib/db/program-exercises"
 import { logBuilderExerciseEdit } from "@/lib/program-exercise-edit-log"
+import { auth } from "@/lib/auth"
+import { canAccessAdminPath } from "@/lib/permissions/guard"
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
+    // These routes sit under /api/admin, but the proxy only evaluates staff sessions there: an anonymous or
+    // client request reaches the handler. Without this check anyone holding a row id could change a program.
+    const session = await auth()
+    if (!session?.user?.id || !(await canAccessAdminPath(session.user))) {
+      return NextResponse.json({ error: "Unauthorized. Admin access required." }, { status: 403 })
+    }
+
     const { id } = await params
     const body = await request.json()
     const result = programExerciseSchema.safeParse(body)
