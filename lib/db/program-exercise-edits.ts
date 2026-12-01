@@ -389,7 +389,8 @@ export async function getBlockSuggestion(
     .is("client_id", null)
     .maybeSingle()
   if (blockError) throw blockError
-  return block ? null : suggestion
+  // A block is for every slot and every athlete, so the offer carries no slot scope.
+  return block ? null : { exercise_id: suggestion.exercise_id, name: suggestion.name, programs: suggestion.programs }
 }
 
 /** What the coach's latest generated programs did with the lessons, newest first. */

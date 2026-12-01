@@ -471,9 +471,11 @@ Code has already filtered the exercise library to this athlete's level, this wee
 
 THE COACH'S HISTORY MARKS (soft: below the coach's instructions and the Exercise Pool on the ladder):
 
-A library row may carry "coach": "avoid" or "coach": "prefer". Code set these from this coach's own changes to past AI programs.
-- "coach": "avoid": the coach has taken this exercise out of several programs. Give it a slot only when no unmarked exercise fits that slot.
-- "coach": "prefer": the coach has put this exercise into several programs. When it fits a slot's movement_pattern, target_muscles and role, choose it over an unmarked exercise.
+A library row may carry "coach": "avoid" or "coach": "prefer", with "coach_programs": a number. Code set these from this coach's own changes to past AI programs for athletes at this athlete's level.
+- "coach": "avoid": the coach took this exercise out of that many programs. Give it a slot only when no unmarked exercise fits that slot.
+- "coach": "prefer": the coach put this exercise into that many programs. When it fits a slot's movement_pattern, target_muscles and role, choose it over an unmarked exercise.
+- "coach_scope", when present, narrows an avoid to the kind of slot the coach took it out of: "main" is every slot except warm_up, activation and cool_down; "prep" is those three. Outside that kind of slot the row counts as unmarked.
+- The marks are evidence about what this coach wants, not rules about the exercise, and a higher coach_programs is stronger evidence. Choose the exercise that best serves the slot and this athlete: when a marked exercise is clearly the best fit and nothing else comes close, use it and say why in "fit_reason".
 The marks never override rules 1 and 2 above, a slot's requirements or the rules against repeating an exercise.
 
 Given a program skeleton (with slots) and an exercise library, you must output a JSON object with the following structure:

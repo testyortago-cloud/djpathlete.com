@@ -195,3 +195,56 @@ Not addressed: the default equipment list is the requesting coach's own row (`co
 with no `business_id`), so a program a staff coach generates does not use the owner's default.
 
 Tests for these: 11 of 11 further mutants killed.
+
+## Lessons with context (2026-12-01, later the same day)
+
+The owner, on reading the message for the coach: "what if he brings that exercise back again? ... it should be smart
+enough to decide what exercise is best", not "he removed it, so never again".
+
+What already held: an avoid needs 2+ programs and no addition, so putting an exercise back cancels it; the mark is
+soft; a named, pooled or staple exercise is never marked; edits expire after 180 days. What did not: the lesson had
+no context. An exercise taken out for two elite athletes was marked for a beginner too, and one taken out of
+warm-ups was marked for main work.
+
+### Design
+
+- **By athlete level.** An edit counts for the next program only when it was made for a client in the same level
+  band: beginner, intermediate, or advanced-and-elite together. An unknown level on either side counts (there is
+  nothing to tell them apart by), so a program for an athlete with no recorded level reads every edit, as before.
+  This applies to the avoid and prefer lists, the tendencies and the shortlist score.
+- **Putting it back.** An addition cancels an avoid only for the band it was made for. An exercise the coach
+  removes for elite athletes and adds for beginners is avoided for the first and preferred for the second.
+- **Whoever the athlete is.** Taken out of 3+ programs, across 2+ level bands, and never put in at any level: the
+  exercise is avoided at every level.
+- **By slot kind.** When every removal came from main work, or every one from a warm-up, activation or cool-down
+  slot, the avoid says so (`scope`), and it applies only there. Mixed or unrecorded slots give no scope. All of
+  production's rows until today have no recorded slot, so this starts to act as new edits arrive.
+- **Evidence, not a flag.** A marked library row now carries `"coach"`, `"coach_programs"` (how many programs stand
+  behind it) and, when known, `"coach_scope"`. The selector is told that the marks are evidence about what this
+  coach wants, that a higher count is stronger, and that when a marked exercise is clearly the best fit and
+  nothing else comes close it should use it and say why.
+- The settings page stays coach-wide (no athlete to read for) and says, in one paragraph, that the AI counts
+  edits by the client's level. A block offer is still for every athlete and carries no scope.
+- The client's level is read from `client_profiles` when the edits are read (one extra query). If it cannot be
+  read, the edits count for every athlete: the lessons stay, less precise.
+
+### What it changes in production (the rules run as SQL over production's edits, read-only)
+
+| Program for | Exercises marked avoid | Marked prefer |
+|---|---|---|
+| Before: any athlete | 56 | 14 |
+| Advanced or elite | 34 (32 at their level, 2 at every level) | 8 |
+| Intermediate | 15 (10 at their level, 5 at every level) | 5 |
+| Beginner | 11 (all from the every-level rule) | 0 |
+
+Every production edit has a known level: 218 removals and 65 additions for advanced or elite clients, 75 and 39
+for intermediate ones.
+
+### Verified and not
+
+- 146 tests in the 10 functions suites, 47 in the 3 app suites, the twin test, `tsc`, select contract 24 of 24.
+  20 of 20 mutants killed (two rules had no failing test at first: an unrecorded slot, and tendencies read across
+  levels; both now have one).
+- NOT verified: any model behaviour. There are no OpenRouter credits, so nothing here was replayed. In particular
+  the new sentence that lets the selector use a marked exercise when it is clearly the best fit has never been
+  seen to act, in either direction.

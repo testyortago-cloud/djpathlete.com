@@ -190,6 +190,11 @@ export function LearnedFromEditsCard({
           change, a day you clear. The AI reads this each time it builds a program. To rule an exercise out completely,
           block it.
         </p>
+        <p className="text-xs text-muted-foreground mt-1 max-w-3xl">
+          For each program the AI counts the edits you made for athletes at that client&apos;s level. An exercise you
+          took out for an advanced athlete can still be picked for a beginner. Put an exercise back into a program and
+          the AI stops avoiding it for athletes at that level.
+        </p>
       </div>
 
       <Lessons summary={summary} blockable={blockable} blocked={blocked} />

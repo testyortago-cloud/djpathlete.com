@@ -1,13 +1,17 @@
 import { getSupabase } from "../lib/supabase.js"
 import {
+  appliesToBand,
   kindLabel,
   kindsOf,
   lessonsFrom,
+  levelBand,
   type EditLessons,
   type EditSource,
+  type LessonContext,
   type LessonEdit,
   type LessonExercise,
 } from "./edit-lessons.js"
+import { PREP_ROLES } from "./working-slots.js"
 
 // What the generator learns from the coach's own changes to AI programs (program_exercise_edits, migrations
 // 00296 and 00303). The owner, 2026-10-31: log how often Darren changes an exercise, and have the generator learn
@@ -21,6 +25,10 @@ import {
 // that turn edits into lessons now live in edit-lessons.ts (shared with the settings page); this file reads the
 // rows and turns the lessons into what the generator uses: shortlist scores, marks on the library rows the
 // selector reads, and one short note.
+//
+// The lessons are read for ONE athlete (LessonContext): an edit made for a client at another level does not count,
+// and a mark carries how many programs stand behind it and, when the log knows, which kind of slot it came from.
+// The selector is told to weigh that as evidence, not to obey a flag.
 
 /** TWIN of EDIT_LEARNING_DAYS in lib/db/program-exercise-edits.ts: the settings card counts the same window. */
 export const EDIT_LEARNING_DAYS = 180
@@ -91,15 +99,28 @@ export function tendencyScore(
 
 export type CoachMark = "avoid" | "prefer"
 
+/** One mark on a library row: what the coach did, in how many programs, and from which kind of slot. */
+export interface CoachMarkInfo {
+  mark: CoachMark
+  programs: number
+  scope?: "main" | "prep"
+}
+
 export interface CoachEditLearning {
   /** Shortlist score per exercise id: the per-exercise history plus its kinds. */
   scores: Map<string, number>
   lessons: EditLessons
 }
 
-export function learningFrom(rows: readonly LessonEdit[], library: readonly LibraryExercise[]): CoachEditLearning {
-  const lessons = lessonsFrom(rows, new Map(library.map((e) => [e.id, e])))
-  const scores = editScoresFrom(rows)
+/** `context` is the athlete the program is for. Edits made for a client at another level are left out. */
+export function learningFrom(
+  rows: readonly LessonEdit[],
+  library: readonly LibraryExercise[],
+  context: LessonContext = {},
+): CoachEditLearning {
+  const lessons = lessonsFrom(rows, new Map(library.map((e) => [e.id, e])), context)
+  const band = levelBand(context.level)
+  const scores = editScoresFrom(rows.filter((r) => appliesToBand(r, band)))
   for (const exercise of library) {
     const kinds = tendencyScore(exercise, lessons)
     if (kinds !== 0) scores.set(exercise.id, (scores.get(exercise.id) ?? 0) + kinds)
@@ -111,10 +132,17 @@ export function learningFrom(rows: readonly LessonEdit[], library: readonly Libr
  * The marks the selector reads on library rows. An exercise the coach named, pooled or set as a staple for this
  * program is never marked "avoid": this program's own instruction outranks the history.
  */
-export function coachMarksFor(lessons: EditLessons, exemptIds: ReadonlySet<string>): Map<string, CoachMark> {
-  const marks = new Map<string, CoachMark>()
-  for (const item of lessons.avoid) if (!exemptIds.has(item.exercise_id)) marks.set(item.exercise_id, "avoid")
-  for (const item of lessons.prefer) marks.set(item.exercise_id, "prefer")
+export function coachMarksFor(lessons: EditLessons, exemptIds: ReadonlySet<string>): Map<string, CoachMarkInfo> {
+  const marks = new Map<string, CoachMarkInfo>()
+  for (const item of lessons.avoid) {
+    if (exemptIds.has(item.exercise_id)) continue
+    marks.set(item.exercise_id, {
+      mark: "avoid",
+      programs: item.programs,
+      ...(item.scope ? { scope: item.scope } : {}),
+    })
+  }
+  for (const item of lessons.prefer) marks.set(item.exercise_id, { mark: "prefer", programs: item.programs })
   return marks
 }
 
@@ -132,17 +160,31 @@ export function formatLessonsNote(lessons: EditLessons): string {
   return "\n\n" + lines.join("\n")
 }
 
-/** How many picks carry each mark. Reported, never retried: the marks are soft. */
-export function countMarkedPicks(
-  assignments: ReadonlyArray<{ exercise_id: string }>,
-  marks: ReadonlyMap<string, CoachMark>,
-): { avoid: number; prefer: number } {
-  let avoid = 0
-  let prefer = 0
+/**
+ * The picks that carry each mark, as exercise ids (one per pick). Reported, never retried: the marks are soft.
+ * An avoid that came from one kind of slot only counts in that kind: an exercise the coach took out of main work
+ * is not a miss when it fills a warm-up. `roleBySlot` is the week's slot roles; without it every pick counts.
+ */
+export function markedPicks(
+  assignments: ReadonlyArray<{ exercise_id: string; slot_id?: string }>,
+  marks: ReadonlyMap<string, CoachMarkInfo>,
+  roleBySlot?: ReadonlyMap<string, string>,
+): { avoid: string[]; prefer: string[] } {
+  const avoid: string[] = []
+  const prefer: string[] = []
   for (const a of assignments) {
-    const mark = marks.get(a.exercise_id)
-    if (mark === "avoid") avoid++
-    else if (mark === "prefer") prefer++
+    const info = marks.get(a.exercise_id)
+    if (!info) continue
+    if (info.mark === "prefer") {
+      prefer.push(a.exercise_id)
+      continue
+    }
+    const role = a.slot_id ? roleBySlot?.get(a.slot_id) : undefined
+    if (info.scope && role) {
+      const inPrep = (PREP_ROLES as ReadonlySet<string>).has(role)
+      if ((info.scope === "prep") !== inPrep) continue
+    }
+    avoid.push(a.exercise_id)
   }
   return { avoid, prefer }
 }
@@ -169,5 +211,27 @@ export async function getCoachEditRowsFromFn(coachId: string, now = new Date()):
     console.warn("[edit-learning] read failed:", error.message)
     return []
   }
-  return (data ?? []) as LessonEdit[]
+  const rows = (data ?? []) as LessonEdit[]
+
+  // The level of the client each edit was made for, so a lesson can be read for one athlete. When it cannot be
+  // read the rows stand without it: an unknown level counts for every athlete, which is the behaviour from
+  // before the lessons had context.
+  const clientIds = [...new Set(rows.map((r) => r.client_id).filter((id): id is string => !!id))]
+  if (clientIds.length === 0) return rows
+  const { data: profiles, error: profileError } = await getSupabase()
+    .from("client_profiles")
+    .select("user_id, experience_level")
+    // ponytail: one request for every client in the window. Chunk it if a coach ever edits for hundreds.
+    .in("user_id", clientIds)
+  if (profileError) {
+    console.warn("[edit-learning] client levels unreadable, lessons read without them:", profileError.message)
+    return rows
+  }
+  const levelByClient = new Map(
+    ((profiles ?? []) as Array<{ user_id: string; experience_level: string | null }>).map((p) => [
+      p.user_id,
+      p.experience_level,
+    ]),
+  )
+  return rows.map((r) => ({ ...r, client_level: r.client_id ? (levelByClient.get(r.client_id) ?? null) : null }))
 }

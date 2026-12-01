@@ -44,7 +44,7 @@ import { getCoachPolicyFromFn, formatCoachPolicyAsInstructions } from "./coach-p
 import { getPreviousProgramFromFn, formatPreviousProgram } from "./previous-program.js"
 import {
   coachMarksFor,
-  countMarkedPicks,
+  markedPicks,
   formatLessonsNote,
   getCoachEditRowsFromFn,
   learningFrom,
@@ -545,7 +545,9 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
     const allCompressed = allExercises // already compressed from getExercisesForAI
     // What this coach's own changes to past AI programs teach: shortlist scores, plus the marks and the note the
     // selector reads (edit-learning.ts).
-    const learning = learningFrom(editRows, allCompressed)
+    // Read for THIS athlete: an edit made for a client at another level does not count. The recorded level only,
+    // never the guessed one; with none, every edit counts.
+    const learning = learningFrom(editRows, allCompressed, { level: profile?.experience_level ?? null })
     const editScores = learning.scores
     console.log(
       `[orchestrator:sync] Learned from ${editRows.length} edits: ${learning.lessons.avoid.length} avoid, ` +
@@ -1288,14 +1290,16 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
       await bulkAddExercisesToProgram(weekRows)
 
       completedWeeksSync.push({ week_number: weekNum, assignments: weekAssignment.assignments })
-      const weekMarked = countMarkedPicks(weekAssignment.assignments, coachMarks)
-      for (const a of weekAssignment.assignments) {
-        const mark = coachMarks.get(a.exercise_id)
-        if (mark) usedMarked[mark].add(a.exercise_id)
-      }
+      const weekMarked = markedPicks(
+        weekAssignment.assignments,
+        coachMarks,
+        new Map(weekSkeleton.days.flatMap((d) => d.slots.map((s) => [s.slot_id, s.role] as const))),
+      )
+      for (const id of weekMarked.avoid) usedMarked.avoid.add(id)
+      for (const id of weekMarked.prefer) usedMarked.prefer.add(id)
       if (coachMarks.size > 0) {
         console.log(
-          `[orchestrator:sync] Week ${weekNum} lessons: ${weekMarked.avoid} avoid-marked and ${weekMarked.prefer} prefer-marked exercises picked`,
+          `[orchestrator:sync] Week ${weekNum} lessons: ${weekMarked.avoid.length} avoid-marked and ${weekMarked.prefer.length} prefer-marked exercises picked`,
         )
       }
       weekDurationsMs.push(Date.now() - weekStartedAt)
@@ -1529,8 +1533,10 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
         // programs"). Counts cover the weeks this run generated.
         lessons: {
           // Marks this run applied (after the exemptions), and how many different marked exercises it used.
-          avoid_marked: [...coachMarks.values()].filter((m) => m === "avoid").length,
-          prefer_marked: [...coachMarks.values()].filter((m) => m === "prefer").length,
+          avoid_marked: [...coachMarks.values()].filter((m) => m.mark === "avoid").length,
+          prefer_marked: [...coachMarks.values()].filter((m) => m.mark === "prefer").length,
+          // The level the lessons were read for; null when the profile records none and every edit counted.
+          level: profile?.experience_level ?? null,
           avoid_used: usedMarked.avoid.size,
           prefer_used: usedMarked.prefer.size,
           tendencies: learning.lessons.tendencies.map((t) => `${t.direction}:${t.kind}`),

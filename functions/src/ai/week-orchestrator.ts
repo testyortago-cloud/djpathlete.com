@@ -47,7 +47,7 @@ import { getSupabase } from "../lib/supabase.js"
 import { getSetting } from "../lib/system-settings.js"
 import {
   coachMarksFor,
-  countMarkedPicks,
+  markedPicks,
   formatLessonsNote,
   getCoachEditRowsFromFn,
   learningFrom,
@@ -851,16 +851,8 @@ async function buildWeekAttempt(
           })
         : Promise.resolve([] as LessonEdit[]),
     ])
-  // What this coach's own changes to past AI programs teach: shortlist scores, plus the marks and the note the
-  // selector reads (edit-learning.ts).
-  const learning = learningFrom(editRows, fullLibrary)
-  const editScores = learning.scores
   console.log(
-    `[week-orchestrator] Learned from ${editRows.length} edits: ${learning.lessons.avoid.length} avoid, ` +
-      `${learning.lessons.prefer.length} prefer, ${learning.lessons.tendencies.length} tendencies`,
-  )
-  console.log(
-    `[week-orchestrator] policy: ${coachPolicy ? "loaded" : "none"}, coach usage: ${coachUsage.size}, client usage: ${clientUsage.size}, blocked: ${blockedIds.size}, learned from edits: ${editScores.size}`,
+    `[week-orchestrator] policy: ${coachPolicy ? "loaded" : "none"}, coach usage: ${coachUsage.size}, client usage: ${clientUsage.size}, blocked: ${blockedIds.size}, edits read: ${editRows.length}`,
   )
 
   // Exercise Pool — preferred (default) biases the AI toward the coach's
@@ -877,6 +869,17 @@ async function buildWeekAttempt(
   // Client data is optional — programs without assignments can still use AI generation
   // Skip profile fetch when coach has opted to ignore it
   const profile = request.client_id && !request.ignore_profile ? await getClientProfile(request.client_id) : null
+  // What this coach's own changes to past AI programs teach: shortlist scores, plus the marks and the note the
+  // selector reads (edit-learning.ts).
+  // Read for THIS athlete (the recorded level only): an edit made for a client at another level does not count.
+  const learning = learningFrom(editRows, fullLibrary, {
+    level: (profile?.experience_level as string | null | undefined) ?? null,
+  })
+  const editScores = learning.scores
+  console.log(
+    `[week-orchestrator] Learned from ${editRows.length} edits: ${learning.lessons.avoid.length} avoid, ` +
+      `${learning.lessons.prefer.length} prefer, ${learning.lessons.tendencies.length} tendencies`,
+  )
   const clientName = request.client_id ? await getClientName(request.client_id) : "Unassigned"
 
   // Determine whether we're filling a blank existing week or appending a new one
@@ -1647,9 +1650,13 @@ IMPORTANT: Review the full program progression summary above. If the coach's ins
       throw new Error("Failed to generate exercise assignments")
     }
     if (coachMarks.size > 0) {
-      const marked = countMarkedPicks(bestAssignment.assignments, coachMarks)
+      const marked = markedPicks(
+        bestAssignment.assignments,
+        coachMarks,
+        new Map(weekScope.days.flatMap((d) => d.slots.map((slot) => [slot.slot_id, slot.role] as const))),
+      )
       console.log(
-        `[week-orchestrator] Lessons: ${marked.avoid} avoid-marked and ${marked.prefer} prefer-marked exercises picked`,
+        `[week-orchestrator] Lessons: ${marked.avoid.length} avoid-marked and ${marked.prefer.length} prefer-marked exercises picked`,
       )
     }
     return bestAssignment

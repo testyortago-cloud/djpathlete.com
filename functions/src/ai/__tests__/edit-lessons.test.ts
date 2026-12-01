@@ -28,7 +28,9 @@ const times = <T>(n: number, make: (i: number) => T): T[] => Array.from({ length
 describe("lessonsFrom: avoid", () => {
   it("lists an AI pick the coach took out of two programs, with the program count", () => {
     const { avoid } = lessonsFrom([removed("band-rotation", "p1"), removed("band-rotation", "p2")], LIBRARY)
-    expect(avoid).toEqual([{ exercise_id: "band-rotation", name: "Banded shoulder rotation", programs: 2 }])
+    expect(avoid).toEqual([
+      { exercise_id: "band-rotation", name: "Banded shoulder rotation", programs: 2, scope: "main" },
+    ])
   })
 
   it("does not count the same program twice", () => {
@@ -99,7 +101,7 @@ describe("lessonsFrom: prefer and block suggestions", () => {
     expect(lessonsFrom(two, LIBRARY).blockSuggestions).toEqual([])
     const three = [...two, removed("band-rotation", "p3")]
     expect(lessonsFrom(three, LIBRARY).blockSuggestions).toEqual([
-      { exercise_id: "band-rotation", name: "Banded shoulder rotation", programs: 3 },
+      { exercise_id: "band-rotation", name: "Banded shoulder rotation", programs: 3, scope: "main" },
     ])
   })
 
@@ -165,6 +167,115 @@ describe("lessonsFrom: tendencies", () => {
   it("does not count a removal of the coach's own addition", () => {
     const own = takenOut.map((e) => ({ ...e, ai_pick: false }))
     expect(lessonsFrom([...own, ...putIn], LIBRARY).tendencies).toEqual([])
+  })
+})
+
+// 2026-12-01, the owner: "it should be smart enough to decide what exercise is best", not "he removed it, so
+// never again". An edit counts for the next program only when it was made for an athlete at that level.
+describe("lessonsFrom: for one athlete", () => {
+  const forLevel = (level: string | null, e: LessonEdit): LessonEdit => ({ ...e, client_level: level })
+  const eliteRemovals = [forLevel("elite", removed("air-squat", "p1")), forLevel("elite", removed("air-squat", "p2"))]
+
+  it("avoids an exercise for athletes at the level it was taken out for, and not for others", () => {
+    expect(lessonsFrom(eliteRemovals, LIBRARY, { level: "elite" }).avoid.map((a) => a.exercise_id)).toEqual([
+      "air-squat",
+    ])
+    // Advanced and elite are one band.
+    expect(lessonsFrom(eliteRemovals, LIBRARY, { level: "advanced" }).avoid).toHaveLength(1)
+    expect(lessonsFrom(eliteRemovals, LIBRARY, { level: "intermediate" }).avoid).toEqual([])
+    expect(lessonsFrom(eliteRemovals, LIBRARY, { level: "beginner" }).avoid).toEqual([])
+  })
+
+  it("counts every edit when the athlete has no recorded level", () => {
+    for (const level of [null, undefined, "unranked"]) {
+      expect(lessonsFrom(eliteRemovals, LIBRARY, { level }).avoid).toHaveLength(1)
+    }
+    expect(lessonsFrom(eliteRemovals, LIBRARY).avoid).toHaveLength(1)
+  })
+
+  it("counts an edit for a client of unknown level for every athlete", () => {
+    const unknown = [forLevel(null, removed("air-squat", "p1")), removed("air-squat", "p2")]
+    expect(lessonsFrom(unknown, LIBRARY, { level: "beginner" }).avoid).toHaveLength(1)
+    expect(lessonsFrom(unknown, LIBRARY, { level: "elite" }).avoid).toHaveLength(1)
+  })
+
+  it("stops avoiding an exercise once the coach puts it back for an athlete at that level", () => {
+    const putBack = [...eliteRemovals, forLevel("advanced", added("air-squat", "p3"))]
+    expect(lessonsFrom(putBack, LIBRARY, { level: "elite" }).avoid).toEqual([])
+    // Control: without the addition it is avoided.
+    expect(lessonsFrom(eliteRemovals, LIBRARY, { level: "elite" }).avoid).toHaveLength(1)
+  })
+
+  it("keeps avoiding it for elite athletes when the coach only put it in for a beginner", () => {
+    const edits = [
+      ...eliteRemovals,
+      forLevel("beginner", added("air-squat", "p3")),
+      forLevel("beginner", added("air-squat", "p4")),
+    ]
+    expect(lessonsFrom(edits, LIBRARY, { level: "elite" }).avoid.map((a) => a.exercise_id)).toEqual(["air-squat"])
+    // For a beginner the same history reads the other way round.
+    const beginner = lessonsFrom(edits, LIBRARY, { level: "beginner" })
+    expect(beginner.avoid).toEqual([])
+    expect(beginner.prefer).toEqual([{ exercise_id: "air-squat", name: "Air squat", programs: 2 }])
+  })
+
+  it("avoids it at every level once it came out of three programs across two level bands", () => {
+    const across = [
+      forLevel("elite", removed("band-rotation", "p1")),
+      forLevel("elite", removed("band-rotation", "p2")),
+      forLevel("intermediate", removed("band-rotation", "p3")),
+    ]
+    // A beginner's program has no removal at its own level, but the coach plainly does not want the exercise.
+    expect(lessonsFrom(across, LIBRARY, { level: "beginner" }).avoid).toEqual([
+      { exercise_id: "band-rotation", name: "Banded shoulder rotation", programs: 3 },
+    ])
+    // Not from one band alone, however many programs.
+    const oneBand = [1, 2, 3, 4].map((n) => forLevel("elite", removed("band-rotation", `p${n}`)))
+    expect(lessonsFrom(oneBand, LIBRARY, { level: "beginner" }).avoid).toEqual([])
+    // Not at two programs.
+    expect(lessonsFrom(across.slice(1), LIBRARY, { level: "beginner" }).avoid).toEqual([])
+    // And not once the coach has put it in for anyone.
+    expect(
+      lessonsFrom([...across, forLevel("beginner", added("band-rotation", "p9"))], LIBRARY, { level: "beginner" })
+        .avoid,
+    ).toEqual([])
+  })
+
+  it("reads the kinds the coach takes out from that level's edits only", () => {
+    const takenOut = times(20, (i) => forLevel("elite", removed("hip-stretch", `p${i}`)))
+    const putIn = times(10, (i) => forLevel("elite", added("leg-press", `p${i}`)))
+    expect(lessonsFrom([...takenOut, ...putIn], LIBRARY, { level: "elite" }).tendencies).toHaveLength(4)
+    expect(lessonsFrom([...takenOut, ...putIn], LIBRARY, { level: "beginner" }).tendencies).toEqual([])
+    // Removals for elite athletes and additions for beginners are two different stories: neither level has both
+    // sides, so neither reads a tendency out of them.
+    const putInForBeginners = times(10, (i) => forLevel("beginner", added("leg-press", `q${i}`)))
+    expect(lessonsFrom([...takenOut, ...putInForBeginners], LIBRARY, { level: "beginner" }).tendencies).toEqual([])
+    expect(lessonsFrom([...takenOut, ...putInForBeginners], LIBRARY, { level: "elite" }).tendencies).toEqual([])
+    // Control: read with no level, the same edits do add up to one.
+    expect(lessonsFrom([...takenOut, ...putInForBeginners], LIBRARY).tendencies).toHaveLength(4)
+  })
+})
+
+describe("lessonsFrom: which kind of slot an avoid came from", () => {
+  const from = (slot_role: string | null, program: string) => removed("band-rotation", program, { slot_role })
+
+  it("says main when every removal came from main work", () => {
+    expect(lessonsFrom([from("accessory", "p1"), from("primary_compound", "p2")], LIBRARY).avoid[0].scope).toBe("main")
+  })
+
+  it("says prep when every removal came from a warm-up, activation or cool-down slot", () => {
+    expect(lessonsFrom([from("warm_up", "p1"), from("cool_down", "p2")], LIBRARY).avoid[0].scope).toBe("prep")
+  })
+
+  it("says nothing when they are mixed, or the slot was not recorded", () => {
+    expect(lessonsFrom([from("warm_up", "p1"), from("accessory", "p2")], LIBRARY).avoid[0]).not.toHaveProperty("scope")
+    expect(lessonsFrom([from(null, "p1"), from("accessory", "p2")], LIBRARY).avoid[0]).not.toHaveProperty("scope")
+    // Two kinds inside one program count as mixed too.
+    expect(
+      lessonsFrom([from("warm_up", "p1"), from("accessory", "p1"), from("accessory", "p2")], LIBRARY).avoid[0],
+    ).not.toHaveProperty("scope")
+    // Every removal logged before the slot was recorded (all of production's rows until 2026-12-01).
+    expect(lessonsFrom([from(null, "p1"), from(null, "p2")], LIBRARY).avoid[0]).not.toHaveProperty("scope")
   })
 })
 

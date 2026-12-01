@@ -132,18 +132,25 @@ export function prepOnlyIds(
 
 /**
  * The selector's library JSON, with "prep_only": true on the marked rows and, where the coach's edit history says
- * so, "coach": "avoid" or "coach": "prefer" (edit-learning.ts).
+ * so, "coach": "avoid" or "coach": "prefer" with "coach_programs" (how many programs stand behind it) and, for an
+ * avoid that came from one kind of slot, "coach_scope" (edit-learning.ts).
  */
 export function formatLibraryWithPrepOnly(
   library: readonly CompressedExercise[],
   prepOnly: ReadonlySet<string>,
-  coachMarks?: ReadonlyMap<string, "avoid" | "prefer">,
+  coachMarks?: ReadonlyMap<string, { mark: "avoid" | "prefer"; programs: number; scope?: "main" | "prep" }>,
 ): string {
   return JSON.stringify(
     library.map((e) => {
       const coach = coachMarks?.get(e.id)
       if (!prepOnly.has(e.id) && !coach) return e
-      return { ...e, ...(prepOnly.has(e.id) ? { prep_only: true } : {}), ...(coach ? { coach } : {}) }
+      return {
+        ...e,
+        ...(prepOnly.has(e.id) ? { prep_only: true } : {}),
+        ...(coach
+          ? { coach: coach.mark, coach_programs: coach.programs, ...(coach.scope ? { coach_scope: coach.scope } : {}) }
+          : {}),
+      }
     }),
   )
 }

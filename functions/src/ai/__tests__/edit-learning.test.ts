@@ -5,11 +5,18 @@ import { fileURLToPath } from "node:url"
 
 const filters: Array<[string, string, unknown]> = []
 let rows: unknown[] = []
+/** What the client_profiles read answers, and whether it fails. */
+let profiles: unknown[] = []
+let profilesFail = false
+let table = ""
 
 vi.mock("../../lib/supabase.js", () => ({
   getSupabase: () => {
     const builder = {
-      from: () => builder,
+      from: (name: string) => {
+        table = name
+        return builder
+      },
       select: () => builder,
       eq: (col: string, val: unknown) => {
         filters.push(["eq", col, val])
@@ -29,7 +36,12 @@ vi.mock("../../lib/supabase.js", () => ({
       },
       order: () => builder,
       limit: () => builder,
-      then: (resolve: (v: unknown) => unknown) => resolve({ data: rows, error: null }),
+      then: (resolve: (v: unknown) => unknown) =>
+        resolve(
+          table === "client_profiles"
+            ? { data: profilesFail ? null : profiles, error: profilesFail ? { message: "boom" } : null }
+            : { data: rows, error: null },
+        ),
     }
     return builder
   },
@@ -42,7 +54,7 @@ const {
   tendencyScore,
   coachMarksFor,
   formatLessonsNote,
-  countMarkedPicks,
+  markedPicks,
 } = await import("../edit-learning.js")
 const { EXERCISE_SELECTOR_PROMPT } = await import("../prompts.js")
 const { formatLibraryWithPrepOnly } = await import("../working-slots.js")
@@ -93,6 +105,38 @@ describe("getCoachEditRowsFromFn", () => {
       ["neq", "source", "delete_week"],
       ["gte", "created_at", "2026-05-04T00:00:00.000Z"],
     ])
+  })
+
+  it("attaches the level of the client each edit was made for", async () => {
+    filters.length = 0
+    rows = [
+      { ...removed("squat"), client_id: "c-elite" },
+      { ...removed("lunge"), client_id: "c-new" },
+      { ...removed("row"), client_id: null },
+      { ...removed("press"), client_id: "c-no-profile" },
+    ]
+    profiles = [
+      { user_id: "c-elite", experience_level: "elite" },
+      { user_id: "c-new", experience_level: "beginner" },
+    ]
+    const read = await getCoachEditRowsFromFn("coach-1")
+    expect(read.map((r) => [r.exercise_id, r.client_level])).toEqual([
+      ["squat", "elite"],
+      ["lunge", "beginner"],
+      ["row", null],
+      ["press", null],
+    ])
+    // One read, for exactly the clients in the rows.
+    expect(filters.at(-1)).toEqual(["in", "user_id", ["c-elite", "c-new", "c-no-profile"]])
+  })
+
+  it("keeps the edits when the levels cannot be read: they then count for every athlete", async () => {
+    rows = [{ ...removed("squat"), client_id: "c-elite" }]
+    profilesFail = true
+    const read = await getCoachEditRowsFromFn("coach-1")
+    profilesFail = false
+    expect(read).toEqual(rows)
+    expect(read[0].client_level).toBeUndefined()
   })
 })
 
@@ -145,6 +189,19 @@ describe("learningFrom", () => {
   it("scores nothing when the history holds no lesson", () => {
     expect(learningFrom([], LIBRARY).scores.size).toBe(0)
   })
+
+  it("leaves out edits made for a client at another level", () => {
+    const forElite = HISTORY.map((r) => ({ ...r, client_level: "elite" }))
+    // An elite athlete's program reads them all (advanced and elite are one band).
+    expect(learningFrom(forElite, LIBRARY, { level: "advanced" }).scores.get("hip-stretch")).toBe(-61)
+    // A beginner's program reads none of them.
+    const beginner = learningFrom(forElite, LIBRARY, { level: "beginner" })
+    expect(beginner.scores.size).toBe(0)
+    expect(beginner.lessons.avoid).toEqual([])
+    expect(beginner.lessons.tendencies).toEqual([])
+    // With no recorded level for the athlete, every edit counts.
+    expect(learningFrom(forElite, LIBRARY, { level: null }).scores.get("hip-stretch")).toBe(-61)
+  })
 })
 
 describe("tendencyScore", () => {
@@ -166,16 +223,17 @@ describe("coachMarksFor", () => {
   const { lessons } = learningFrom(HISTORY, LIBRARY)
 
   it("marks what the coach keeps taking out and what they keep putting in", () => {
+    // Each mark carries its evidence: how many programs, and for an avoid the kind of slot it came out of.
     expect([...coachMarksFor(lessons, new Set())]).toEqual([
-      ["hip-stretch", "avoid"],
-      ["leg-press", "prefer"],
+      ["hip-stretch", { mark: "avoid", programs: 20, scope: "main" }],
+      ["leg-press", { mark: "prefer", programs: 10 }],
     ])
   })
 
   it("never marks avoid on an exercise the coach chose for this program", () => {
     const marks = coachMarksFor(lessons, new Set(["hip-stretch"]))
     expect(marks.has("hip-stretch")).toBe(false)
-    expect(marks.get("leg-press")).toBe("prefer")
+    expect(marks.get("leg-press")?.mark).toBe("prefer")
   })
 })
 
@@ -185,20 +243,34 @@ describe("what the selector reads", () => {
   it("writes the mark on the library row, beside prep_only", () => {
     const marks = coachMarksFor(lessons, new Set())
     const out = JSON.parse(formatLibraryWithPrepOnly(LIBRARY as never, new Set(["hip-stretch"]), marks))
-    expect(out.find((e: { id: string }) => e.id === "hip-stretch")).toMatchObject({ prep_only: true, coach: "avoid" })
-    expect(out.find((e: { id: string }) => e.id === "leg-press").coach).toBe("prefer")
+    expect(out.find((e: { id: string }) => e.id === "hip-stretch")).toMatchObject({
+      prep_only: true,
+      coach: "avoid",
+      coach_programs: 20,
+      coach_scope: "main",
+    })
+    const preferred = out.find((e: { id: string }) => e.id === "leg-press")
+    expect(preferred).toMatchObject({ coach: "prefer", coach_programs: 10 })
+    expect(preferred).not.toHaveProperty("coach_scope")
     // An untouched row carries neither key.
     expect(out.find((e: { id: string }) => e.id === "push-up")).toEqual(LIBRARY[3])
   })
 
   it("explains both marks in the selector prompt, as soft", () => {
     expect(EXERCISE_SELECTOR_PROMPT).toContain(
-      '"coach": "avoid": the coach has taken this exercise out of several programs',
+      '"coach": "avoid": the coach took this exercise out of that many programs',
+    )
+    expect(EXERCISE_SELECTOR_PROMPT).toContain('"coach": "prefer": the coach put this exercise into that many programs')
+    expect(EXERCISE_SELECTOR_PROMPT).toContain("Give it a slot only when no unmarked exercise fits that slot")
+    // Every field the library rows carry is explained, and the mark is evidence the model weighs, not a ban.
+    expect(EXERCISE_SELECTOR_PROMPT).toContain('"coach_programs"')
+    expect(EXERCISE_SELECTOR_PROMPT).toContain('"coach_scope", when present, narrows an avoid')
+    expect(EXERCISE_SELECTOR_PROMPT).toContain(
+      "The marks are evidence about what this coach wants, not rules about the exercise",
     )
     expect(EXERCISE_SELECTOR_PROMPT).toContain(
-      '"coach": "prefer": the coach has put this exercise into several programs',
+      "when a marked exercise is clearly the best fit and nothing else comes close, use it",
     )
-    expect(EXERCISE_SELECTOR_PROMPT).toContain("Give it a slot only when no unmarked exercise fits that slot")
   })
 
   it("states the tendencies in words, and nothing when there are none", () => {
@@ -212,10 +284,30 @@ describe("what the selector reads", () => {
     expect(formatLessonsNote(learningFrom([], LIBRARY).lessons)).toBe("")
   })
 
-  it("counts the marked picks", () => {
+  it("lists the marked picks", () => {
     const marks = coachMarksFor(lessons, new Set())
     const picks = ["hip-stretch", "leg-press", "leg-press", "push-up"].map((exercise_id) => ({ exercise_id }))
-    expect(countMarkedPicks(picks, marks)).toEqual({ avoid: 1, prefer: 2 })
+    expect(markedPicks(picks, marks)).toEqual({ avoid: ["hip-stretch"], prefer: ["leg-press", "leg-press"] })
+  })
+
+  it("does not call it a miss when an exercise taken out of main work fills a warm-up", () => {
+    // hip-stretch is avoided in MAIN slots only (every removal came from an accessory slot).
+    const marks = coachMarksFor(lessons, new Set())
+    const roles = new Map([
+      ["s-warm", "warm_up"],
+      ["s-main", "accessory"],
+    ])
+    const inWarmUp = [{ exercise_id: "hip-stretch", slot_id: "s-warm" }]
+    const inMain = [{ exercise_id: "hip-stretch", slot_id: "s-main" }]
+    expect(markedPicks(inWarmUp, marks, roles).avoid).toEqual([])
+    expect(markedPicks(inMain, marks, roles).avoid).toEqual(["hip-stretch"])
+    // The reverse: taken out of warm-ups only, so main work is not a miss.
+    const prepOnly = new Map([["hip-stretch", { mark: "avoid" as const, programs: 3, scope: "prep" as const }]])
+    expect(markedPicks(inWarmUp, prepOnly, roles).avoid).toEqual(["hip-stretch"])
+    expect(markedPicks(inMain, prepOnly, roles).avoid).toEqual([])
+    // No scope: it counts wherever it lands.
+    const anywhere = new Map([["hip-stretch", { mark: "avoid" as const, programs: 3 }]])
+    expect(markedPicks(inWarmUp, anywhere, roles).avoid).toEqual(["hip-stretch"])
   })
 })
 
@@ -232,6 +324,8 @@ describe("generator wiring", () => {
       // The selector sees the lessons too: marks on the library rows and the note in its request.
       expect(src).toMatch(/formatLibraryWithPrepOnly\(\w+, prepOnly, coachMarks\)/)
       expect(src).toMatch(/formatLessonsNote\(learning\.lessons\)/)
+      // The lessons are read for the athlete's RECORDED level, never a guessed one.
+      expect(src).toMatch(/learningFrom\(editRows, \w+, \{\s*level: \(?profile\?\.experience_level/)
       // A pool exercise is the coach's own choice for this program in BOTH pool modes, so it is never marked
       // avoid. (preferredIds alone is undefined for a strict pool.)
       expect(src).toMatch(/const programChoiceIds = new Set\(\[.*\.\.\.\(?(poolIds|historyExemptIds)\b/)
