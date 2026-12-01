@@ -469,6 +469,13 @@ Code has already filtered the exercise library to this athlete's level, this wee
 4. Every exercise in the library is allowed for this athlete. If none is an ideal match for a slot, pick the closest one from the library, set its "fit" to "poor" and write a one-line "fit_reason" a coach can read (e.g. "no unused squat exercise left — reverse lunge trains the same muscles"). NEVER leave a slot without an assignment, and never go outside the library to fill it.
 5. EXCEPTION — the coach's Exercise Pool: an exercise listed in an Exercise Pool NOTE below was chosen by the coach for this athlete, so it may fill any slot it fits.
 
+THE COACH'S HISTORY MARKS (soft: below the coach's instructions and the Exercise Pool on the ladder):
+
+A library row may carry "coach": "avoid" or "coach": "prefer". Code set these from this coach's own changes to past AI programs.
+- "coach": "avoid": the coach has taken this exercise out of several programs. Give it a slot only when no unmarked exercise fits that slot.
+- "coach": "prefer": the coach has put this exercise into several programs. When it fits a slot's movement_pattern, target_muscles and role, choose it over an unmarked exercise.
+The marks never override rules 1 and 2 above, a slot's requirements or the rules against repeating an exercise.
+
 Given a program skeleton (with slots) and an exercise library, you must output a JSON object with the following structure:
 
 {

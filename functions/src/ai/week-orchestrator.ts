@@ -45,7 +45,14 @@ import {
 } from "./usage-history.js"
 import { getSupabase } from "../lib/supabase.js"
 import { getSetting } from "../lib/system-settings.js"
-import { getCoachEditScoresFromFn } from "./edit-learning.js"
+import {
+  coachMarksFor,
+  countMarkedPicks,
+  formatLessonsNote,
+  getCoachEditRowsFromFn,
+  learningFrom,
+} from "./edit-learning.js"
+import type { LessonEdit } from "./edit-lessons.js"
 import { getBlockedExerciseIdsFromFn } from "../lib/exercise-blocks.js"
 import {
   getProgramById,
@@ -817,7 +824,7 @@ async function buildWeekAttempt(
 
   const favoritesEnabled = await getSetting<boolean>("exercise_favorites_ai_enabled", true)
   const learnFromEdits = await getSetting<boolean>("ai_learn_from_edits_enabled", true)
-  const [program, existingExercises, fullLibrary, coachPolicy, coachUsage, clientUsage, favoriteIds, blockedIds, editScores] =
+  const [program, existingExercises, fullLibrary, coachPolicy, coachUsage, clientUsage, favoriteIds, blockedIds, editRows] =
     await Promise.all([
       getProgramById(request.program_id),
       getProgramExercises(request.program_id),
@@ -838,12 +845,20 @@ async function buildWeekAttempt(
         return new Set<string>()
       }),
       learnFromEdits
-        ? getCoachEditScoresFromFn(requestedBy).catch((e) => {
+        ? getCoachEditRowsFromFn(requestedBy).catch((e) => {
             console.warn("[week-orchestrator] edit-learning fetch failed:", e instanceof Error ? e.message : e)
-            return new Map<string, number>()
+            return [] as LessonEdit[]
           })
-        : Promise.resolve(new Map<string, number>()),
+        : Promise.resolve([] as LessonEdit[]),
     ])
+  // What this coach's own changes to past AI programs teach: shortlist scores, plus the marks and the note the
+  // selector reads (edit-learning.ts).
+  const learning = learningFrom(editRows, fullLibrary)
+  const editScores = learning.scores
+  console.log(
+    `[week-orchestrator] Learned from ${editRows.length} edits: ${learning.lessons.avoid.length} avoid, ` +
+      `${learning.lessons.prefer.length} prefer, ${learning.lessons.tendencies.length} tendencies`,
+  )
   console.log(
     `[week-orchestrator] policy: ${coachPolicy ? "loaded" : "none"}, coach usage: ${coachUsage.size}, client usage: ${clientUsage.size}, blocked: ${blockedIds.size}, learned from edits: ${editScores.size}`,
   )
@@ -1190,6 +1205,7 @@ IMPORTANT: Review the full program progression summary above. If the coach's ins
     override: request.equipment_override,
     // No profile (no client, or "ignore profile") is UNKNOWN equipment, not none.
     profileEquipment: profile ? (profile.available_equipment ?? []) : null,
+    defaultEquipment: coachPolicy?.default_equipment,
     libraryEquipment: libraryEquipmentOf(fullLibrary),
     intentRequired: instructionIntent.required_equipment,
     intentOnly: instructionIntent.only_equipment,
@@ -1446,16 +1462,20 @@ IMPORTANT: Review the full program progression summary above. If the coach's ins
     floor: poolActive ? null : floorTierFor(profile?.experience_level as string | null | undefined, profile?.movement_confidence as string | null | undefined),
     capFiller: !poolActive && !asksForPrepWork(request.admin_instructions),
   }
+  // What the coach named, pooled or made a staple for THIS week outranks the history: never marked "avoid".
+  const programChoiceIds = new Set([...unlockedIds, ...(preferredIds ?? []), ...historyExemptIds])
+  const coachMarks = coachMarksFor(learning.lessons, programChoiceIds)
+  // An exercise the coach keeps putting into programs themselves is never marked prep-only either.
   const prepOnly = skeleton.weeks[0]
     ? prepOnlyIds(filtered, skeleton.weeks[0], workingSlotRules, {
         avoidIds: priorContext.excluded_exercise_ids,
-        exemptIds: new Set([...unlockedIds, ...(preferredIds ?? []), ...historyExemptIds]),
+        exemptIds: new Set([...programChoiceIds, ...learning.lessons.prefer.map((item) => item.exercise_id)]),
       })
     : new Set<string>()
   console.log(
     `[week-orchestrator] Working slots: floor=${workingSlotRules.floor ?? "none"}, mobility drills ${workingSlotRules.capFiller ? "kept to prep slots" : "allowed (coach asked, or strict pool)"}; ${prepOnly.size} of ${filtered.length} library exercises marked prep-only`,
   )
-  const exerciseLibrary = formatLibraryWithPrepOnly(filtered, prepOnly)
+  const exerciseLibrary = formatLibraryWithPrepOnly(filtered, prepOnly, coachMarks)
 
   // effectiveEquipment, NOT the profile: telling the selector it has a full gym
   // while handing it a bodyweight-only library is the contradiction that
@@ -1487,7 +1507,7 @@ IMPORTANT: Review the full program progression summary above. If the coach's ins
   // every later call; the small skeleton rides the variable suffix. (2026-08-03:
   // a 60-slot single-call selector burned all attempts and the 450s budget —
   // big weeks now run one day per call, see selector-chunking.ts.)
-  const selectorCachedPrefix = `Constraints:\n${constraintsContext}\n\nExercise Library (${filtered.length} exercises):\n${exerciseLibrary}\n\n${priorContext.prompt_text}${coachInstructionsSection}${poolNote}${namedNote}${stapleNote(dueStaples, candidatesAfterExclusions)}\n\nIMPORTANT: EVERY working exercise (compounds, accessories, isolations) MUST be DIFFERENT from prior weeks. Use the AVOID list above — do NOT reuse any exercise_id from that list. For compound slots, pick a DIFFERENT exercise that trains the SAME movement pattern and muscles. WARM-UP and COOL-DOWN slots may stay consistent.`
+  const selectorCachedPrefix = `Constraints:\n${constraintsContext}\n\nExercise Library (${filtered.length} exercises):\n${exerciseLibrary}${formatLessonsNote(learning.lessons)}\n\n${priorContext.prompt_text}${coachInstructionsSection}${poolNote}${namedNote}${stapleNote(dueStaples, candidatesAfterExclusions)}\n\nIMPORTANT: EVERY working exercise (compounds, accessories, isolations) MUST be DIFFERENT from prior weeks. Use the AVOID list above — do NOT reuse any exercise_id from that list. For compound slots, pick a DIFFERENT exercise that trains the SAME movement pattern and muscles. WARM-UP and COOL-DOWN slots may stay consistent.`
 
   type WeekScope = (typeof skeleton.weeks)[number]
 
@@ -1625,6 +1645,12 @@ IMPORTANT: Review the full program progression summary above. If the coach's ins
     }
     if (!bestAssignment) {
       throw new Error("Failed to generate exercise assignments")
+    }
+    if (coachMarks.size > 0) {
+      const marked = countMarkedPicks(bestAssignment.assignments, coachMarks)
+      console.log(
+        `[week-orchestrator] Lessons: ${marked.avoid} avoid-marked and ${marked.prefer} prefer-marked exercises picked`,
+      )
     }
     return bestAssignment
   }

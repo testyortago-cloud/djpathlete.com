@@ -90,6 +90,35 @@ export async function removeExerciseFromProgram(id: string) {
   return data as Pick<ProgramExercise, "program_id" | "exercise_id" | "slot_role" | "week_number" | "day_of_week"> | null
 }
 
+/** The prescription fields the change log compares (program_exercise_edits.changes). */
+export const PRESCRIPTION_FIELDS = [
+  "sets",
+  "reps",
+  "rest_seconds",
+  "tempo",
+  "rpe_target",
+  "intensity_pct",
+  "duration_seconds",
+  "technique",
+] as const
+
+/** One row as it stands now, for comparing against an update. Null when the row is gone. */
+export async function getProgramExerciseForEditLog(id: string) {
+  const supabase = getClient()
+  const { data, error } = await supabase
+    .from("program_exercises")
+    .select(
+      "program_id, exercise_id, slot_role, week_number, day_of_week, sets, reps, rest_seconds, tempo, rpe_target, intensity_pct, duration_seconds, technique",
+    )
+    .eq("id", id)
+    .maybeSingle()
+  if (error) throw error
+  return data as Pick<
+    ProgramExercise,
+    "program_id" | "exercise_id" | "slot_role" | "week_number" | "day_of_week" | (typeof PRESCRIPTION_FIELDS)[number]
+  > | null
+}
+
 export async function updateProgramExercise(id: string, updates: Partial<Omit<ProgramExercise, "id" | "created_at">>) {
   const supabase = getClient()
   const { data, error } = await supabase.from("program_exercises").update(updates).eq("id", id).select().single()
@@ -138,15 +167,17 @@ export async function duplicateWeekExercises(programId: string, sourceWeek: numb
   return data as ProgramExercise[]
 }
 
-export async function deleteWeekExercises(programId: string, weekNumber: number) {
+/** Returns the rows it removed, for the change log. */
+export async function deleteWeekExercises(programId: string, weekNumber: number): Promise<RemovedProgramExercise[]> {
   const supabase = getClient()
 
   // Delete all exercises in the target week
-  const { error: deleteError } = await supabase
+  const { data: removed, error: deleteError } = await supabase
     .from("program_exercises")
     .delete()
     .eq("program_id", programId)
     .eq("week_number", weekNumber)
+    .select("exercise_id, slot_role, week_number, day_of_week")
   if (deleteError) throw deleteError
 
   // Shift subsequent weeks down by 1
@@ -167,17 +198,27 @@ export async function deleteWeekExercises(programId: string, weekNumber: number)
       ),
     )
   }
+  return (removed ?? []) as RemovedProgramExercise[]
 }
 
-export async function deleteDayExercises(programId: string, weekNumber: number, dayOfWeek: number) {
+export type RemovedProgramExercise = Pick<ProgramExercise, "exercise_id" | "slot_role" | "week_number" | "day_of_week">
+
+/** Returns the rows it removed, for the change log. */
+export async function deleteDayExercises(
+  programId: string,
+  weekNumber: number,
+  dayOfWeek: number,
+): Promise<RemovedProgramExercise[]> {
   const supabase = getClient()
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("program_exercises")
     .delete()
     .eq("program_id", programId)
     .eq("week_number", weekNumber)
     .eq("day_of_week", dayOfWeek)
+    .select("exercise_id, slot_role, week_number, day_of_week")
   if (error) throw error
+  return (data ?? []) as RemovedProgramExercise[]
 }
 
 export type CopyScope = "day" | "week" | "program"

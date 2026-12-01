@@ -7,7 +7,7 @@ import { listStudioBlocks } from "@/lib/db/exercise-blocks"
 import { AiPolicyForm } from "@/components/admin/ai-policy-form"
 import { BlockedExercisesCard } from "@/components/admin/BlockedExercisesCard"
 import { LearnedFromEditsCard } from "@/components/admin/LearnedFromEditsCard"
-import { getExerciseEditSummary } from "@/lib/db/program-exercise-edits"
+import { getExerciseEditSummary, getLessonUse } from "@/lib/db/program-exercise-edits"
 import { redirect } from "next/navigation"
 
 export const metadata: Metadata = { title: "AI Program Policy — DJP Athlete Admin" }
@@ -15,10 +15,11 @@ export const metadata: Metadata = { title: "AI Program Policy — DJP Athlete Ad
 export default async function AiPolicyPage() {
   const session = await auth()
   if (!session?.user?.id || session.user.role !== "admin") redirect("/login")
-  const [policy, blocks, edits] = await Promise.all([
+  const [policy, blocks, edits, lessonUses] = await Promise.all([
     getCoachPolicy(session.user.id),
     listStudioBlocks(session.user.id),
     getExerciseEditSummary(session.user.id),
+    getLessonUse(session.user.id),
   ])
 
   const disallowedCount = policy?.disallowed_techniques?.length ?? 0
@@ -114,7 +115,7 @@ export default async function AiPolicyPage() {
       </div>
 
       <div className="mt-6">
-        <LearnedFromEditsCard summary={edits} />
+        <LearnedFromEditsCard summary={edits} uses={lessonUses} blockedIds={blocks.map((b) => b.exercise_id)} />
       </div>
     </div>
   )

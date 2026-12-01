@@ -7,6 +7,7 @@ import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 import { EQUIPMENT_OPTIONS } from "@/lib/validators/exercise"
 import { EQUIPMENT_LABELS } from "@/lib/validators/questionnaire"
+import { NoEquipmentNotice } from "@/components/admin/NoEquipmentNotice"
 
 interface EquipmentOverrideFieldProps {
   /** Whose stored kit to pre-tick when the coach switches this on. */
@@ -87,6 +88,8 @@ export function EquipmentOverrideField({ clientId, value, onChange, disabled }: 
           onCheckedChange={(on) => onChange(on ? [] : null)}
         />
       </div>
+
+      {!enabled && <NoEquipmentNotice clientId={clientId} hasOverrideSwitch />}
 
       {enabled && (
         <div className="space-y-2 pt-1">

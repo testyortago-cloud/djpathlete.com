@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react"
+import { NoEquipmentNotice } from "@/components/admin/NoEquipmentNotice"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { COACH_EMAIL } from "@/lib/constants"
@@ -1401,6 +1402,7 @@ function Step1Client({
         </div>
       )}
 
+      {clientId && !ignoreProfile && <NoEquipmentNotice clientId={clientId} />}
       {clientId && !ignoreProfile && <PreviousProgramNote clientId={clientId} />}
       {clientId && !ignoreProfile && <SelfAssessmentNote clientId={clientId} />}
 

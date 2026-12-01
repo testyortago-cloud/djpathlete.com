@@ -6,6 +6,8 @@ export interface CoachAiPolicyRow {
   preferred_techniques: string[]
   technique_progression_enabled: boolean
   programming_notes: string | null
+  /** Equipment to assume for a client whose profile lists none. Absent until migration 00303 is applied. */
+  default_equipment?: string[]
 }
 
 export async function getCoachPolicyFromFn(coachId: string): Promise<CoachAiPolicyRow | null> {

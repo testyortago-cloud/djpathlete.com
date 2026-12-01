@@ -2,13 +2,15 @@
 
 import { useState, useTransition } from "react"
 import { toast } from "sonner"
-import { Ban, CheckCircle2, Sparkles, FileText } from "lucide-react"
+import { Ban, CheckCircle2, Sparkles, FileText, Dumbbell } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Switch } from "@/components/ui/switch"
 import type { CoachAiPolicy } from "@/lib/db/coach-ai-policy"
+import { EQUIPMENT_OPTIONS } from "@/lib/validators/exercise"
+import { EQUIPMENT_LABELS } from "@/lib/validators/questionnaire"
 
 const TECHNIQUES = [
   { id: "straight_set", label: "Straight sets" },
@@ -29,6 +31,7 @@ export function AiPolicyForm({ initialPolicy }: { initialPolicy: CoachAiPolicy |
   const [preferred, setPreferred] = useState<string[]>(initialPolicy?.preferred_techniques ?? [])
   const [progression, setProgression] = useState(initialPolicy?.technique_progression_enabled ?? true)
   const [notes, setNotes] = useState(initialPolicy?.programming_notes ?? "")
+  const [equipment, setEquipment] = useState<string[]>(initialPolicy?.default_equipment ?? [])
   const [isPending, startTransition] = useTransition()
 
   const toggle = (setter: React.Dispatch<React.SetStateAction<string[]>>, id: string) =>
@@ -45,6 +48,7 @@ export function AiPolicyForm({ initialPolicy }: { initialPolicy: CoachAiPolicy |
           preferred_techniques: preferred,
           technique_progression_enabled: progression,
           programming_notes: notes.trim(),
+          default_equipment: equipment,
         }),
       })
       if (!res.ok) {
@@ -156,6 +160,42 @@ export function AiPolicyForm({ initialPolicy }: { initialPolicy: CoachAiPolicy |
           </div>
           <Switch checked={progression} onCheckedChange={setProgression} />
         </div>
+      </section>
+
+      {/* Default equipment */}
+      <section className="bg-white rounded-xl border border-border p-6">
+        <div className="flex items-start gap-2 mb-5">
+          <Dumbbell className="size-5 text-primary mt-0.5 shrink-0" />
+          <div>
+            <h2 className="text-lg font-semibold text-primary leading-tight">Default Equipment</h2>
+            <p className="text-sm text-muted-foreground mt-0.5">
+              Used when a client&apos;s profile lists no equipment. Without it, the AI builds a bodyweight-only program
+              for that client. A client who has listed their own equipment is not affected.
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+          {EQUIPMENT_OPTIONS.map((item) => {
+            const checked = equipment.includes(item)
+            return (
+              <label
+                key={item}
+                className={`flex items-center gap-2 rounded-lg border px-3 py-2.5 text-sm cursor-pointer transition-colors ${
+                  checked
+                    ? "border-primary/40 bg-primary/5 text-primary"
+                    : "border-border hover:border-primary/30 hover:bg-surface/50"
+                }`}
+              >
+                <Checkbox checked={checked} onCheckedChange={() => toggle(setEquipment, item)} />
+                <span className="select-none">{EQUIPMENT_LABELS[item] ?? item}</span>
+              </label>
+            )
+          })}
+        </div>
+        <p className="text-xs text-muted-foreground mt-3 tabular-nums">
+          {equipment.length} of {EQUIPMENT_OPTIONS.length} selected
+          {equipment.length === 0 ? ". Nothing selected: clients with no equipment listed stay bodyweight-only." : ""}
+        </p>
       </section>
 
       {/* Notes */}

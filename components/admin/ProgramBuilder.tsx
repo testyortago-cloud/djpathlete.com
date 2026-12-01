@@ -32,6 +32,7 @@ import { WeekSelector } from "@/components/admin/WeekSelector"
 import { DayColumn } from "@/components/admin/DayColumn"
 import { BlockExerciseDialog } from "@/components/admin/BlockExerciseDialog"
 import { BlockedExercisePanel } from "@/components/admin/BlockedExercisePanel"
+import { blockExerciseForAllClients } from "@/components/admin/BlockExerciseButton"
 import { AddExerciseDialog } from "@/components/admin/AddExerciseDialog"
 import { EditExerciseDialog } from "@/components/admin/EditExerciseDialog"
 import { ExerciseCard } from "@/components/admin/ExerciseCard"
@@ -759,7 +760,20 @@ export function ProgramBuilder({
 
       if (!response.ok) throw new Error("Failed to delete")
 
-      toast.success("Exercise removed")
+      // An AI pick the coach has now taken out of three or more programs comes back with a block offer.
+      const result = (await response.json().catch(() => null)) as {
+        suggest_block?: { exercise_id: string; name: string; programs: number }
+      } | null
+      const offer = result?.suggest_block
+      if (offer) {
+        toast(`Removed. You have taken "${offer.name}" out of ${offer.programs} programs.`, {
+          description: "Block it and the AI never picks it again.",
+          duration: 12_000,
+          action: { label: "Block", onClick: () => void blockExerciseForAllClients(offer.exercise_id, offer.name) },
+        })
+      } else {
+        toast.success("Exercise removed")
+      }
       setDeleteTarget(null)
       router.refresh()
     } catch {

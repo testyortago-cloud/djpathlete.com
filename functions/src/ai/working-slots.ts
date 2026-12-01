@@ -130,9 +130,22 @@ export function prepOnlyIds(
   return flagged
 }
 
-/** The selector's library JSON, with "prep_only": true on the marked rows. */
-export function formatLibraryWithPrepOnly(library: readonly CompressedExercise[], prepOnly: ReadonlySet<string>): string {
-  return JSON.stringify(library.map((e) => (prepOnly.has(e.id) ? { ...e, prep_only: true } : e)))
+/**
+ * The selector's library JSON, with "prep_only": true on the marked rows and, where the coach's edit history says
+ * so, "coach": "avoid" or "coach": "prefer" (edit-learning.ts).
+ */
+export function formatLibraryWithPrepOnly(
+  library: readonly CompressedExercise[],
+  prepOnly: ReadonlySet<string>,
+  coachMarks?: ReadonlyMap<string, "avoid" | "prefer">,
+): string {
+  return JSON.stringify(
+    library.map((e) => {
+      const coach = coachMarks?.get(e.id)
+      if (!prepOnly.has(e.id) && !coach) return e
+      return { ...e, ...(prepOnly.has(e.id) ? { prep_only: true } : {}), ...(coach ? { coach } : {}) }
+    }),
+  )
 }
 
 export interface WorkingSlotMiss {

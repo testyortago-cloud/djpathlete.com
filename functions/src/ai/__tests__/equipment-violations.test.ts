@@ -106,6 +106,9 @@ describe("buildEquipmentWarnings", () => {
     const violations = findEquipmentViolations([assign("w3d1s3", "trx")], library, [])
     expect(buildEquipmentWarnings(violations, [], "profile")[0]).toContain("The client's profile lists no equipment")
     expect(buildEquipmentWarnings(violations, [], "profile")[0]).not.toContain("You set")
+    expect(buildEquipmentWarnings(violations, ["barbell"], "coach_default")[0]).toContain(
+      "The client's profile lists no equipment, so your default equipment was used: barbell.",
+    )
     expect(buildEquipmentWarnings(violations, [], "instructions")[0]).toContain(
       "Your instructions allowed no equipment",
     )

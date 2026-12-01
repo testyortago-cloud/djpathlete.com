@@ -42,7 +42,14 @@ import { getCoachRecentUsageFromFn, getClientRecentUsageFromFn, recordUsageFromF
 import { placeStaples, stapleNote, staplesDueInWeek, withoutStaples, type Staple } from "./staples.js"
 import { getCoachPolicyFromFn, formatCoachPolicyAsInstructions } from "./coach-policy.js"
 import { getPreviousProgramFromFn, formatPreviousProgram } from "./previous-program.js"
-import { getCoachEditScoresFromFn } from "./edit-learning.js"
+import {
+  coachMarksFor,
+  countMarkedPicks,
+  formatLessonsNote,
+  getCoachEditRowsFromFn,
+  learningFrom,
+} from "./edit-learning.js"
+import type { LessonEdit } from "./edit-lessons.js"
 import {
   asksForPrepWork,
   buildMissFeedback,
@@ -460,7 +467,7 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
     const favoritesEnabled = await getSetting<boolean>("exercise_favorites_ai_enabled", true)
     const learnFromEdits = await getSetting<boolean>("ai_learn_from_edits_enabled", true)
     deadline?.assertLive("profile analyzer")
-    const [agent1Result, allExercises, coachUsage, clientUsage, favoriteIds, instructionIntent, blockedIds, editScores] =
+    const [agent1Result, allExercises, coachUsage, clientUsage, favoriteIds, instructionIntent, blockedIds, editRows] =
       await Promise.all([
       callAgent<ProfileAnalysis>(augmentedAgent1Prompt, agent1UserMessage, profileAnalysisSchema, {
         model: MODEL_SONNET,
@@ -488,17 +495,17 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
         return new Set<string>()
       }),
       learnFromEdits
-        ? getCoachEditScoresFromFn(requestedBy).catch((e) => {
+        ? getCoachEditRowsFromFn(requestedBy).catch((e) => {
             console.warn("[orchestrator:sync] edit-learning fetch failed:", e instanceof Error ? e.message : e)
-            return new Map<string, number>()
+            return [] as LessonEdit[]
           })
-        : Promise.resolve(new Map<string, number>()),
+        : Promise.resolve([] as LessonEdit[]),
     ])
     tokenUsage.agent1 = agent1Result.tokens_used
     tokenUsage.cache_creation += agent1Result.cache_creation_tokens ?? 0
     tokenUsage.cache_read += agent1Result.cache_read_tokens ?? 0
     console.log(
-      `[orchestrator:sync] Agent 1 complete. Tokens: ${agent1Result.tokens_used}. Exercises: ${allExercises.length}. Coach policy: ${coachPolicy ? "loaded" : "none"}. Usage — coach: ${coachUsage.size}, client: ${clientUsage.size}. Learned from edits: ${editScores.size}.`,
+      `[orchestrator:sync] Agent 1 complete. Tokens: ${agent1Result.tokens_used}. Exercises: ${allExercises.length}. Coach policy: ${coachPolicy ? "loaded" : "none"}. Usage — coach: ${coachUsage.size}, client: ${clientUsage.size}. Edits read: ${editRows.length}.`,
     )
 
     // Save conversation (fire-and-forget)
@@ -535,6 +542,14 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
 
     const analysis = agent1Result.content
     const allCompressed = allExercises // already compressed from getExercisesForAI
+    // What this coach's own changes to past AI programs teach: shortlist scores, plus the marks and the note the
+    // selector reads (edit-learning.ts).
+    const learning = learningFrom(editRows, allCompressed)
+    const editScores = learning.scores
+    console.log(
+      `[orchestrator:sync] Learned from ${editRows.length} edits: ${learning.lessons.avoid.length} avoid, ` +
+        `${learning.lessons.prefer.length} prefer, ${learning.lessons.tendencies.length} tendencies`,
+    )
 
     // Coach instructions become concrete unlock/ban sets against the FULL
     // library, before any filtering narrows it. Resolving after filtering would
@@ -612,6 +627,7 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
       override: request.equipment_override,
       // No profile (no client, or "ignore profile") is UNKNOWN equipment, not none.
       profileEquipment: profile ? (profile.available_equipment ?? []) : null,
+      defaultEquipment: coachPolicy?.default_equipment,
       libraryEquipment: libraryEquipmentOf(allCompressed),
       intentRequired: instructionIntent.required_equipment,
       intentOnly: instructionIntent.only_equipment,
@@ -942,6 +958,11 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
     // Repeating a staple is the point, so prior weeks are compared without them.
     const staples = request.staple_exercises ?? []
     const stapleMisses = new Map<number, string[]>()
+    // What the coach named, pooled or made a staple for THIS program outranks the history: never marked "avoid".
+    const programChoiceIds = new Set([...unlockedIds, ...(preferredIds ?? []), ...staples.map((s) => s.exercise_id)])
+    const coachMarks = coachMarksFor(learning.lessons, programChoiceIds)
+    const lessonsNote = formatLessonsNote(learning.lessons)
+    const markedPicks = { avoid: 0, prefer: 0 }
     weekLoop: for (const week of skeleton.weeks) {
       // Stop before starting a week there is no time to finish: a week aborted
       // mid-flight costs its whole spend and produces nothing.
@@ -980,12 +1001,13 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
       const thisWeekLibrary = poolActive
         ? filtered
         : filterByProgressionPhase(filtered, clientDifficultySync, weekNum, unlockedIds)
-      // What the coach named, pooled or made a staple is never marked.
+      // What the coach named, pooled or made a staple is never marked. Neither is an exercise the coach keeps
+      // putting into programs themselves: their own repeated choice outranks the general rule.
       const prepOnly = prepOnlyIds(thisWeekLibrary, weekSkeleton, workingSlotRules, {
         avoidIds: priorContext.excluded_exercise_ids,
-        exemptIds: new Set([...unlockedIds, ...(preferredIds ?? []), ...staples.map((s) => s.exercise_id)]),
+        exemptIds: new Set([...programChoiceIds, ...learning.lessons.prefer.map((item) => item.exercise_id)]),
       })
-      const thisWeekLibraryText = formatLibraryWithPrepOnly(thisWeekLibrary, prepOnly)
+      const thisWeekLibraryText = formatLibraryWithPrepOnly(thisWeekLibrary, prepOnly, coachMarks)
       console.log(
         `[orchestrator:sync] Week ${weekNum}: ${prepOnly.size} of ${thisWeekLibrary.length} library exercises marked prep-only`,
       )
@@ -1041,7 +1063,7 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
         }
 
         // Stable prefix — identical across the 3 attempts for this week. Cache it.
-        const agent3StablePrefix = `Program Skeleton (Week ${weekNum} of ${skeleton.weeks.length}):\n${JSON.stringify(weekSkeletonPayload)}\n\nConstraints:\n${constraintsContext}\n\nExercise Library (${thisWeekLibrary.length} exercises, pre-filtered for relevance):\n${thisWeekLibraryText}${poolNote}${dueStapleNote}\n\n${priorContext.prompt_text}${coachInstructionsSection}${previousProgramSection}${selfAssessmentSection}`
+        const agent3StablePrefix = `Program Skeleton (Week ${weekNum} of ${skeleton.weeks.length}):\n${JSON.stringify(weekSkeletonPayload)}\n\nConstraints:\n${constraintsContext}\n\nExercise Library (${thisWeekLibrary.length} exercises, pre-filtered for relevance):\n${thisWeekLibraryText}${poolNote}${dueStapleNote}${lessonsNote}\n\n${priorContext.prompt_text}${coachInstructionsSection}${previousProgramSection}${selfAssessmentSection}`
         // Variable suffix — only present on retries (attempt > 0).
         const agent3VariableSuffix = `${feedbackSection}${dedupFeedback}${withinWeekFeedback}`.trim() || "Begin."
 
@@ -1263,6 +1285,14 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
       await bulkAddExercisesToProgram(weekRows)
 
       completedWeeksSync.push({ week_number: weekNum, assignments: weekAssignment.assignments })
+      const weekMarked = countMarkedPicks(weekAssignment.assignments, coachMarks)
+      markedPicks.avoid += weekMarked.avoid
+      markedPicks.prefer += weekMarked.prefer
+      if (coachMarks.size > 0) {
+        console.log(
+          `[orchestrator:sync] Week ${weekNum} lessons: ${weekMarked.avoid} avoid-marked and ${weekMarked.prefer} prefer-marked exercises picked`,
+        )
+      }
       weekDurationsMs.push(Date.now() - weekStartedAt)
       console.log(
         `[orchestrator:sync] Week ${weekNum} complete — ${weekRows.length} exercises saved in ${Math.round((Date.now() - weekStartedAt) / 1000)}s`,
@@ -1490,6 +1520,16 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
           blocked_by_assessment: blockedByAssessment.length,
         },
         selection_seed: log.id,
+        // What the coach's past edits did to this run (Settings > AI Program Policy, "Used in your latest
+        // programs"). Counts cover the weeks this run generated.
+        lessons: {
+          avoid_marked: learning.lessons.avoid.length,
+          prefer_marked: learning.lessons.prefer.length,
+          avoid_used: markedPicks.avoid,
+          prefer_used: markedPicks.prefer,
+          tendencies: learning.lessons.tendencies.map((t) => `${t.direction}:${t.kind}`),
+          equipment_source: resolvedEquipment.source,
+        },
       },
     })
 

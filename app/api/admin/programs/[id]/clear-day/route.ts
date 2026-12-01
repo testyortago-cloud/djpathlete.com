@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { deleteDayExercises } from "@/lib/db/program-exercises"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
+import { logBuilderBulkRemoval } from "@/lib/program-exercise-edit-log"
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -20,7 +21,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: "Invalid week number or day of week." }, { status: 400 })
     }
 
-    await deleteDayExercises(id, weekNumber, dayOfWeek)
+    const removed = await deleteDayExercises(id, weekNumber, dayOfWeek)
+    await logBuilderBulkRemoval(request, { programId: id, source: "clear_day", rows: removed })
 
     return NextResponse.json({ success: true })
   } catch {

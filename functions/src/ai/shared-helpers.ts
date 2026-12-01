@@ -923,7 +923,7 @@ export interface EffectiveEquipment {
    * "ignore profile"), so nothing says what is missing — every item the library
    * uses counts as available. NOT the same as a profile that lists nothing.
    */
-  source: "override" | "instructions" | "profile" | "unknown"
+  source: "override" | "instructions" | "profile" | "coach_default" | "unknown"
 }
 
 /**
@@ -941,6 +941,13 @@ export interface EffectiveEquipment {
  * 3. the profile, widened by equipment they named. The profile is a guess —
  *    empty whenever no profile exists — so naming equipment adds to it.
  *
+ * 3b. a profile that lists NOTHING, when the coach has set a default list (AI
+ *    Program Policy, `coach_ai_policy.default_equipment`, since 2026-12-01) —
+ *    the default stands in for the empty list. An empty list is ambiguous: the
+ *    client form's "Bodyweight Only" choice and an unanswered form both save
+ *    `[]`, and 3 of 16 clients with AI programs had one. The coach who really
+ *    means "nothing" says so with the per-run override (rule 1).
+ *
  * 4. no profile at all (`profileEquipment: null`) — "unknown", so every item in
  *    `libraryEquipment` counts as available. Until 2026-10-01 a missing profile
  *    read as an empty one, i.e. "no equipment": every program built without a
@@ -955,6 +962,8 @@ export function resolveEffectiveEquipment(opts: {
   override?: string[] | null
   /** null = there is no profile (no client, or "ignore profile"); [] = a profile listing nothing. */
   profileEquipment: string[] | null
+  /** The coach's default list, used when a profile exists and lists nothing. */
+  defaultEquipment?: string[] | null
   /** Every equipment item the exercise library uses — what "unknown" makes available. */
   libraryEquipment?: string[]
   intentRequired: string[]
@@ -971,6 +980,13 @@ export function resolveEffectiveEquipment(opts: {
       equipment: [...new Set([...(opts.libraryEquipment ?? []), ...opts.intentRequired])],
       strict: false,
       source: "unknown",
+    }
+  }
+  if (opts.profileEquipment.length === 0 && opts.defaultEquipment && opts.defaultEquipment.length > 0) {
+    return {
+      equipment: [...new Set([...opts.defaultEquipment, ...opts.intentRequired])],
+      strict: false,
+      source: "coach_default",
     }
   }
   return {
@@ -1055,7 +1071,9 @@ export function buildEquipmentWarnings(
       ? availableEquipment.length > 0
         ? `The client's profile lists only: ${list}.`
         : "The client's profile lists no equipment."
-      : source === "instructions"
+      : source === "coach_default"
+        ? `The client's profile lists no equipment, so your default equipment was used: ${list}.`
+        : source === "instructions"
         ? availableEquipment.length > 0
           ? `Your instructions allowed only: ${list}.`
           : "Your instructions allowed no equipment."

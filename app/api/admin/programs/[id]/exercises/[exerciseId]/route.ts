@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server"
 import { programExerciseUpdateSchema } from "@/lib/validators/program-exercise"
-import { updateProgramExercise, removeExerciseFromProgram } from "@/lib/db/program-exercises"
-import { logBuilderExerciseEdit } from "@/lib/program-exercise-edit-log"
+import {
+  PRESCRIPTION_FIELDS,
+  getProgramExerciseForEditLog,
+  updateProgramExercise,
+  removeExerciseFromProgram,
+} from "@/lib/db/program-exercises"
+import { builderBlockSuggestion, logBuilderExerciseEdit } from "@/lib/program-exercise-edit-log"
+import type { ExerciseEditChanges } from "@/lib/db/program-exercise-edits"
 
 type Params = { params: Promise<{ id: string; exerciseId: string }> }
 
@@ -29,7 +35,34 @@ export async function PATCH(request: Request, { params }: Params) {
       }
     }
 
+    // A drag-move sends no prescription field, so it costs no extra read and is never logged.
+    const changesPrescription = PRESCRIPTION_FIELDS.some((field) => field in updates)
+    const before = changesPrescription ? await getProgramExerciseForEditLog(exerciseId).catch(() => null) : null
+
     const updated = await updateProgramExercise(exerciseId, updates)
+
+    // Only a change to an exercise the AI placed says something about the AI.
+    if (before && before.slot_role !== null) {
+      const changes: ExerciseEditChanges = {}
+      for (const field of PRESCRIPTION_FIELDS) {
+        // Loose on purpose: the form sends "8" where the row holds 8.
+        if (field in updates && String(updates[field] ?? "") !== String(before[field] ?? "")) {
+          changes[field] = { from: before[field] ?? null, to: updates[field] ?? null }
+        }
+      }
+      if (Object.keys(changes).length > 0) {
+        await logBuilderExerciseEdit(request, {
+          programId: before.program_id,
+          exerciseId: before.exercise_id,
+          action: "changed",
+          aiPick: true,
+          weekNumber: before.week_number,
+          dayOfWeek: before.day_of_week,
+          slotRole: before.slot_role,
+          changes,
+        })
+      }
+    }
     return NextResponse.json(updated)
   } catch {
     return NextResponse.json({ error: "Failed to update exercise. Please try again." }, { status: 500 })
@@ -48,7 +81,11 @@ export async function DELETE(request: Request, { params }: Params) {
         aiPick: removed.slot_role !== null,
         weekNumber: removed.week_number,
         dayOfWeek: removed.day_of_week,
+        slotRole: removed.slot_role,
       })
+      // An AI pick the coach has now taken out of three or more programs: the builder offers a one-click block.
+      const suggestBlock = removed.slot_role !== null ? await builderBlockSuggestion(removed.exercise_id) : null
+      if (suggestBlock) return NextResponse.json({ success: true, suggest_block: suggestBlock })
     }
     return NextResponse.json({ success: true })
   } catch {

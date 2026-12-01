@@ -10,6 +10,11 @@ export interface CoachAiPolicy {
   preferred_techniques: string[]
   technique_progression_enabled: boolean
   programming_notes: string | null
+  /**
+   * Equipment the generator assumes for a client whose profile lists none (migration 00303). Optional: the column
+   * has a database default, and rows read before the migration do not carry it.
+   */
+  default_equipment?: string[]
   updated_at: string
 }
 
@@ -25,6 +30,7 @@ export interface UpsertCoachPolicyInput {
   preferred_techniques: string[]
   technique_progression_enabled: boolean
   programming_notes: string
+  default_equipment?: string[]
 }
 
 export async function upsertCoachPolicy(coachId: string, input: UpsertCoachPolicyInput): Promise<CoachAiPolicy> {

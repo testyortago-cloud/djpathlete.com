@@ -6,6 +6,7 @@ import { deleteWeekExercises } from "@/lib/db/program-exercises"
 import { deleteWeekAccessForWeek, shiftWeekAccessDown } from "@/lib/db/week-access"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
 import { hiddenWeeksAfterRemoving } from "@/lib/programs/week-visibility"
+import { logBuilderBulkRemoval } from "@/lib/program-exercise-edit-log"
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -29,7 +30,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
 
     // Delete exercises and renumber subsequent weeks
-    await deleteWeekExercises(id, weekNumber)
+    const removed = await deleteWeekExercises(id, weekNumber)
+    await logBuilderBulkRemoval(request, { programId: id, source: "delete_week", rows: removed })
 
     // Decrement duration_weeks. Later weeks were renumbered down, so the hidden ones move with them.
     // (Skipped while hidden_weeks is absent: the column arrives with 00293 in the same deploy.)

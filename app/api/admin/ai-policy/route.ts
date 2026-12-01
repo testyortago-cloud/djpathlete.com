@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { getCoachPolicy, upsertCoachPolicy } from "@/lib/db/coach-ai-policy"
 import { z } from "zod"
+import { EQUIPMENT_OPTIONS } from "@/lib/validators/exercise"
 
 const TECHNIQUES = [
   "straight_set",
@@ -22,6 +23,9 @@ const policyInputSchema = z.object({
   preferred_techniques: z.array(z.enum(TECHNIQUES)),
   technique_progression_enabled: z.boolean(),
   programming_notes: z.string().max(4000),
+  // Equipment to assume for a client whose profile lists none. Left out by a caller that predates it, in which
+  // case the stored list is kept.
+  default_equipment: z.array(z.enum(EQUIPMENT_OPTIONS)).max(EQUIPMENT_OPTIONS.length).optional(),
 })
 
 export async function GET() {

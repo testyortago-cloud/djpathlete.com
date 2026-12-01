@@ -161,3 +161,65 @@ describe("resolveEffectiveEquipment — precedence", () => {
     })
   })
 })
+
+// 2026-12-01: 3 of 16 clients with AI programs had an EMPTY equipment list, which silently made their library
+// bodyweight-only. The coach's default list (AI Program Policy) now stands in for an empty profile list.
+describe("resolveEffectiveEquipment — the coach's default list", () => {
+  const DEFAULT = ["barbell", "rack", "leg_press_machine"]
+  const base = { override: null, intentRequired: [] as string[], intentOnly: null }
+
+  it("stands in for a profile that lists nothing, widened by equipment the coach named", () => {
+    const r = resolveEffectiveEquipment({
+      ...base,
+      profileEquipment: [],
+      defaultEquipment: DEFAULT,
+      intentRequired: ["band"],
+    })
+    expect(r.equipment.sort()).toEqual(["band", "barbell", "leg_press_machine", "rack"])
+    expect(r.source).toBe("coach_default")
+    // A guess, like the profile: the full-gym shortcut and named exercises still apply.
+    expect(r.strict).toBe(false)
+  })
+
+  it("never replaces a profile that lists something", () => {
+    const r = resolveEffectiveEquipment({ ...base, profileEquipment: ["dumbbell"], defaultEquipment: DEFAULT })
+    expect(r.equipment).toEqual(["dumbbell"])
+    expect(r.source).toBe("profile")
+  })
+
+  it("leaves an empty profile empty when the coach has set no default", () => {
+    for (const defaultEquipment of [undefined, null, []]) {
+      const r = resolveEffectiveEquipment({ ...base, profileEquipment: [], defaultEquipment })
+      expect(r.equipment).toEqual([])
+      expect(r.source).toBe("profile")
+    }
+  })
+
+  it("loses to the per-run override, even an empty one, and to a restriction in the instructions", () => {
+    const override = resolveEffectiveEquipment({
+      ...base,
+      override: [],
+      profileEquipment: [],
+      defaultEquipment: DEFAULT,
+    })
+    expect(override).toEqual({ equipment: [], strict: true, source: "override" })
+    const restricted = resolveEffectiveEquipment({
+      ...base,
+      intentOnly: ["band"],
+      profileEquipment: [],
+      defaultEquipment: DEFAULT,
+    })
+    expect(restricted).toEqual({ equipment: ["band"], strict: true, source: "instructions" })
+  })
+
+  it("does not apply when there is no profile at all", () => {
+    const r = resolveEffectiveEquipment({
+      ...base,
+      profileEquipment: null,
+      libraryEquipment: ["trx"],
+      defaultEquipment: DEFAULT,
+    })
+    expect(r.equipment).toEqual(["trx"])
+    expect(r.source).toBe("unknown")
+  })
+})
