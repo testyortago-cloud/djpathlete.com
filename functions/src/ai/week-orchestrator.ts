@@ -14,7 +14,19 @@ import { EXERCISE_SELECTOR_PROMPT, PRIORITY_LADDER } from "./prompts.js"
 import { buildProfileContext, buildAthleteContext, resolveClientDifficulty } from "./athlete-context.js"
 import { muscleVocabulary, normalizeSkeletonInPlace, stripUnrequestedIntensity } from "./slot-normalize.js"
 import { gradeFits, type SlotFitItem } from "./slot-fit.js"
-import { formatExerciseLibrary, filterByDifficultyLevel, filterByProgressionPhase } from "./exercise-context.js"
+import { filterByDifficultyLevel, filterByProgressionPhase } from "./exercise-context.js"
+import {
+  asksForPrepWork,
+  buildMissFeedback,
+  countNonPrepSlots,
+  difficultyCeilingFor,
+  findWorkingSlotMisses,
+  floorTierFor,
+  formatLibraryWithPrepOnly,
+  prepOnlyIds,
+  shouldRetryForMisses,
+  type WorkingSlotRules,
+} from "./working-slots.js"
 import { extractInstructionIntent, resolveIntentToExerciseIds } from "./instruction-intent.js"
 import { getExercisesForAI } from "./program-chat-tools.js"
 import {
@@ -934,13 +946,6 @@ async function buildWeekAttempt(
   const athlete = buildAthleteContext(profile)
   // Resolve client difficulty for filtering and ceiling construction
   const clientDifficultyLevel = resolveClientDifficulty(profile, request.ignore_profile)
-  const ceilingTier: "beginner" | "intermediate" | "advanced" =
-    clientDifficultyLevel === "beginner"
-      ? "beginner"
-      : clientDifficultyLevel === "intermediate"
-        ? "intermediate"
-        : "advanced"
-  const ceilingScore = newWeekNumber <= 2 ? 4 : 6
 
   await updateJobProgress(
     "context_loaded",
@@ -1236,7 +1241,7 @@ IMPORTANT: Review the full program progression summary above. If the coach's ins
         notes: "code",
       },
     ],
-    difficulty_ceiling: [{ week_number: newWeekNumber, max_tier: ceilingTier, max_score: ceilingScore }],
+    difficulty_ceiling: difficultyCeilingFor(clientDifficultyLevel, [newWeekNumber]),
     notes: "",
   }
 
@@ -1434,7 +1439,23 @@ IMPORTANT: Review the full program progression summary above. If the coach's ins
     )
   }
 
-  const exerciseLibrary = formatExerciseLibrary(filtered)
+  // Exercises too easy for this athlete, and pure mobility drills, are marked so the selector keeps them to
+  // warm-up, activation and cool-down slots (working-slots.ts). The coach's own words decide the mobility
+  // cap, not the studio policy; a strict pool, and anything named, pooled or made a staple, is never marked.
+  const workingSlotRules: WorkingSlotRules = {
+    floor: poolActive ? null : floorTierFor(profile?.experience_level as string | null | undefined, profile?.movement_confidence as string | null | undefined),
+    capFiller: !poolActive && !asksForPrepWork(request.admin_instructions),
+  }
+  const prepOnly = skeleton.weeks[0]
+    ? prepOnlyIds(filtered, skeleton.weeks[0], workingSlotRules, {
+        avoidIds: priorContext.excluded_exercise_ids,
+        exemptIds: new Set([...unlockedIds, ...(preferredIds ?? []), ...historyExemptIds]),
+      })
+    : new Set<string>()
+  console.log(
+    `[week-orchestrator] Working slots: floor=${workingSlotRules.floor ?? "none"}, mobility drills ${workingSlotRules.capFiller ? "kept to prep slots" : "allowed (coach asked, or strict pool)"}; ${prepOnly.size} of ${filtered.length} library exercises marked prep-only`,
+  )
+  const exerciseLibrary = formatLibraryWithPrepOnly(filtered, prepOnly)
 
   // effectiveEquipment, NOT the profile: telling the selector it has a full gym
   // while handing it a bodyweight-only library is the contradiction that
@@ -1500,6 +1521,8 @@ IMPORTANT: Review the full program progression summary above. If the coach's ins
             `WITHIN-WEEK DUPLICATES DETECTED — the same exercise was used multiple times in the SAME week:\n${withinWeekIssues.join("\n")}\n\nEvery working slot must have a UNIQUE exercise_id. Replace duplicates with DIFFERENT exercises that still match each slot's movement_pattern, target_muscles, and role — vary by equipment (dumbbell→cable→machine), stance (bilateral→unilateral), angle, or training intent.`,
           )
         }
+        const missFeedback = buildMissFeedback(findWorkingSlotMisses(passAssignment.assignments, weekScope, prepOnly))
+        if (missFeedback) sections.push(missFeedback)
         if (crossWeekIssues.length > 0) {
           sections.push(
             `CROSS-WEEK REPETITION DETECTED — you MUST choose DIFFERENT exercises than prior weeks:\n${crossWeekIssues.join("\n")}\n\nSelect alternatives from the library that STILL MATCH the slot's movement_pattern, target_muscles, and role — but use a different exercise_id. Do NOT pick random exercises just to avoid repetition. Vary by equipment (dumbbell→cable→machine), angle, or stance while keeping the same training purpose.`,
@@ -1564,7 +1587,15 @@ IMPORTANT: Review the full program progression summary above. If the coach's ins
         const withinResult = verifyWithinWeekDuplicates(passAssignment.assignments, weekScope)
         console.log(`[week-orchestrator] Dedup verification${labelSuffix}: ${dedupResult.summary} | ${withinResult.summary}`)
 
-        if (dedupResult.pass && withinResult.pass && unassigned.length === 0) break
+        // Marked exercises in working slots: a stray one is left, more than one in ten goes back.
+        const workingSlotMisses = findWorkingSlotMisses(passAssignment.assignments, weekScope, prepOnly)
+        const tooManyMisses = shouldRetryForMisses(workingSlotMisses.length, countNonPrepSlots(weekScope))
+        console.log(
+          `[week-orchestrator] Working slots${labelSuffix}: ${workingSlotMisses.length} of ${countNonPrepSlots(weekScope)} hold a prep-only exercise` +
+            (workingSlotMisses.length > 0 ? ` (${workingSlotMisses.map((m) => m.exercise_name).join("; ")})` : ""),
+        )
+
+        if (dedupResult.pass && withinResult.pass && unassigned.length === 0 && !tooManyMisses) break
 
         // If checks still fail but no retries left, accept the most complete result
         if (attempt === MAX_RETRIES) {
@@ -1574,7 +1605,9 @@ IMPORTANT: Review the full program progression summary above. If the coach's ins
           break
         }
 
-        console.log(`[week-orchestrator] ${unassigned.length > 0 ? "Empty slots" : "Dedup failed"}${labelSuffix}, retrying...`)
+        console.log(
+          `[week-orchestrator] ${unassigned.length > 0 ? "Empty slots" : !dedupResult.pass || !withinResult.pass ? "Dedup failed" : "Prep-only exercises in working slots"}${labelSuffix}, retrying...`,
+        )
       } catch (agentError) {
         // An abort is terminal — swallowing it here would start another attempt
         // with no time left, which is how runs used to overrun the platform kill.

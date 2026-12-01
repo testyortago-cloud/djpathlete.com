@@ -37,13 +37,24 @@ import {
   filterByDifficultyLevel,
   filterByProgressionPhase,
   filterByAvailableEquipment,
-  formatExerciseLibrary,
 } from "./exercise-context.js"
 import { getCoachRecentUsageFromFn, getClientRecentUsageFromFn, recordUsageFromFn, getClientFavoriteExerciseIds } from "./usage-history.js"
 import { placeStaples, stapleNote, staplesDueInWeek, withoutStaples, type Staple } from "./staples.js"
 import { getCoachPolicyFromFn, formatCoachPolicyAsInstructions } from "./coach-policy.js"
 import { getPreviousProgramFromFn, formatPreviousProgram } from "./previous-program.js"
 import { getCoachEditScoresFromFn } from "./edit-learning.js"
+import {
+  asksForPrepWork,
+  buildMissFeedback,
+  countNonPrepSlots,
+  difficultyCeilingFor,
+  findWorkingSlotMisses,
+  floorTierFor,
+  formatLibraryWithPrepOnly,
+  prepOnlyIds,
+  shouldRetryForMisses,
+  type WorkingSlotRules,
+} from "./working-slots.js"
 import { getBlockedExerciseIdsFromFn } from "../lib/exercise-blocks.js"
 import { extractInstructionIntent, resolveIntentToExerciseIds } from "./instruction-intent.js"
 import { getExercisesForAI } from "./program-chat-tools.js"
@@ -552,6 +563,21 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
     // exercises, so difficulty pruning would starve the curated pool.
     // Full programs deliberately keep their pre-2026-10-04 difficulty defaults (full generation is unmeasured on the current model); only Week/Day uses resolveClientDifficulty.
     const clientDifficultyLevel = profile?.experience_level ?? (request.ignore_profile ? "elite" : "beginner")
+    // The ceiling comes from the same level the library filter uses, not from the analyzer. Its
+    // max_score of 4 then 6 sat below every exercise of an intermediate or advanced athlete's own tier
+    // (see working-slots.ts), and its tier disagreed with the library for 5 of 16 measured clients.
+    analysis.difficulty_ceiling = difficultyCeilingFor(
+      clientDifficultyLevel,
+      Array.from({ length: request.duration_weeks }, (_, i) => i + 1),
+    )
+    // A strict pool is the coach's own list, so nothing in it is marked.
+    const workingSlotRules: WorkingSlotRules = {
+      floor: poolActive ? null : floorTierFor(profile?.experience_level, profile?.movement_confidence),
+      capFiller: !poolActive && !asksForPrepWork(request.additional_instructions),
+    }
+    console.log(
+      `[orchestrator:sync] Working slots: floor=${workingSlotRules.floor ?? "none"}, mobility drills ${workingSlotRules.capFiller ? "kept to prep slots" : "allowed (coach asked, or strict pool)"}`,
+    )
     let compressed = poolActive
       ? poolFiltered
       : filterByDifficultyLevel(poolFiltered, clientDifficultyLevel, withPreferredPool(unlockedIds, preferredIds))
@@ -954,7 +980,15 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
       const thisWeekLibrary = poolActive
         ? filtered
         : filterByProgressionPhase(filtered, clientDifficultySync, weekNum, unlockedIds)
-      const thisWeekLibraryText = formatExerciseLibrary(thisWeekLibrary)
+      // What the coach named, pooled or made a staple is never marked.
+      const prepOnly = prepOnlyIds(thisWeekLibrary, weekSkeleton, workingSlotRules, {
+        avoidIds: priorContext.excluded_exercise_ids,
+        exemptIds: new Set([...unlockedIds, ...(preferredIds ?? []), ...staples.map((s) => s.exercise_id)]),
+      })
+      const thisWeekLibraryText = formatLibraryWithPrepOnly(thisWeekLibrary, prepOnly)
+      console.log(
+        `[orchestrator:sync] Week ${weekNum}: ${prepOnly.size} of ${thisWeekLibrary.length} library exercises marked prep-only`,
+      )
 
       // Check cancellation between weeks
       if (await checkCancelled()) {
@@ -1136,6 +1170,21 @@ IMPORTANT: Only select exercises with difficulty_score <= ${assessmentContext.ma
               }
               weekValidation.pass = false
             }
+          }
+
+          // Marked exercises in working slots: a stray one is left, more than one in ten goes back.
+          const workingSlotMisses = findWorkingSlotMisses(weekAssignment.assignments, weekSkeleton, prepOnly)
+          console.log(
+            `[orchestrator:sync] Week ${weekNum} working slots: ${workingSlotMisses.length} of ${countNonPrepSlots(weekSkeleton)} hold a prep-only exercise` +
+              (workingSlotMisses.length > 0 ? ` (${workingSlotMisses.map((m) => m.exercise_name).join("; ")})` : ""),
+          )
+          if (shouldRetryForMisses(workingSlotMisses.length, countNonPrepSlots(weekSkeleton))) {
+            weekValidation.issues.push({
+              type: "error",
+              category: "prep_only_in_working_slot",
+              message: buildMissFeedback(workingSlotMisses),
+            })
+            weekValidation.pass = false
           }
 
           const errors = weekValidation.issues.filter((i) => i.type === "error")

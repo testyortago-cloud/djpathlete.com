@@ -157,8 +157,12 @@ describe("buildPreferredPoolWarnings", () => {
 // "advanced", because its system prompt says NEVER exceed the week's difficulty ceiling —
 // a ceiling that, with no client, is only a guessed "intermediate". The coach's pick wins.
 describe("selector prompt and the Exercise Pool", () => {
-  it("exempts the coach's pool from the difficulty-ceiling self-check", async () => {
+  // 2026-12-01: the ceiling self-check itself is gone (the selector was never sent max_tier or max_score, and
+  // code filters the library). The pool exemption now covers the one difficulty rule left, the prep_only mark.
+  it("exempts the coach's pool from the selector's difficulty rules", async () => {
     const { EXERCISE_SELECTOR_PROMPT } = await import("../prompts.js")
-    expect(EXERCISE_SELECTOR_PROMPT).toMatch(/EXCEPTION[^\n]*Exercise Pool[^\n]*allowed even above the ceiling/i)
+    expect(EXERCISE_SELECTOR_PROMPT).toMatch(/EXCEPTION[^\n]*Exercise Pool[^\n]*may fill any slot it fits/i)
+    expect(EXERCISE_SELECTOR_PROMPT).toMatch(/"prep_only": true may fill ONLY a warm_up, activation or cool_down slot/)
+    expect(EXERCISE_SELECTOR_PROMPT).not.toMatch(/max_score|max_tier/)
   })
 })
