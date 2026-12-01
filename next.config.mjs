@@ -153,7 +153,10 @@ const nextConfig = {
       "base-uri 'self'",
       "form-action 'self'",
       "object-src 'none'",
-      "upgrade-insecure-requests",
+      // Production only. Browsers exempt localhost from it but not a LAN address, so under `next dev`
+      // a phone opening http://<this-machine>:3051 had every script, stylesheet and font rewritten to
+      // https and the page rendered unstyled (ERR_SSL_PROTOCOL_ERROR).
+      ...(process.env.NODE_ENV === "production" ? ["upgrade-insecure-requests"] : []),
     ].join("; ")
 
     return [
