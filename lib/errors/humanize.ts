@@ -56,6 +56,8 @@ export const COMMON_FIELD_LABELS: Record<string, string> = {
   equipment: "Equipment",
   video_url: "Video URL",
   instructions: "Instructions",
+  additional_instructions: "Additional instructions",
+  admin_instructions: "Instructions",
   duration_weeks: "Duration",
   // marketing
   body: "Body",

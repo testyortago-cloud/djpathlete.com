@@ -4,6 +4,12 @@ import { SPLIT_TYPES, PERIODIZATION_TYPES, PROGRAM_TIERS } from "./program"
 /** At most this many staples: the coach asked for "four up to six" exercises to track. */
 export const MAX_STAPLES = 8
 
+/**
+ * Cap on the coach's free-text instructions, shared by every generate route and dialog. The coach's own text runs
+ * 1,400-1,700 characters and the Templates button appends a template (up to ~1,750) on top, so 2,000 was too tight.
+ */
+export const MAX_COACH_INSTRUCTIONS = 4000
+
 export const aiGenerationRequestSchema = z
   .object({
     client_id: z.string().uuid("Invalid client ID").nullish(),
@@ -14,7 +20,7 @@ export const aiGenerationRequestSchema = z
     split_type: z.enum(SPLIT_TYPES).optional(),
     periodization: z.enum(PERIODIZATION_TYPES).optional(),
     tier: z.enum(PROGRAM_TIERS).optional(),
-    additional_instructions: z.string().max(2000).optional(),
+    additional_instructions: z.string().max(MAX_COACH_INSTRUCTIONS).optional(),
     equipment_override: z.array(z.string()).optional(),
     pool_exercise_ids: z.array(z.string().uuid()).max(200).optional(),
     pool_mode: z.enum(["preferred", "strict"]).optional(),

@@ -7,12 +7,13 @@ import { getActiveUserIdsForProgram } from "@/lib/db/assignments"
 import { findInFlightWeekGeneration } from "@/lib/ai-jobs"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
 import { EQUIPMENT_OPTIONS } from "@/lib/validators/exercise"
+import { MAX_COACH_INSTRUCTIONS } from "@/lib/validators/ai-generation"
 import { enqueueGenerationTask, GENERATION_QUEUES } from "@/lib/ai-task-queue"
 
 const generateWeekSchema = z.object({
   assignment_id: z.string().uuid().optional(),
   client_id: z.string().uuid().optional(),
-  admin_instructions: z.string().max(2000).optional(),
+  admin_instructions: z.string().max(MAX_COACH_INSTRUCTIONS).optional(),
   /** When set, AI fills this specific blank week instead of appending a new one */
   target_week_number: z.number().int().min(1).optional(),
   /** When set, AI generates exercises for this single day only (1=Monday … 7=Sunday) */

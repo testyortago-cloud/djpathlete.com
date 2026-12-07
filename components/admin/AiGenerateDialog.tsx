@@ -77,8 +77,9 @@ import { useAiJobsDock } from "@/hooks/use-ai-jobs-dock"
 import type { User, ClientProfile, Exercise } from "@/types/database"
 import { ExercisePool } from "@/components/admin/ExercisePool"
 import { BlockedExercisePanel } from "@/components/admin/BlockedExercisePanel"
-import { MAX_STAPLES } from "@/lib/validators/ai-generation"
-import { summarizeApiError } from "@/lib/errors/humanize"
+import { MAX_COACH_INSTRUCTIONS, MAX_STAPLES } from "@/lib/validators/ai-generation"
+import { InstructionsLength } from "@/components/admin/InstructionsLength"
+import { formatFieldErrorList, summarizeApiError } from "@/lib/errors/humanize"
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -597,8 +598,9 @@ export function AiGenerateDialog({ open, onOpenChange }: AiGenerateDialogProps) 
       const data = await response.json().catch(() => ({}))
 
       if (!response.ok) {
-        const { message } = summarizeApiError(response, data, "Failed to generate program")
-        throw new Error(message)
+        const { message, fieldErrors } = summarizeApiError(response, data, "Failed to generate program")
+        // Name the field: a bare "Invalid request data" leaves the coach nothing to fix.
+        throw new Error(formatFieldErrorList(fieldErrors)[0] ?? message)
       }
 
       if (response.status === 202 && data.jobId) {
@@ -1226,7 +1228,11 @@ export function AiGenerateDialog({ open, onOpenChange }: AiGenerateDialogProps) 
               <ChevronRight className="size-4" />
             </Button>
           ) : (
-            <Button type="button" onClick={handleSubmit} disabled={goals.length === 0}>
+            <Button
+              type="button"
+              onClick={handleSubmit}
+              disabled={goals.length === 0 || additionalInstructions.length > MAX_COACH_INSTRUCTIONS}
+            >
               <Sparkles className="size-4" />
               Generate Program
             </Button>
@@ -1960,9 +1966,10 @@ function Step3Settings({
               : "e.g. Focus on posterior chain, include sprint work on lower body days..."
           }
           rows={ignoreProfile && hasClient ? 10 : 8}
-          maxLength={2000}
+          maxLength={MAX_COACH_INSTRUCTIONS}
           className="field-sizing-fixed resize-none"
         />
+        <InstructionsLength text={additionalInstructions} />
       </div>
     </div>
   )

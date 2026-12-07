@@ -22,6 +22,9 @@ import { useInFlightWeekGeneration } from "@/hooks/use-in-flight-week-generation
 import { TemplateSelector } from "@/components/admin/TemplateSelector"
 import { EnhanceTextareaButton } from "@/components/admin/ai-templates/enhance-textarea-button"
 import { NotifyWhenDoneToggle } from "@/components/admin/NotifyWhenDoneToggle"
+import { extractFieldErrors, formatFieldErrorList } from "@/lib/errors/humanize"
+import { MAX_COACH_INSTRUCTIONS } from "@/lib/validators/ai-generation"
+import { InstructionsLength } from "@/components/admin/InstructionsLength"
 
 interface GenerateWeekDialogProps {
   open: boolean
@@ -101,7 +104,7 @@ export function GenerateWeekDialog({
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.error || "Failed to start week generation")
+        throw new Error(formatFieldErrorList(extractFieldErrors(data))[0] ?? (data.error || "Failed to start week generation"))
       }
 
       const data = await response.json()
@@ -288,10 +291,11 @@ export function GenerateWeekDialog({
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
                 rows={8}
-                maxLength={2000}
+                maxLength={MAX_COACH_INSTRUCTIONS}
                 disabled={isSubmitting}
                 className="field-sizing-fixed resize-none"
               />
+              <InstructionsLength text={instructions} />
               {!ignoreProfile && (
                 <p className="text-xs text-muted-foreground">
                   Leave blank for automatic progression based on performance data.
@@ -334,7 +338,11 @@ export function GenerateWeekDialog({
               <Button type="button" variant="outline" onClick={handleClose} disabled={isSubmitting}>
                 Cancel
               </Button>
-              <Button onClick={handleSubmit} disabled={isSubmitting} className="gap-1.5">
+              <Button
+                onClick={handleSubmit}
+                disabled={isSubmitting || instructions.length > MAX_COACH_INSTRUCTIONS}
+                className="gap-1.5"
+              >
                 {isSubmitting ? (
                   <>
                     <Loader2 className="size-3.5 animate-spin" />

@@ -32,6 +32,9 @@ import {
   extractInstructionCheck,
 } from "@/components/admin/GenerationWarnings"
 import { EquipmentOverrideField } from "@/components/admin/EquipmentOverrideField"
+import { extractFieldErrors, formatFieldErrorList } from "@/lib/errors/humanize"
+import { MAX_COACH_INSTRUCTIONS } from "@/lib/validators/ai-generation"
+import { InstructionsLength } from "@/components/admin/InstructionsLength"
 
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
@@ -226,7 +229,7 @@ export function GenerationDialog(props: GenerationDialogProps) {
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.error || `Failed to start ${mode} generation`)
+        throw new Error(formatFieldErrorList(extractFieldErrors(data))[0] ?? (data.error || `Failed to start ${mode} generation`))
       }
 
       const data = await response.json()
@@ -454,10 +457,11 @@ export function GenerationDialog(props: GenerationDialogProps) {
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
                 rows={8}
-                maxLength={2000}
+                maxLength={MAX_COACH_INSTRUCTIONS}
                 disabled={isSubmitting}
                 className="field-sizing-fixed resize-none"
               />
+              <InstructionsLength text={instructions} />
               <p className="text-xs text-muted-foreground">{helperText}</p>
             </div>
 
@@ -512,7 +516,11 @@ export function GenerationDialog(props: GenerationDialogProps) {
               <Button type="button" variant="outline" onClick={handleClose} disabled={isSubmitting}>
                 Cancel
               </Button>
-              <Button onClick={handleSubmit} disabled={isSubmitting} className="gap-1.5">
+              <Button
+                onClick={handleSubmit}
+                disabled={isSubmitting || instructions.length > MAX_COACH_INSTRUCTIONS}
+                className="gap-1.5"
+              >
                 {isSubmitting ? (
                   <>
                     <Loader2 className="size-3.5 animate-spin" />
