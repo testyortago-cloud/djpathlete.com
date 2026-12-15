@@ -1,0 +1,485 @@
+"use client"
+
+// components/admin/study/StudyUploader.tsx — drop a course folder (or files, or a Loom link), see the plan, then send it.
+// Folder = course, sub-folder = module, file = lesson (lib/study/folder-map.ts decides). Nothing is sent until the
+// owner has ticked the "allowed to keep a copy" box.
+import { useMemo, useRef, useState } from "react"
+import { useRouter } from "next/navigation"
+import { toast } from "sonner"
+import { CheckCircle2, Clock, FolderUp, Loader2, Plus, TriangleAlert, Upload, XCircle } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { uploadToSignedUrl } from "@/lib/firebase-client-upload"
+import { isLoomUrl, parseWebloc, planStudyUpload, type PlannedItem } from "@/lib/study/folder-map"
+
+const BASE = "/api/admin/study"
+const AT_A_TIME = 3
+const GENERIC_ERROR = "Something went wrong. Try again."
+const LOOM_PATH = /^Loom link (\d+)\.webloc$/
+
+type Picked = { path: string; file: File }
+type Row = { status: "waiting" | "uploading" | "done" | "failed"; percent: number; error?: string }
+type Task = {
+  key: string
+  name: string
+  size?: number
+  item: PlannedItem
+  lessonTitle?: string
+  course: number
+  module?: number
+}
+type Ids = { courseId: string; moduleId?: string; lessonId?: string }
+
+async function api<T>(url: string, method: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error((data as { error?: string } | null)?.error ?? GENERIC_ERROR)
+  return data as T
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
+const baseName = (path: string) => path.split("/").pop() ?? path
+const messageOf = (err: unknown) => (err instanceof Error ? err.message : GENERIC_ERROR)
+
+// A dropped folder gives no webkitRelativePath, so the folders are walked by hand. webkitGetAsEntry has to be
+// called before the first await: the browser empties the DataTransfer once the drop handler returns.
+async function collectDropped(dt: DataTransfer): Promise<Picked[]> {
+  const entries = Array.from(dt.items ?? [])
+    .map((i) => i.webkitGetAsEntry?.())
+    .filter((e): e is FileSystemEntry => !!e)
+  if (entries.length === 0) {
+    return Array.from(dt.files).map((file) => ({ path: file.webkitRelativePath || file.name, file }))
+  }
+  const walk = async (entry: FileSystemEntry): Promise<Picked[]> => {
+    if (entry.isFile) {
+      return new Promise((resolve) =>
+        (entry as FileSystemFileEntry).file(
+          (file) => resolve([{ path: entry.fullPath.replace(/^\//, ""), file }]),
+          () => resolve([]),
+        ),
+      )
+    }
+    const reader = (entry as FileSystemDirectoryEntry).createReader()
+    const children: FileSystemEntry[] = []
+    // readEntries hands back at most ~100 at a time; keep asking until it answers with none.
+    for (;;) {
+      const batch = await new Promise<FileSystemEntry[]>((resolve) => reader.readEntries(resolve, () => resolve([])))
+      if (batch.length === 0) break
+      children.push(...batch)
+    }
+    return (await Promise.all(children.map(walk))).flat()
+  }
+  return (await Promise.all(entries.map(walk))).flat()
+}
+
+export function StudyUploader() {
+  const router = useRouter()
+  const filesInput = useRef<HTMLInputElement>(null)
+  const folderInput = useRef<HTMLInputElement>(null)
+  const [files, setFiles] = useState<Map<string, File>>(new Map())
+  const [weblocs, setWeblocs] = useState<Map<string, string>>(new Map())
+  const [loomLinks, setLoomLinks] = useState<string[]>([])
+  const [loomText, setLoomText] = useState("")
+  const [loomError, setLoomError] = useState("")
+  const [courseName, setCourseName] = useState("")
+  const [allowed, setAllowed] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const [rows, setRows] = useState<Record<string, Row> | null>(null)
+  const [running, setRunning] = useState(false)
+  const tasks = useRef<Map<string, Task>>(new Map())
+  const courseTitles = useRef<string[]>([])
+  const memo = useRef<Map<string, Promise<string>>>(new Map())
+  // The files and plan a run started with. Retrying reads these, not the live picker state.
+  const run = useRef<{ files: Map<string, File>; courses: ReturnType<typeof planStudyUpload>["courses"] } | null>(null)
+
+  const plan = useMemo(() => {
+    const entries = [
+      ...[...files].map(([path, f]) => ({ path, size: f.size, type: f.type })),
+      // A pasted link goes through the same checks as a .webloc file by taking a made-up file name.
+      ...loomLinks.map((_, i) => ({ path: `Loom link ${i + 1}.webloc`, size: 1 })),
+    ]
+    return planStudyUpload(entries, (path) => {
+      const m = LOOM_PATH.exec(path)
+      return m ? (loomLinks[Number(m[1]) - 1] ?? null) : parseWebloc(weblocs.get(path) ?? "")
+    })
+  }, [files, weblocs, loomLinks])
+
+  const needsName = plan.courses.some((c) => c.title === "")
+  const canUpload = allowed && !running && plan.courses.length > 0 && (!needsName || courseName.trim() !== "")
+
+  async function addPicked(picked: Picked[]) {
+    const texts = await Promise.all(
+      picked.map(async ({ path, file }) =>
+        path.toLowerCase().endsWith(".webloc") ? ([path, await file.text()] as const) : null,
+      ),
+    )
+    setFiles((prev) => new Map([...prev, ...picked.map(({ path, file }) => [path, file] as const)]))
+    setWeblocs((prev) => new Map([...prev, ...texts.filter((t) => !!t)]))
+  }
+
+  function addLoom() {
+    const url = loomText.trim()
+    if (!url) return
+    if (!isLoomUrl(url)) return setLoomError("That doesn't look like a Loom link.")
+    setLoomError("")
+    setLoomLinks((prev) => [...prev, url])
+    setLoomText("")
+  }
+
+  function chosen(input: HTMLInputElement) {
+    const picked = Array.from(input.files ?? []).map((file) => ({ path: file.webkitRelativePath || file.name, file }))
+    input.value = ""
+    void addPicked(picked)
+  }
+
+  const setRow = (key: string, row: Partial<Row>) =>
+    setRows((prev) => (prev ? { ...prev, [key]: { ...prev[key], ...row } } : prev))
+
+  // Each parent is made once and its id remembered, so retrying a file never makes a second course or module.
+  function once(key: string, create: () => Promise<string>): Promise<string> {
+    let p = memo.current.get(key)
+    if (!p) {
+      p = create()
+      memo.current.set(key, p)
+      p.catch(() => memo.current.delete(key))
+    }
+    return p
+  }
+
+  async function prepare(t: Task): Promise<Ids> {
+    const course = run.current!.courses[t.course]
+    const courseId = await once(`c${t.course}`, async () => {
+      const created = await api<{ course: { id: string } }>(`${BASE}/courses`, "POST", {
+        title: courseTitles.current[t.course],
+        body_areas: [],
+      })
+      return created.course.id
+    })
+    await once(`t${t.course}`, async () => {
+      await api(`${BASE}/courses/${courseId}`, "PATCH", { terms_ok: true })
+      return courseId
+    })
+    if (t.module === undefined) return { courseId }
+    const moduleId = await once(`m${t.course}.${t.module}`, async () => {
+      const created = await api<{ module: { id: string } }>(`${BASE}/courses/${courseId}/modules`, "POST", {
+        title: course.modules[t.module!].title,
+      })
+      return created.module.id
+    })
+    const lessonId = await once(`l${t.key}`, async () => {
+      const created = await api<{ lesson: { id: string } }>(`${BASE}/modules/${moduleId}/lessons`, "POST", {
+        title: t.lessonTitle,
+      })
+      return created.lesson.id
+    })
+    return { courseId, moduleId, lessonId }
+  }
+
+  async function send(t: Task, ids: Ids) {
+    const where = { course_id: ids.courseId, module_id: ids.moduleId, lesson_id: ids.lessonId }
+    if (t.item.kind === "loom") {
+      await api(`${BASE}/files/upload-url`, "POST", {
+        ...where,
+        kind: "loom",
+        source_url: t.item.url,
+        title: t.lessonTitle,
+      })
+      return
+    }
+    const original = run.current!.files.get(t.item.path)!
+    // The signed address only accepts the content type it was made for, and uploadToSignedUrl sends file.type, so
+    // a file the browser could not type (.heic, .md) is given one that both sides agree on.
+    const typed = original.type ? original : new File([original], original.name, { type: "application/octet-stream" })
+    const started = await api<{ file: { id: string }; uploadUrl: string }>(`${BASE}/files/upload-url`, "POST", {
+      ...where,
+      filename: typed.name,
+      content_type: typed.type,
+      size_bytes: typed.size,
+    })
+    try {
+      setRow(t.key, { status: "uploading", percent: 0 })
+      await uploadToSignedUrl(started.uploadUrl, typed, (e) => setRow(t.key, { percent: e.percent }))
+    } catch {
+      // Remove the half-made file so a retry does not leave a second, empty one behind.
+      await fetch(`${BASE}/files/${started.file.id}`, { method: "DELETE" }).catch(() => {})
+      throw new Error("The upload didn't finish. Try again.")
+    }
+    await api(`${BASE}/files/${started.file.id}`, "PATCH", { status: "uploaded" })
+  }
+
+  async function runTask(t: Task, ids?: Ids): Promise<boolean> {
+    setRow(t.key, { status: "waiting", percent: 0, error: undefined })
+    try {
+      await send(t, ids ?? (await prepare(t)))
+      setRow(t.key, { status: "done", percent: 100 })
+      return true
+    } catch (err) {
+      setRow(t.key, { status: "failed", error: messageOf(err) })
+      return false
+    }
+  }
+
+  async function start() {
+    const list: Task[] = []
+    courseTitles.current = plan.courses.map((c) => c.title || courseName.trim())
+    run.current = { files, courses: plan.courses }
+    plan.courses.forEach((c, ci) => {
+      c.modules.forEach((m, mi) =>
+        m.lessons.forEach((l, li) =>
+          list.push({
+            key: `${ci}.${mi}.${li}`,
+            name: l.item.kind === "loom" ? `Loom link: ${l.title}` : baseName(l.item.path),
+            size: l.item.kind === "file" ? l.item.size : undefined,
+            item: l.item,
+            lessonTitle: l.title,
+            course: ci,
+            module: mi,
+          }),
+        ),
+      )
+      c.loose.forEach((item, i) =>
+        list.push({
+          key: `${ci}.loose.${i}`,
+          name: item.kind === "loom" ? `Loom link: ${item.url}` : baseName(item.path),
+          size: item.kind === "file" ? item.size : undefined,
+          item,
+          course: ci,
+        }),
+      )
+    })
+    tasks.current = new Map(list.map((t) => [t.key, t]))
+    memo.current = new Map()
+    setRows(Object.fromEntries(list.map((t) => [t.key, { status: "waiting", percent: 0 } as Row])))
+    setRunning(true)
+
+    // Courses, modules and lessons are made one at a time, in order, so they appear in the order they were named.
+    const ready: [Task, Ids][] = []
+    for (const t of list) {
+      try {
+        ready.push([t, await prepare(t)])
+      } catch (err) {
+        setRow(t.key, { status: "failed", error: messageOf(err) })
+      }
+    }
+    const done = new Map<number, number>()
+    await Promise.all(
+      Array.from({ length: AT_A_TIME }, async () => {
+        for (let next = ready.shift(); next; next = ready.shift()) {
+          if (await runTask(next[0], next[1])) done.set(next[0].course, (done.get(next[0].course) ?? 0) + 1)
+        }
+      }),
+    )
+    for (const [ci, n] of done) toast.success(`${plural(n, "file")} added to ${courseTitles.current[ci]}`)
+    setRunning(false)
+    router.refresh()
+  }
+
+  async function retry(key: string) {
+    const t = tasks.current.get(key)!
+    setRunning(true)
+    if (await runTask(t)) toast.success(`1 file added to ${courseTitles.current[t.course]}`)
+    setRunning(false)
+    router.refresh()
+  }
+
+  function startOver() {
+    setFiles(new Map())
+    setWeblocs(new Map())
+    setLoomLinks([])
+    setCourseName("")
+    setAllowed(false)
+    setRows(null)
+  }
+
+  if (rows) {
+    return (
+      <div className="p-6">
+        <ul className="divide-y divide-border rounded-lg border border-border">
+          {[...tasks.current.values()].map((t) => {
+            const row = rows[t.key]
+            return (
+              <li key={t.key} className="flex items-center gap-3 px-4 py-3 text-sm">
+                <StatusIcon status={row.status} />
+                <span className="min-w-0 flex-1 truncate font-medium text-primary">{t.name}</span>
+                {t.size !== undefined && <span className="text-xs text-muted-foreground">{formatSize(t.size)}</span>}
+                <span className={row.status === "failed" ? "text-error" : "text-muted-foreground"}>
+                  {row.status === "waiting" && "Waiting"}
+                  {row.status === "uploading" && `Uploading ${row.percent}%`}
+                  {row.status === "done" && "Done"}
+                  {row.status === "failed" && `Failed — ${row.error}`}
+                </span>
+                {row.status === "failed" && (
+                  <Button size="sm" variant="outline" disabled={running} onClick={() => void retry(t.key)}>
+                    Try again
+                  </Button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+        {!running && (
+          <Button className="mt-4" variant="outline" onClick={startOver}>
+            Add another course
+          </Button>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-5 p-6">
+      <div
+        onDragOver={(e) => {
+          e.preventDefault()
+          setDragging(true)
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault()
+          setDragging(false)
+          void collectDropped(e.dataTransfer).then(addPicked)
+        }}
+        className={`rounded-lg border-2 border-dashed p-8 text-center transition-colors ${
+          dragging ? "border-primary bg-surface" : "border-border"
+        }`}
+      >
+        <FolderUp className="mx-auto size-8 text-muted-foreground" aria-hidden="true" />
+        <p className="mt-2 text-base font-semibold text-primary">Drop a course folder or files here</p>
+        <p className="mt-1 text-sm text-muted-foreground">PDFs, documents, pictures, videos and Loom links.</p>
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          <Button variant="outline" onClick={() => filesInput.current?.click()}>
+            Choose files
+          </Button>
+          <Button variant="outline" onClick={() => folderInput.current?.click()}>
+            Choose a folder
+          </Button>
+        </div>
+        <input
+          ref={filesInput}
+          type="file"
+          multiple
+          className="hidden"
+          aria-label="Files to add"
+          onChange={(e) => chosen(e.target)}
+        />
+        <input
+          ref={folderInput}
+          type="file"
+          multiple
+          className="hidden"
+          aria-label="Folder to add"
+          {...{ webkitdirectory: "" }}
+          onChange={(e) => chosen(e.target)}
+        />
+      </div>
+
+      <div>
+        <Label htmlFor="study-loom">Paste a Loom link</Label>
+        <div className="mt-1.5 flex gap-2">
+          <Input
+            id="study-loom"
+            value={loomText}
+            placeholder="https://www.loom.com/share/..."
+            onChange={(e) => setLoomText(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && addLoom()}
+          />
+          <Button variant="outline" onClick={addLoom}>
+            <Plus /> Add
+          </Button>
+        </div>
+        {loomError && <p className="mt-1 text-sm text-error">{loomError}</p>}
+      </div>
+
+      {plan.courses.length > 0 && (
+        <div className="space-y-3">
+          {plan.courses.map((c) => {
+            const count = c.modules.reduce((n, m) => n + m.lessons.length, 0) + c.loose.length
+            return (
+              <div key={c.title} className="rounded-lg border border-border p-4">
+                {c.title === "" ? (
+                  <div className="max-w-sm">
+                    <Label htmlFor="study-course-name">Course name</Label>
+                    <Input
+                      id="study-course-name"
+                      className="mt-1.5"
+                      value={courseName}
+                      placeholder="What is this course called?"
+                      onChange={(e) => setCourseName(e.target.value)}
+                    />
+                  </div>
+                ) : (
+                  <p className="font-semibold text-primary">{c.title}</p>
+                )}
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {plural(c.modules.length, "module")} · {plural(count, "file")}
+                </p>
+                <ul className="mt-2 space-y-1 text-sm">
+                  {c.modules.map((m) => (
+                    <li key={m.title} className="flex justify-between gap-3">
+                      <span className="truncate">{m.title}</span>
+                      <span className="text-muted-foreground">{plural(m.lessons.length, "file")}</span>
+                    </li>
+                  ))}
+                  {c.loose.length > 0 && (
+                    <li className="flex justify-between gap-3">
+                      <span>Not in a module</span>
+                      <span className="text-muted-foreground">{plural(c.loose.length, "file")}</span>
+                    </li>
+                  )}
+                </ul>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {plan.refused.length > 0 && (
+        <div className="rounded-lg border border-warning/40 bg-warning/5 p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold text-primary">
+            <TriangleAlert className="size-4 text-warning" aria-hidden="true" />
+            {plural(plan.refused.length, "file")} can&apos;t be added
+          </p>
+          <ul className="mt-2 space-y-1 text-sm">
+            {plan.refused.map((r) => (
+              <li key={r.path}>
+                <span className="font-medium">{baseName(r.path)}</span>
+                <span className="text-muted-foreground"> — {r.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Checkbox id="study-allowed" checked={allowed} onCheckedChange={(v) => setAllowed(v === true)} />
+          <Label htmlFor="study-allowed">I&apos;m allowed to keep a copy of this course</Label>
+        </div>
+        <Button disabled={!canUpload} onClick={() => void start()}>
+          <Upload /> Upload
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function StatusIcon({ status }: { status: Row["status"] }) {
+  const cls = "size-4 shrink-0"
+  if (status === "done") return <CheckCircle2 className={`${cls} text-success`} aria-hidden="true" />
+  if (status === "failed") return <XCircle className={`${cls} text-error`} aria-hidden="true" />
+  if (status === "uploading")
+    return <Loader2 className={`${cls} animate-spin text-muted-foreground`} aria-hidden="true" />
+  return <Clock className={`${cls} text-muted-foreground`} aria-hidden="true" />
+}

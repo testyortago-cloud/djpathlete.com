@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach } from "vitest"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+
+const uploadToSignedUrl = vi.fn()
+vi.mock("@/lib/firebase-client-upload", () => ({
+  uploadToSignedUrl: (...a: unknown[]) => uploadToSignedUrl(...a),
+}))
+const toastSuccess = vi.fn()
+vi.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => toastSuccess(...a), error: vi.fn() } }))
+const refresh = vi.fn()
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }))
+
+import { StudyUploader } from "@/components/admin/study/StudyUploader"
+
+function file(path: string, bytes = 10) {
+  const f = new File([new Uint8Array(bytes)], path.split("/").pop()!, { type: "application/pdf" })
+  Object.defineProperty(f, "webkitRelativePath", { value: path })
+  return f
+}
+
+// Answers every study route the way the real one does and records "METHOD url" in order.
+function stubFetch(opts: { failUploadUrlFor?: string } = {}) {
+  const calls: string[] = []
+  let n = 0
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET"
+      calls.push(`${method} ${url}`)
+      const body = init?.body ? JSON.parse(String(init.body)) : {}
+      const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
+      n += 1
+      if (url === "/api/admin/study/courses") return json({ course: { id: "c1" } }, 201)
+      if (url === "/api/admin/study/courses/c1") return json({ course: { id: "c1" } })
+      if (url === "/api/admin/study/courses/c1/modules") return json({ module: { id: `m${n}` } }, 201)
+      if (/modules\/m\d+\/lessons/.test(url)) return json({ lesson: { id: `l${n}` } }, 201)
+      if (url === "/api/admin/study/files/upload-url") {
+        if (body.filename === opts.failUploadUrlFor) return json({ error: "That file has no name." }, 400)
+        return json(
+          { file: { id: `f${n}` }, uploadUrl: "https://signed", storagePath: "p", expiresInSeconds: 900 },
+          201,
+        )
+      }
+      if (url.startsWith("/api/admin/study/files/f")) return json({ file: { id: "x" } })
+      return json({ error: "unexpected" }, 500)
+    }),
+  )
+  return calls
+}
+
+function pick(files: File[], label = "Folder to add") {
+  fireEvent.change(screen.getByLabelText(label), { target: { files } })
+}
+const uploadButton = () => screen.getByRole("button", { name: "Upload" })
+const tick = () => fireEvent.click(screen.getByRole("checkbox", { name: /allowed to keep a copy/i }))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  uploadToSignedUrl.mockResolvedValue(undefined)
+})
+
+describe("StudyUploader", () => {
+  it("keeps Upload disabled until the box is ticked", async () => {
+    stubFetch()
+    render(<StudyUploader />)
+    pick([file("Course/Week 1/a.pdf")])
+    expect(await screen.findByText("Week 1")).toBeTruthy()
+    expect((uploadButton() as HTMLButtonElement).disabled).toBe(true)
+    tick()
+    await waitFor(() => expect((uploadButton() as HTMLButtonElement).disabled).toBe(false))
+  })
+
+  it("lists refused files with the reason", async () => {
+    stubFetch()
+    render(<StudyUploader />)
+    pick([file("Course/Week 1/a.pdf"), file("Course/Week 1/deck.pptx")])
+    expect(await screen.findByText("deck.pptx")).toBeTruthy()
+    expect(screen.getByText(/Slides can't be read directly/)).toBeTruthy()
+  })
+
+  it("asks for a course name when files have no folder", async () => {
+    stubFetch()
+    render(<StudyUploader />)
+    pick([file("a.pdf")], "Files to add")
+    const name = await screen.findByLabelText("Course name")
+    tick()
+    expect((uploadButton() as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(name, { target: { value: "Rehab basics" } })
+    await waitFor(() => expect((uploadButton() as HTMLButtonElement).disabled).toBe(false))
+  })
+
+  it("sends a one-file course in order", async () => {
+    const calls = stubFetch()
+    render(<StudyUploader />)
+    pick([file("Course/Week 1/a.pdf")])
+    await screen.findByText("Week 1")
+    tick()
+    fireEvent.click(uploadButton())
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("1 file added to Course"))
+    expect(calls).toEqual([
+      "POST /api/admin/study/courses",
+      "PATCH /api/admin/study/courses/c1",
+      "POST /api/admin/study/courses/c1/modules",
+      expect.stringMatching(/^POST \/api\/admin\/study\/modules\/m\d+\/lessons$/),
+      "POST /api/admin/study/files/upload-url",
+      expect.stringMatching(/^PATCH \/api\/admin\/study\/files\/f\d+$/),
+    ])
+    expect(uploadToSignedUrl).toHaveBeenCalledTimes(1)
+    expect(refresh).toHaveBeenCalled()
+  })
+
+  it("a failing file does not stop the others, and can be retried alone", async () => {
+    const calls = stubFetch({ failUploadUrlFor: "b.pdf" })
+    render(<StudyUploader />)
+    pick([file("Course/Week 1/a.pdf"), file("Course/Week 1/b.pdf"), file("Course/Week 1/c.pdf")])
+    await screen.findByText("Week 1")
+    tick()
+    fireEvent.click(uploadButton())
+    await waitFor(() => expect(screen.getAllByText("Done")).toHaveLength(2))
+    expect(screen.getByText(/Failed — That file has no name\./)).toBeTruthy()
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1)
+    expect(toastSuccess).toHaveBeenCalledWith("2 files added to Course")
+
+    const before = calls.length
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(calls.length).toBeGreaterThan(before))
+    // Only that one file is redone: no new course, module or lesson.
+    expect(calls.slice(before).every((c) => c.includes("/files/"))).toBe(true)
+  })
+})
