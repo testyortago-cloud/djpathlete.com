@@ -16,12 +16,13 @@
 -- TENANCY AT THE DATABASE (as booking_hosts / coach_calendar_connections in 00240): every parent link is a
 -- COMPOSITE foreign key that carries business_id, so a row cannot point at another business's course, module or
 -- lesson, and a file's lesson must sit in its module and its module in its course. The single-column FKs this
--- replaces would accept any tenant's id. Deleting a module nulls the file's module_id (its lessons cascade away and
--- null the file's lesson_id); deleting a lesson nulls only lesson_id. SET NULL (cols) needs Postgres 15+.
--- study_files_lesson_module_fkey is MATCH FULL, so a file cannot name a lesson without its module (MATCH SIMPLE
--- skips the check when module_id is null), and DEFERRABLE INITIALLY DEFERRED, so that while a module delete is
--- still nulling module_id and lesson_id one after the other, the half-way row is not judged; it is checked at the
--- end of the statement, when both are null.
+-- replaces would accept any tenant's id. Deleting a module nulls the file's module_id (its lessons cascade away
+-- and null the file's lesson_id); deleting a lesson nulls only lesson_id. SET NULL (cols) needs Postgres 15+.
+-- A lesson needs its module: a plain FK on (lesson_id, module_id) skips the lesson-in-module check when module_id
+-- is null, so study_files_lesson_needs_module (CHECK) closes that. A module delete nulls module_id while the file
+-- may still name a lesson, which that CHECK would refuse mid-delete, so study_files_clear_orphan_lesson() (BEFORE
+-- trigger) clears lesson_id at the moment module_id goes from set to null. It does NOT clear a lesson written
+-- beside a null module: that stays refused by the CHECK.
 --
 -- body_areas CHECK: this list is the same eight codes, in the same order, as STUDY_BODY_AREAS in
 -- lib/study/body-areas.ts. __tests__/lib/study/body-areas.test.ts reads this file and fails if they drift.
@@ -107,8 +108,8 @@ create table if not exists public.study_files (
   constraint study_files_module_course_fkey foreign key (module_id, course_id)
     references public.study_modules (id, course_id) on delete set null (module_id),
   constraint study_files_lesson_module_fkey foreign key (lesson_id, module_id)
-    references public.study_lessons (id, module_id) match full on delete set null (lesson_id)
-    deferrable initially deferred
+    references public.study_lessons (id, module_id) on delete set null (lesson_id),
+  constraint study_files_lesson_needs_module check (lesson_id is null or module_id is not null)
 );
 create index if not exists study_files_business_id on public.study_files (business_id);
 create index if not exists study_files_course_id on public.study_files (course_id);
@@ -131,3 +132,18 @@ create policy "Service role full access on study_files"
 
 create trigger set_updated_at before update on public.study_courses
   for each row execute function public.update_updated_at();
+
+create or replace function public.study_files_clear_orphan_lesson() returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if tg_op = 'UPDATE' and old.module_id is not null and new.module_id is null then
+    new.lesson_id := null;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger study_files_clear_orphan_lesson before insert or update on public.study_files
+  for each row execute function public.study_files_clear_orphan_lesson();
