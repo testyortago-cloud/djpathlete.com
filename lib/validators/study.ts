@@ -1,0 +1,33 @@
+import { z } from "zod"
+import { STUDY_BODY_AREA_CODES } from "@/lib/study/body-areas"
+
+const title = z.string().trim().min(1).max(200)
+
+export const studyCourseCreateSchema = z.object({
+  title,
+  source: z.string().max(200).optional(),
+  notes: z.string().max(5000).optional(),
+  body_areas: z
+    .array(z.enum(STUDY_BODY_AREA_CODES))
+    .max(8)
+    .refine((a) => new Set(a).size === a.length, "Each body area can only be picked once"),
+})
+export type StudyCourseCreateInput = z.infer<typeof studyCourseCreateSchema>
+
+// terms_ok: true stamps terms_ok_at, false clears it. No default on body_areas: a defaulted field inside
+// .partial() would be re-applied on every PATCH and wipe the areas.
+export const studyCourseUpdateSchema = studyCourseCreateSchema.partial().extend({ terms_ok: z.boolean().optional() })
+export type StudyCourseUpdateInput = z.infer<typeof studyCourseUpdateSchema>
+
+// z.guid(), not .uuid(): repo ids like 00000000-0000-0000-0000-000000000001 fail the stricter check.
+export const studyModuleCreateSchema = z.object({ course_id: z.guid(), title })
+export type StudyModuleCreateInput = z.infer<typeof studyModuleCreateSchema>
+
+export const studyLessonCreateSchema = z.object({ module_id: z.guid(), title })
+export type StudyLessonCreateInput = z.infer<typeof studyLessonCreateSchema>
+
+export const studyReorderSchema = z.object({ ids: z.array(z.guid()).min(1).max(500) })
+export type StudyReorderInput = z.infer<typeof studyReorderSchema>
+
+export const studyFileKindSchema = z.enum(["pdf", "document", "image", "video", "loom"])
+export type StudyFileKind = z.infer<typeof studyFileKindSchema>

@@ -1,0 +1,71 @@
+// @vitest-environment node
+import { describe, it, expect } from "vitest"
+import {
+  studyCourseCreateSchema,
+  studyCourseUpdateSchema,
+  studyModuleCreateSchema,
+  studyLessonCreateSchema,
+  studyReorderSchema,
+  studyFileKindSchema,
+} from "@/lib/validators/study"
+
+const ID = "00000000-0000-0000-0000-000000000001"
+
+describe("studyCourseCreateSchema", () => {
+  it("accepts a normal course and trims the title", () => {
+    const r = studyCourseCreateSchema.parse({ title: "  ACL return to sport  ", body_areas: ["knee", "hip"] })
+    expect(r.title).toBe("ACL return to sport")
+  })
+  it("rejects an unknown area", () => {
+    expect(studyCourseCreateSchema.safeParse({ title: "x", body_areas: ["calf"] }).success).toBe(false)
+  })
+  it("rejects 9 areas", () => {
+    const nine = ["knee", "ankle", "hamstring", "hip", "back", "shoulder", "elbow", "neck", "knee"]
+    expect(studyCourseCreateSchema.safeParse({ title: "x", body_areas: nine }).success).toBe(false)
+  })
+  it("rejects duplicate areas", () => {
+    expect(studyCourseCreateSchema.safeParse({ title: "x", body_areas: ["knee", "knee"] }).success).toBe(false)
+  })
+  it("rejects an empty or blank title", () => {
+    expect(studyCourseCreateSchema.safeParse({ title: "", body_areas: [] }).success).toBe(false)
+    expect(studyCourseCreateSchema.safeParse({ title: "   ", body_areas: [] }).success).toBe(false)
+  })
+  it("rejects a title over 200 characters and notes over 5000", () => {
+    expect(studyCourseCreateSchema.safeParse({ title: "a".repeat(201), body_areas: [] }).success).toBe(false)
+    expect(studyCourseCreateSchema.safeParse({ title: "x", body_areas: [], notes: "a".repeat(5001) }).success).toBe(
+      false,
+    )
+  })
+})
+
+describe("studyCourseUpdateSchema", () => {
+  it("is partial and takes terms_ok", () => {
+    expect(studyCourseUpdateSchema.parse({ terms_ok: true })).toEqual({ terms_ok: true })
+    expect(studyCourseUpdateSchema.parse({})).toEqual({})
+  })
+  it("still checks the fields it is given", () => {
+    expect(studyCourseUpdateSchema.safeParse({ body_areas: ["calf"] }).success).toBe(false)
+  })
+})
+
+describe("modules, lessons, reorder, file kind", () => {
+  it("accepts a repo-style guid (fails zod .uuid())", () => {
+    expect(studyModuleCreateSchema.safeParse({ course_id: ID, title: "Week 1" }).success).toBe(true)
+    expect(studyLessonCreateSchema.safeParse({ module_id: ID, title: "Intro" }).success).toBe(true)
+  })
+  it("rejects a non-guid and an empty title", () => {
+    expect(studyModuleCreateSchema.safeParse({ course_id: "nope", title: "Week 1" }).success).toBe(false)
+    expect(studyLessonCreateSchema.safeParse({ module_id: ID, title: "" }).success).toBe(false)
+  })
+  it("reorder needs 1..500 guids", () => {
+    expect(studyReorderSchema.safeParse({ ids: [ID] }).success).toBe(true)
+    expect(studyReorderSchema.safeParse({ ids: [] }).success).toBe(false)
+    expect(studyReorderSchema.safeParse({ ids: Array(501).fill(ID) }).success).toBe(false)
+  })
+  it("file kind is the five kinds", () => {
+    for (const k of ["pdf", "document", "image", "video", "loom"]) {
+      expect(studyFileKindSchema.safeParse(k).success).toBe(true)
+    }
+    expect(studyFileKindSchema.safeParse("audio").success).toBe(false)
+  })
+})
