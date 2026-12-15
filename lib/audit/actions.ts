@@ -733,6 +733,15 @@ export const AUDIT_ACTIONS = [
     category: "admin_write",
     description: "A member's access to a business was removed",
   },
+  { slug: "study.course_created", category: "admin_write", description: "Study course created" },
+  {
+    slug: "study.course_updated",
+    category: "admin_write",
+    description: "Study course edited (details, modules, lessons, file moved)",
+  },
+  { slug: "study.course_deleted", category: "admin_write", description: "Study course deleted" },
+  { slug: "study.file_uploaded", category: "admin_write", description: "Study file uploaded or Loom link added" },
+  { slug: "study.file_deleted", category: "admin_write", description: "Study file deleted" },
 ] as const satisfies readonly AuditActionDef[]
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]["slug"]

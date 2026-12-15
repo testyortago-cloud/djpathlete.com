@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { STUDY_BODY_AREA_CODES } from "@/lib/study/body-areas"
 
-const title = z.string().trim().min(1).max(200)
+const title = z.string().trim().min(1, "Give it a title.").max(200, "Keep the title under 200 characters.")
 
 export const studyCourseCreateSchema = z.object({
   title,
@@ -25,6 +25,9 @@ export type StudyModuleCreateInput = z.infer<typeof studyModuleCreateSchema>
 
 export const studyLessonCreateSchema = z.object({ module_id: z.guid(), title })
 export type StudyLessonCreateInput = z.infer<typeof studyLessonCreateSchema>
+
+// Body of a module or lesson rename, and of creating one under a URL that already names the parent.
+export const studyTitleSchema = z.object({ title })
 
 export const studyReorderSchema = z.object({ ids: z.array(z.guid()).min(1).max(500) })
 export type StudyReorderInput = z.infer<typeof studyReorderSchema>

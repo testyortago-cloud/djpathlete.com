@@ -1,0 +1,172 @@
+// @vitest-environment node
+import { describe, it, expect, vi, beforeEach } from "vitest"
+import { resetStudyRoute, expectGuards, req, auditFor, recordAuditMock, BIZ, COURSE, ID, ID2 } from "@/__tests__/helpers/study-route"
+
+const createFileMock = vi.fn()
+const signedUrlMock = vi.fn()
+const fileMock = vi.fn()
+
+vi.mock("@/lib/auth", async () => (await import("@/__tests__/helpers/study-route")).authModule())
+vi.mock("@/lib/permissions/guard", async () => (await import("@/__tests__/helpers/study-route")).guardModule())
+vi.mock("@/lib/audit/record", async () => (await import("@/__tests__/helpers/study-route")).recordModule())
+vi.mock("@/lib/tenancy/resolve", async () => (await import("@/__tests__/helpers/study-route")).tenantModule())
+vi.mock("@/lib/db/study-files", () => ({ createStudyFile: (...a: unknown[]) => createFileMock(...a) }))
+vi.mock("@/lib/firebase-admin", () => ({
+  getAdminStorage: () => ({
+    bucket: () => ({ file: (p: string) => { fileMock(p); return { getSignedUrl: (o: unknown) => signedUrlMock(p, o) } } }),
+  }),
+}))
+
+import { POST } from "@/app/api/admin/study/files/upload-url/route"
+
+const FILE_BODY = { course_id: COURSE, filename: "Shoulder Notes (v2).pdf", content_type: "application/pdf", size_bytes: 1000 }
+const LOOM_BODY = { course_id: COURSE, kind: "loom", source_url: "https://www.loom.com/share/abc123" }
+const post = (body: unknown) => POST(req("POST", "/files/upload-url", body) as never)
+
+beforeEach(() => {
+  resetStudyRoute()
+  createFileMock.mockImplementation(async (_biz: string, input: Record<string, unknown>) => ({ id: input.id ?? "f1", ...input }))
+  signedUrlMock.mockResolvedValue(["https://storage.example/signed"])
+})
+
+describe("POST /files/upload-url, guards", () => {
+  expectGuards(() => post(FILE_BODY), [createFileMock, signedUrlMock])
+})
+
+describe("POST /files/upload-url, a file", () => {
+  it("creates the row with the resolved business id, a path containing it, and returns a signed PUT URL", async () => {
+    const res = await post({ ...FILE_BODY, module_id: ID, lesson_id: ID2 })
+    expect(res.status).toBe(201)
+    const body = await res.json()
+    expect(body.uploadUrl).toBe("https://storage.example/signed")
+    expect(body.expiresInSeconds).toBe(900)
+
+    const [biz, input] = createFileMock.mock.calls[0]
+    expect(biz).toBe(BIZ)
+    expect(input.status ?? "uploading").toBe("uploading")
+    expect(input).toMatchObject({
+      course_id: COURSE,
+      module_id: ID,
+      lesson_id: ID2,
+      kind: "pdf",
+      original_name: "Shoulder Notes (v2).pdf",
+      mime: "application/pdf",
+      size_bytes: 1000,
+    })
+    expect(input.storage_path).toMatch(new RegExp(`^study/${BIZ}/${COURSE}/[0-9a-f-]{36}-Shoulder_Notes_v2_.pdf$`))
+    expect(body.storagePath).toBe(input.storage_path)
+    expect(fileMock).toHaveBeenCalledWith(input.storage_path)
+    expect(signedUrlMock.mock.calls[0][1]).toMatchObject({ version: "v4", action: "write", contentType: "application/pdf" })
+  })
+
+  it("the row id is part of the storage path, so the path never collides", async () => {
+    await post(FILE_BODY)
+    const [, input] = createFileMock.mock.calls[0]
+    expect(input.id).toBeTruthy()
+    expect(input.storage_path).toContain(`/${input.id}-`)
+  })
+
+  it("writes no audit row (confirm does that)", async () => {
+    await post(FILE_BODY)
+    expect(recordAuditMock).not.toHaveBeenCalled()
+  })
+
+  it("400s slides with the exact message", async () => {
+    const res = await post({ ...FILE_BODY, filename: "deck.pptx" })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe("Slides can't be read directly. Save it as a PDF first, then upload the PDF.")
+    expect(createFileMock).not.toHaveBeenCalled()
+  })
+
+  it("400s an unsupported type", async () => {
+    const res = await post({ ...FILE_BODY, filename: "run.exe" })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe("This type of file isn't supported yet.")
+  })
+
+  it("accepts exactly 200 MB and 400s one byte more", async () => {
+    expect((await post({ ...FILE_BODY, size_bytes: 209715200 })).status).toBe(201)
+    const res = await post({ ...FILE_BODY, size_bytes: 209715201 })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe("This file is over 200 MB. Large videos will be supported soon.")
+  })
+
+  it("400s a 201 MB file", async () => {
+    expect((await post({ ...FILE_BODY, size_bytes: 201 * 1024 * 1024 })).status).toBe(400)
+    expect(createFileMock).not.toHaveBeenCalled()
+  })
+
+  it("400s a missing filename or a non-positive size", async () => {
+    expect((await post({ ...FILE_BODY, filename: "" })).status).toBe(400)
+    expect((await post({ ...FILE_BODY, size_bytes: 0 })).status).toBe(400)
+  })
+
+  it("404s a module or lesson that is not in this course and business (DAL link check), never 500", async () => {
+    createFileMock.mockRejectedValue(new Error("createStudyFile failed: module not found"))
+    expect((await post({ ...FILE_BODY, module_id: ID })).status).toBe(404)
+    createFileMock.mockRejectedValue(new Error("createStudyFile failed: lesson not found"))
+    expect((await post({ ...FILE_BODY, module_id: ID, lesson_id: ID2 })).status).toBe(404)
+    createFileMock.mockRejectedValue(new Error("createStudyFile failed: course not found"))
+    expect((await post(FILE_BODY)).status).toBe(404)
+  })
+
+  it("does not sign a URL when the row could not be created", async () => {
+    createFileMock.mockRejectedValue(new Error("createStudyFile failed: course not found"))
+    await post(FILE_BODY)
+    expect(signedUrlMock).not.toHaveBeenCalled()
+  })
+})
+
+describe("POST /files/upload-url, a Loom link", () => {
+  it("creates an uploaded row with no storage path, 201, audits file_uploaded", async () => {
+    const res = await post(LOOM_BODY)
+    expect(res.status).toBe(201)
+    const [biz, input] = createFileMock.mock.calls[0]
+    expect(biz).toBe(BIZ)
+    expect(input).toMatchObject({
+      course_id: COURSE,
+      kind: "loom",
+      source_url: "https://www.loom.com/share/abc123",
+      original_name: "https://www.loom.com/share/abc123",
+    })
+    expect(input.storage_path ?? null).toBeNull()
+    expect(signedUrlMock).not.toHaveBeenCalled()
+    expect(auditFor("study.file_uploaded")).toMatchObject({ category: "admin_write", outcome: "success" })
+  })
+
+  it("creates the row as uploaded, not uploading", async () => {
+    await post(LOOM_BODY)
+    expect(createFileMock.mock.calls[0][1].status).toBe("uploaded")
+  })
+
+  it("names the row by the title when given, and links the module", async () => {
+    const res = await post({ ...LOOM_BODY, title: "Warm-up demo", module_id: ID })
+    expect(res.status).toBe(201)
+    const [, input] = createFileMock.mock.calls[0]
+    expect(input.original_name).toBe("Warm-up demo")
+    expect(input.module_id).toBe(ID)
+  })
+
+  it.each([
+    "http://www.loom.com/share/abc",
+    "https://evil.com/share/abc",
+    "https://loom.com.evil.com/share/abc",
+    "https://www.loom.com/login",
+    "https://www.loom.com/",
+    "not a url",
+  ])("400s %s", async (source_url) => {
+    const res = await post({ ...LOOM_BODY, source_url })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe("That doesn't look like a Loom link.")
+    expect(createFileMock).not.toHaveBeenCalled()
+  })
+
+  it.each(["https://loom.com/share/abc", "https://www.loom.com/embed/abc"])("accepts %s", async (source_url) => {
+    expect((await post({ ...LOOM_BODY, source_url })).status).toBe(201)
+  })
+
+  it("404s a module from another course or business", async () => {
+    createFileMock.mockRejectedValue(new Error("createStudyFile failed: module not found"))
+    expect((await post({ ...LOOM_BODY, module_id: ID })).status).toBe(404)
+  })
+})

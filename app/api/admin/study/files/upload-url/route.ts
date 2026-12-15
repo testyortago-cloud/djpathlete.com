@@ -1,0 +1,145 @@
+// app/api/admin/study/files/upload-url/route.ts — start an upload, or add a Loom link.
+//
+// Two body shapes, told apart by `kind === "loom"`:
+//   file: { course_id, module_id?, lesson_id?, filename, content_type, size_bytes }
+//         -> creates the row (status "uploading") and answers with a signed PUT URL. The row's audit entry is
+//            written when the upload is confirmed (PATCH /files/[id]), not here.
+//   loom: { course_id, module_id?, lesson_id?, kind: "loom", source_url, title? }
+//         -> creates the row already "uploaded" (there is nothing to upload) and audits it.
+import { NextResponse } from "next/server"
+import { z } from "zod"
+import { recordAudit } from "@/lib/audit/record"
+import type { AuditAction } from "@/lib/audit/actions"
+import { createStudyFile } from "@/lib/db/study-files"
+import { getAdminStorage } from "@/lib/firebase-admin"
+import { classifyStudyFile, STUDY_MAX_UPLOAD_BYTES } from "@/lib/study/file-kinds"
+import { isNotFound, notFound, parseWith, studyGate } from "@/lib/study/route-guard"
+
+const FILE_UPLOADED: AuditAction = "study.file_uploaded"
+const UPLOAD_URL_EXPIRY_MS = 15 * 60 * 1000
+const NOT_LOOM = "That doesn't look like a Loom link."
+
+function sanitizeFilename(name: string): string {
+  return name.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 120)
+}
+
+function isLoomUrl(value: string): boolean {
+  try {
+    const u = new URL(value)
+    return (
+      u.protocol === "https:" &&
+      (u.hostname === "loom.com" || u.hostname === "www.loom.com") &&
+      (u.pathname.startsWith("/share/") || u.pathname.startsWith("/embed/"))
+    )
+  } catch {
+    return false
+  }
+}
+
+// z.guid(), not .uuid(): repo ids like 00000000-0000-0000-0000-000000000001 fail the stricter check.
+const placement = {
+  course_id: z.guid(),
+  module_id: z.guid().optional(),
+  lesson_id: z.guid().optional(),
+}
+const needsModule = (v: { module_id?: string; lesson_id?: string }) => !v.lesson_id || !!v.module_id
+const NEEDS_MODULE = { message: "Pick a module for that lesson.", path: ["lesson_id"] }
+
+const fileSchema = z
+  .object({
+    ...placement,
+    filename: z.string().trim().min(1, "That file has no name.").max(255, "That file name is too long."),
+    content_type: z.string().trim().min(1).max(200),
+    size_bytes: z.number().int().positive("That file is empty."),
+  })
+  .refine(needsModule, NEEDS_MODULE)
+
+const loomSchema = z
+  .object({
+    ...placement,
+    kind: z.literal("loom"),
+    source_url: z.string().trim().max(2000).refine(isLoomUrl, NOT_LOOM),
+    title: z.string().trim().max(200).optional(),
+  })
+  .refine(needsModule, NEEDS_MODULE)
+
+export async function POST(request: Request) {
+  const gate = await studyGate(request)
+  if (gate instanceof Response) return gate
+  const { businessId } = gate
+
+  const raw = await request.json().catch(() => null)
+  const isLoom = !!raw && typeof raw === "object" && (raw as { kind?: unknown }).kind === "loom"
+
+  try {
+    if (isLoom) {
+      const body = parseWith(loomSchema, raw)
+      if (body instanceof Response) return body
+      const { course_id, module_id, lesson_id, source_url, title } = body.data
+      const file = await createStudyFile(businessId, {
+        course_id,
+        module_id,
+        lesson_id,
+        kind: "loom",
+        original_name: title || source_url,
+        source_url,
+        status: "uploaded",
+      })
+      await recordAudit({
+        action: FILE_UPLOADED,
+        category: "admin_write",
+        outcome: "success",
+        target: { type: "study_file", id: file.id, label: file.original_name },
+        metadata: { kind: "loom", course_id },
+        request,
+      })
+      return NextResponse.json({ file }, { status: 201 })
+    }
+
+    const body = parseWith(fileSchema, raw)
+    if (body instanceof Response) return body
+    const { course_id, module_id, lesson_id, filename, content_type, size_bytes } = body.data
+
+    const kind = classifyStudyFile(filename, content_type)
+    if (!kind.ok) return NextResponse.json({ error: kind.reason }, { status: 400 })
+    if (size_bytes > STUDY_MAX_UPLOAD_BYTES) {
+      return NextResponse.json(
+        { error: "This file is over 200 MB. Large videos will be supported soon." },
+        { status: 400 },
+      )
+    }
+
+    // The id is chosen here because it is part of the path, and the path goes in the same insert.
+    const id = crypto.randomUUID()
+    const storagePath = `study/${businessId}/${course_id}/${id}-${sanitizeFilename(filename)}`
+    const file = await createStudyFile(businessId, {
+      id,
+      course_id,
+      module_id,
+      lesson_id,
+      kind: kind.kind,
+      original_name: filename,
+      mime: content_type,
+      size_bytes,
+      storage_path: storagePath,
+    })
+
+    const [uploadUrl] = await getAdminStorage()
+      .bucket()
+      .file(storagePath)
+      .getSignedUrl({
+        version: "v4",
+        action: "write",
+        expires: Date.now() + UPLOAD_URL_EXPIRY_MS,
+        contentType: content_type,
+      })
+    return NextResponse.json(
+      { file, uploadUrl, storagePath, expiresInSeconds: Math.floor(UPLOAD_URL_EXPIRY_MS / 1000) },
+      { status: 201 },
+    )
+  } catch (err) {
+    // The DAL's link check: a course, module or lesson that is not in this business (or this course).
+    if (isNotFound(err)) return notFound()
+    throw err
+  }
+}

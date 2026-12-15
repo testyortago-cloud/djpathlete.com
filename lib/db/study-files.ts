@@ -27,6 +27,10 @@ export interface StudyFile {
 }
 
 export interface StudyFileInput {
+  /** Chosen by the caller when the id must be known before the insert (it is part of the storage path). */
+  id?: string
+  /** Defaults to "uploading". A Loom link has nothing to upload, so it starts "uploaded". */
+  status?: StudyFileStatus
   course_id: string
   kind: StudyFileKind
   original_name: string
@@ -135,7 +139,7 @@ export async function createStudyFile(businessId: string, input: StudyFileInput)
 
   const { data, error } = await db
     .from("study_files")
-    .insert({ ...input, business_id: businessId, status: "uploading" })
+    .insert({ ...input, business_id: businessId, status: input.status ?? "uploading" })
     .select()
     .single()
   if (error) fail("createStudyFile", error)

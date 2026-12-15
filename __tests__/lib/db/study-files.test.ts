@@ -59,6 +59,13 @@ describe("study-files DAL", () => {
     expect(ins).toMatchObject({ business_id: BIZ, course_id: COURSE, kind: "pdf", status: "uploading" })
   })
 
+  it("create: a caller-chosen id and status are kept (the route puts the id in the storage path; a Loom link starts uploaded)", async () => {
+    reply = (q) => ({ data: q.table === "study_courses" ? { id: COURSE } : { id: F1 }, error: null })
+    await createStudyFile(BIZ, { id: F1, status: "uploaded", course_id: COURSE, kind: "loom", original_name: "x" })
+    const ins = firstArg(rec.queries.find((q) => hasOp(q, "insert"))!, "insert") as Record<string, unknown>
+    expect(ins).toMatchObject({ id: F1, status: "uploaded", business_id: BIZ })
+  })
+
   it("create: a loom row carries its url", async () => {
     await createStudyFile(BIZ, {
       course_id: COURSE,

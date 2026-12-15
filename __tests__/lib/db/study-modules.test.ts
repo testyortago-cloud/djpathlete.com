@@ -22,6 +22,7 @@ vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => rec.client }))
 
 import {
   listStudyModules,
+  getStudyModule,
   createStudyModule,
   renameStudyModule,
   reorderStudyModules,
@@ -40,6 +41,13 @@ describe("study-modules DAL", () => {
     expectAllScoped(rec.queries, BIZ)
     expect(hasOp(rec.queries[0], "eq", "course_id", COURSE)).toBe(true)
     expect(hasOp(rec.queries[0], "order", "position", { ascending: true })).toBe(true)
+  })
+
+  it("get: scoped by business AND id, null when absent", async () => {
+    reply = () => ({ data: null, error: null })
+    expect(await getStudyModule(BIZ, M1)).toBeNull()
+    expectAllScoped(rec.queries, BIZ)
+    expect(hasOp(rec.queries[0], "eq", "id", M1)).toBe(true)
   })
 
   it("create: course must be this business's, position = max + 1", async () => {

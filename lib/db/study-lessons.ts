@@ -47,6 +47,17 @@ export async function listStudyLessonsForCourse(businessId: string, courseId: st
   return (data ?? []) as StudyLesson[]
 }
 
+export async function getStudyLesson(businessId: string, id: string): Promise<StudyLesson | null> {
+  const { data, error } = await getClient()
+    .from("study_lessons")
+    .select("*")
+    .eq("business_id", businessId)
+    .eq("id", id)
+    .maybeSingle()
+  if (error) fail("getStudyLesson", error)
+  return (data as StudyLesson | null) ?? null
+}
+
 export async function createStudyLesson(businessId: string, input: StudyLessonCreateInput): Promise<StudyLesson> {
   const db = getClient()
   // The parent must belong to this business: the FK alone would accept another tenant's module id.
