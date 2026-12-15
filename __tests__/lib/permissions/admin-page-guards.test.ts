@@ -130,15 +130,18 @@ describe("admin page guards agree with the permission registry", () => {
   })
 })
 
-describe("the Study page", () => {
-  it("is guarded by requirePermission(\"study\") and not by an owner-only check", () => {
-    const page = PAGES.find((f) => f.rel === "study/page.tsx")
-    expect(page, "app/(admin)/admin/study/page.tsx must exist").toBeDefined()
-    const source = readFileSync(join(ADMIN_DIR, "study/page.tsx"), "utf8")
-    expect(code(source)).toMatch(/await\s+requirePermission\(\s*["']study["']\s*\)/)
-    expect(page?.ownerOnly).toBe(false)
-    expect(resolvePathRequirement(page!.route)).toEqual({ kind: "permission", permission: "study" })
-  })
+describe("the Study pages", () => {
+  it.each(["study/page.tsx", "study/courses/[id]/page.tsx"])(
+    "%s is guarded by requirePermission(\"study\") and not by an owner-only check",
+    (rel) => {
+      const page = PAGES.find((f) => f.rel === rel)
+      expect(page, `app/(admin)/admin/${rel} must exist`).toBeDefined()
+      const source = readFileSync(join(ADMIN_DIR, rel), "utf8")
+      expect(code(source)).toMatch(/await\s+requirePermission\(\s*["']study["']\s*\)/)
+      expect(page?.ownerOnly).toBe(false)
+      expect(resolvePathRequirement(page!.route)).toEqual({ kind: "permission", permission: "study" })
+    },
+  )
 })
 
 describe("admin API route guards agree with the permission registry", () => {

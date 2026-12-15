@@ -1,0 +1,120 @@
+"use client"
+
+// components/admin/study/CourseHeader.tsx — the top of a course page: title, where it came from, notes, body
+// areas (each click saves), and deleting the whole course.
+import { useState } from "react"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { toast } from "sonner"
+import { ArrowLeft, Trash2 } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { ConfirmDelete, InlineText } from "@/components/admin/study/inline-controls"
+import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
+import { STUDY_BODY_AREAS, type StudyBodyArea } from "@/lib/study/body-areas"
+import type { StudyCourse } from "@/lib/db/study-courses"
+import { cn } from "@/lib/utils"
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
+
+export function CourseHeader({ course, fileCount }: { course: StudyCourse; fileCount: number }) {
+  const router = useRouter()
+  const [saved, setSaved] = useState(course)
+  const [areas, setAreas] = useState<StudyBodyArea[]>(course.body_areas)
+  const url = `${STUDY_API}/courses/${course.id}`
+
+  async function save(patch: Partial<Pick<StudyCourse, "title" | "source" | "notes">>) {
+    await studyApi(url, "PATCH", patch)
+    setSaved((prev) => ({ ...prev, ...patch }))
+    toast.success("Saved")
+  }
+
+  async function toggle(code: StudyBodyArea) {
+    const before = areas
+    const next = STUDY_BODY_AREAS.map((a) => a.code).filter((c) =>
+      c === code ? !before.includes(c) : before.includes(c),
+    )
+    setAreas(next)
+    try {
+      await studyApi(url, "PATCH", { body_areas: next })
+      toast.success("Saved")
+    } catch (err) {
+      setAreas(before)
+      toast.error(messageOf(err))
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <Link
+        href="/admin/study"
+        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary"
+      >
+        <ArrowLeft className="size-4" aria-hidden="true" />
+        All courses
+      </Link>
+
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h1 className="min-w-0 font-heading text-xl font-semibold text-primary sm:text-2xl">
+          <InlineText label="Course name" value={saved.title} required onSave={(title) => save({ title })} />
+        </h1>
+        <ConfirmDelete
+          name="course"
+          title="Delete this course?"
+          description={`This deletes the course and all ${plural(fileCount, "file")} in it. This can't be undone.`}
+          onConfirm={async () => {
+            await studyApi(url, "DELETE")
+            toast.success("Course deleted")
+            router.push("/admin/study")
+          }}
+          trigger={
+            <Button variant="outline" size="sm">
+              <Trash2 /> Delete course
+            </Button>
+          }
+        />
+      </div>
+
+      <dl className="grid gap-3 text-sm sm:grid-cols-[8rem_1fr]">
+        <dt className="text-muted-foreground">Where it&apos;s from</dt>
+        <dd>
+          <InlineText
+            label="Where it's from"
+            value={saved.source ?? ""}
+            placeholder="Add where this course came from"
+            onSave={(source) => save({ source })}
+          />
+        </dd>
+        <dt className="text-muted-foreground">Notes</dt>
+        <dd>
+          <InlineText
+            label="Notes"
+            multiline
+            value={saved.notes ?? ""}
+            placeholder="Add notes"
+            onSave={(notes) => save({ notes })}
+          />
+        </dd>
+        <dt className="text-muted-foreground">Body areas</dt>
+        <dd className="flex flex-wrap gap-2">
+          {STUDY_BODY_AREAS.map((a) => {
+            const on = areas.includes(a.code)
+            return (
+              <button
+                key={a.code}
+                type="button"
+                aria-pressed={on}
+                onClick={() => void toggle(a.code)}
+                className={cn(
+                  "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                  on ? "border-primary bg-primary text-white" : "border-border bg-white text-primary hover:bg-surface",
+                )}
+              >
+                {a.label}
+              </button>
+            )
+          })}
+        </dd>
+      </dl>
+    </div>
+  )
+}

@@ -33,10 +33,12 @@ function stubFetch(opts: { failUploadUrlFor?: string; confirmStatus?: number } =
       n += 1
       if (url === "/api/admin/study/courses") return json({ course: { id: "c1" } }, 201)
       if (url === "/api/admin/study/courses/c1") return json({ course: { id: "c1" } })
-      if (url === "/api/admin/study/courses/c1/modules") return json({ module: { id: `m${n}` } }, 201)
+      if (url === "/api/admin/study/courses/c9") return json({ course: { id: "c9" } })
+      if (/^\/api\/admin\/study\/courses\/c[19]\/modules$/.test(url)) return json({ module: { id: `m${n}` } }, 201)
       if (/modules\/m\d+\/lessons/.test(url)) return json({ lesson: { id: `l${n}` } }, 201)
       if (url === "/api/admin/study/files/upload-url") {
-        if (body.filename === opts.failUploadUrlFor) return json({ error: "That file has no name." }, 400)
+        if (opts.failUploadUrlFor && body.filename === opts.failUploadUrlFor)
+          return json({ error: "That file has no name." }, 400)
         return json(
           { file: { id: `f${n}` }, uploadUrl: "https://signed", storagePath: "p", expiresInSeconds: 900 },
           201,
@@ -143,5 +145,46 @@ describe("StudyUploader", () => {
     await screen.findByRole("button", { name: "Try again" })
     expect(screen.getByText(/Failed — The upload didn't finish\./)).toBeTruthy()
     expect(calls.filter((c) => /^DELETE \/api\/admin\/study\/files\/f\d+$/.test(c))).toHaveLength(1)
+  })
+
+  describe("with courseId (adding to a course that exists)", () => {
+    it("asks for no course name, makes no course, and sends loose files and Loom links to that course", async () => {
+      const calls = stubFetch()
+      const bodies: Record<string, unknown>[] = []
+      const real = fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>
+      vi.stubGlobal("fetch", (u: string, i?: RequestInit) => {
+        if (i?.body) bodies.push({ url: u, ...JSON.parse(String(i.body)) })
+        return real(u, i)
+      })
+      render(<StudyUploader courseId="c9" />)
+      pick([file("a.pdf")], "Files to add")
+      fireEvent.change(screen.getByLabelText("Paste a Loom link"), {
+        target: { value: "https://www.loom.com/share/abc123" },
+      })
+      fireEvent.click(screen.getByRole("button", { name: "Add" }))
+      await screen.findByText(/0 modules · 2 files/)
+      expect(screen.queryByLabelText("Course name")).toBeNull()
+      tick()
+      await waitFor(() => expect((uploadButton() as HTMLButtonElement).disabled).toBe(false))
+      fireEvent.click(uploadButton())
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("2 files added to this course"))
+      expect(calls).not.toContain("POST /api/admin/study/courses")
+      const sent = bodies.filter((b) => b.url === "/api/admin/study/files/upload-url")
+      expect(sent).toHaveLength(2)
+      expect(sent.every((b) => b.course_id === "c9" && b.module_id === undefined)).toBe(true)
+      expect(sent.some((b) => b.kind === "loom" && b.source_url === "https://www.loom.com/share/abc123")).toBe(true)
+    })
+
+    it("turns a dropped folder's sub-folders into modules of that course", async () => {
+      const calls = stubFetch()
+      render(<StudyUploader courseId="c9" />)
+      pick([file("Course/Week 1/a.pdf")])
+      await screen.findByText("Week 1")
+      tick()
+      fireEvent.click(uploadButton())
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalled())
+      expect(calls).not.toContain("POST /api/admin/study/courses")
+      expect(calls).toContain("POST /api/admin/study/courses/c9/modules")
+    })
   })
 })

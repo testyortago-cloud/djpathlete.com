@@ -2,7 +2,8 @@
 
 // components/admin/study/StudyUploader.tsx — drop a course folder (or files, or a Loom link), see the plan, then send it.
 // Folder = course, sub-folder = module, file = lesson (lib/study/folder-map.ts decides). Nothing is sent until the
-// owner has ticked the "allowed to keep a copy" box.
+// owner has ticked the "allowed to keep a copy" box. With `courseId` everything goes into that course instead: no
+// course is made, and a dropped folder's sub-folders become modules of it.
 import { useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -12,11 +13,10 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { uploadToSignedUrl } from "@/lib/firebase-client-upload"
+import { STUDY_API as BASE, studyApi as api, messageOf } from "@/components/admin/study/study-api"
 import { isLoomUrl, parseWebloc, planStudyUpload, type PlannedItem } from "@/lib/study/folder-map"
 
-const BASE = "/api/admin/study"
 const AT_A_TIME = 3
-const GENERIC_ERROR = "Something went wrong. Try again."
 const LOOM_PATH = /^Loom link (\d+)\.webloc$/
 
 type Picked = { path: string; file: File }
@@ -32,18 +32,7 @@ type Task = {
 }
 type Ids = { courseId: string; moduleId?: string; lessonId?: string }
 
-async function api<T>(url: string, method: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, {
-    method,
-    headers: { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  const data = await res.json().catch(() => null)
-  if (!res.ok) throw new Error((data as { error?: string } | null)?.error ?? GENERIC_ERROR)
-  return data as T
-}
-
-function formatSize(bytes: number): string {
+export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
@@ -51,7 +40,6 @@ function formatSize(bytes: number): string {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 const baseName = (path: string) => path.split("/").pop() ?? path
-const messageOf = (err: unknown) => (err instanceof Error ? err.message : GENERIC_ERROR)
 
 // A dropped folder gives no webkitRelativePath, so the folders are walked by hand. webkitGetAsEntry has to be
 // called before the first await: the browser empties the DataTransfer once the drop handler returns.
@@ -84,8 +72,9 @@ async function collectDropped(dt: DataTransfer): Promise<Picked[]> {
   return (await Promise.all(entries.map(walk))).flat()
 }
 
-export function StudyUploader() {
+export function StudyUploader({ courseId }: { courseId?: string } = {}) {
   const router = useRouter()
+  const fixedCourseId = courseId
   const filesInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
   const [files, setFiles] = useState<Map<string, File>>(new Map())
@@ -116,7 +105,7 @@ export function StudyUploader() {
     })
   }, [files, weblocs, loomLinks])
 
-  const needsName = plan.courses.some((c) => c.title === "")
+  const needsName = !courseId && plan.courses.some((c) => c.title === "")
   const canUpload = allowed && !running && plan.courses.length > 0 && (!needsName || courseName.trim() !== "")
 
   async function addPicked(picked: Picked[]) {
@@ -161,6 +150,7 @@ export function StudyUploader() {
   async function prepare(t: Task): Promise<Ids> {
     const course = run.current!.courses[t.course]
     const courseId = await once(`c${t.course}`, async () => {
+      if (fixedCourseId) return fixedCourseId
       const created = await api<{ course: { id: string } }>(`${BASE}/courses`, "POST", {
         title: courseTitles.current[t.course],
         body_areas: [],
@@ -237,7 +227,9 @@ export function StudyUploader() {
 
   async function start() {
     const list: Task[] = []
-    courseTitles.current = plan.courses.map((c) => c.title || courseName.trim().slice(0, 200))
+    courseTitles.current = plan.courses.map((c) =>
+      courseId ? "this course" : c.title || courseName.trim().slice(0, 200),
+    )
     run.current = { files, courses: plan.courses }
     plan.courses.forEach((c, ci) => {
       c.modules.forEach((m, mi) =>
@@ -335,7 +327,7 @@ export function StudyUploader() {
         </ul>
         {!running && (
           <Button className="mt-4" variant="outline" onClick={startOver}>
-            Add another course
+            {courseId ? "Add more files" : "Add another course"}
           </Button>
         )}
       </div>
@@ -412,7 +404,9 @@ export function StudyUploader() {
             const count = c.modules.reduce((n, m) => n + m.lessons.length, 0) + c.loose.length
             return (
               <div key={c.title} className="rounded-lg border border-border p-4">
-                {c.title === "" ? (
+                {courseId ? (
+                  c.title && <p className="font-semibold text-primary">{c.title}</p>
+                ) : c.title === "" ? (
                   <div className="max-w-sm">
                     <Label htmlFor="study-course-name">Course name</Label>
                     <Input

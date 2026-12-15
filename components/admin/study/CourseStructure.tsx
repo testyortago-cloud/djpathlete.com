@@ -1,0 +1,435 @@
+"use client"
+
+// components/admin/study/CourseStructure.tsx — a course's modules, their lessons and files, and the files that sit
+// outside any module. Drag (or keyboard) to reorder modules and lessons; rename in place; move or delete a file.
+import { Fragment, useState, type ReactNode } from "react"
+import { useRouter } from "next/navigation"
+import { toast } from "sonner"
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core"
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable"
+import { CSS } from "@dnd-kit/utilities"
+import { File as FileIcon, FileText, FolderInput, GripVertical, Image as ImageIcon, Plus, Video } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { DataTableBadge, type DataTableBadgeTone } from "@/components/ui/data-table"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { ConfirmDelete, InlineText } from "@/components/admin/study/inline-controls"
+import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
+import { formatSize } from "@/components/admin/study/StudyUploader"
+import type { StudyFile, StudyFileStatus } from "@/lib/db/study-files"
+
+type Mod = { id: string; title: string }
+type Lesson = { id: string; module_id: string; title: string }
+
+const STATUS: Record<StudyFileStatus, { label: string; tone: DataTableBadgeTone }> = {
+  uploading: { label: "Uploading", tone: "neutral" },
+  uploaded: { label: "Waiting to be read", tone: "info" },
+  processing: { label: "Reading…", tone: "info" },
+  ready: { label: "Ready", tone: "success" },
+  unreadable: { label: "Couldn't read", tone: "warning" },
+  failed: { label: "Failed", tone: "danger" },
+}
+
+const KIND_ICON = { pdf: FileText, document: FileIcon, image: ImageIcon, video: Video, loom: Video }
+
+export function CourseStructure({
+  courseId,
+  modules: initialModules,
+  lessons: initialLessons,
+  files: initialFiles,
+}: {
+  courseId: string
+  modules: Mod[]
+  lessons: Lesson[]
+  files: StudyFile[]
+}) {
+  const router = useRouter()
+  const [modules, setModules] = useState(initialModules)
+  const [lessons, setLessons] = useState(initialLessons)
+  const [files, setFiles] = useState(initialFiles)
+  // A server refresh (after an upload) hands new arrays: start again from them.
+  const [seen, setSeen] = useState({ initialModules, initialLessons, initialFiles })
+  if (
+    seen.initialModules !== initialModules ||
+    seen.initialLessons !== initialLessons ||
+    seen.initialFiles !== initialFiles
+  ) {
+    setSeen({ initialModules, initialLessons, initialFiles })
+    setModules(initialModules)
+    setLessons(initialLessons)
+    setFiles(initialFiles)
+  }
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
+
+  async function reorderModules({ active, over }: DragEndEvent) {
+    if (!over || active.id === over.id) return
+    const before = modules
+    const next = arrayMove(
+      before,
+      before.findIndex((m) => m.id === active.id),
+      before.findIndex((m) => m.id === over.id),
+    )
+    setModules(next)
+    try {
+      await studyApi(`${STUDY_API}/courses/${courseId}/modules`, "PUT", { ids: next.map((m) => m.id) })
+    } catch (err) {
+      setModules(before)
+      toast.error(messageOf(err))
+    }
+  }
+
+  async function reorderLessons(moduleId: string, { active, over }: DragEndEvent) {
+    if (!over || active.id === over.id) return
+    const before = lessons
+    const mine = before.filter((l) => l.module_id === moduleId)
+    const moved = arrayMove(
+      mine,
+      mine.findIndex((l) => l.id === active.id),
+      mine.findIndex((l) => l.id === over.id),
+    )
+    setLessons([...before.filter((l) => l.module_id !== moduleId), ...moved])
+    try {
+      await studyApi(`${STUDY_API}/modules/${moduleId}/lessons`, "PUT", { ids: moved.map((l) => l.id) })
+    } catch (err) {
+      setLessons(before)
+      toast.error(messageOf(err))
+    }
+  }
+
+  async function addModule(title: string) {
+    const { module } = await studyApi<{ module: Mod }>(`${STUDY_API}/courses/${courseId}/modules`, "POST", { title })
+    setModules((prev) => [...prev, module])
+  }
+
+  async function addLesson(moduleId: string, title: string) {
+    const { lesson } = await studyApi<{ lesson: Lesson }>(`${STUDY_API}/modules/${moduleId}/lessons`, "POST", { title })
+    setLessons((prev) => [...prev, lesson])
+  }
+
+  async function renameModule(id: string, title: string) {
+    await studyApi(`${STUDY_API}/modules/${id}`, "PATCH", { title })
+    setModules((prev) => prev.map((m) => (m.id === id ? { ...m, title } : m)))
+  }
+
+  async function renameLesson(id: string, title: string) {
+    await studyApi(`${STUDY_API}/lessons/${id}`, "PATCH", { title })
+    setLessons((prev) => prev.map((l) => (l.id === id ? { ...l, title } : l)))
+  }
+
+  // Mirrors the database: a module's lessons go with it and its files lose both links; a lesson's files keep
+  // their module (migration 00304's ON DELETE rules).
+  async function deleteModule(id: string) {
+    await studyApi(`${STUDY_API}/modules/${id}`, "DELETE")
+    setModules((prev) => prev.filter((m) => m.id !== id))
+    setLessons((prev) => prev.filter((l) => l.module_id !== id))
+    setFiles((prev) => prev.map((f) => (f.module_id === id ? { ...f, module_id: null, lesson_id: null } : f)))
+    toast.success("Module deleted")
+  }
+
+  async function deleteLesson(id: string) {
+    await studyApi(`${STUDY_API}/lessons/${id}`, "DELETE")
+    setLessons((prev) => prev.filter((l) => l.id !== id))
+    setFiles((prev) => prev.map((f) => (f.lesson_id === id ? { ...f, lesson_id: null } : f)))
+    toast.success("Lesson deleted")
+  }
+
+  async function deleteFile(id: string) {
+    await studyApi(`${STUDY_API}/files/${id}`, "DELETE")
+    setFiles((prev) => prev.filter((f) => f.id !== id))
+    toast.success("File deleted")
+    router.refresh() // the header's file count
+  }
+
+  async function moveFile(id: string, module_id: string | null, lesson_id: string | null) {
+    try {
+      await studyApi(`${STUDY_API}/files/${id}`, "PATCH", { module_id, lesson_id })
+      setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, module_id, lesson_id } : f)))
+      toast.success("Moved")
+    } catch (err) {
+      toast.error(messageOf(err))
+    }
+  }
+
+  const fileRow = (f: StudyFile) => (
+    <FileRow
+      key={f.id}
+      file={f}
+      modules={modules}
+      lessons={lessons}
+      onMove={(m, l) => void moveFile(f.id, m, l)}
+      onDelete={() => deleteFile(f.id)}
+    />
+  )
+  const loose = files.filter((f) => !f.module_id)
+
+  return (
+    <div className="space-y-4">
+      <DndContext id="study-modules" sensors={sensors} collisionDetection={closestCenter} onDragEnd={reorderModules}>
+        <SortableContext items={modules.map((m) => m.id)} strategy={verticalListSortingStrategy}>
+          {modules.map((m) => {
+            const mine = lessons.filter((l) => l.module_id === m.id)
+            return (
+              <Sortable
+                key={m.id}
+                id={m.id}
+                label={m.title}
+                className="rounded-xl border border-border bg-white shadow-sm"
+              >
+                {(handle) => (
+                  <>
+                    <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+                      {handle}
+                      <div className="min-w-0 flex-1 font-semibold text-primary">
+                        <InlineText
+                          label="Module name"
+                          value={m.title}
+                          required
+                          onSave={(t) => renameModule(m.id, t)}
+                        />
+                      </div>
+                      <ConfirmDelete
+                        name={m.title}
+                        title="Delete this module?"
+                        description="This deletes the module and its lessons. Files in it move to 'Not in a module'."
+                        onConfirm={() => deleteModule(m.id)}
+                      />
+                    </div>
+                    <div className="space-y-3 p-4">
+                      <DndContext
+                        id={`study-lessons-${m.id}`}
+                        sensors={sensors}
+                        collisionDetection={closestCenter}
+                        onDragEnd={(e) => void reorderLessons(m.id, e)}
+                      >
+                        <SortableContext items={mine.map((l) => l.id)} strategy={verticalListSortingStrategy}>
+                          {mine.map((l) => (
+                            <Sortable key={l.id} id={l.id} label={l.title} className="rounded-lg border border-border">
+                              {(lessonHandle) => (
+                                <>
+                                  <div className="flex items-center gap-2 px-3 py-2">
+                                    {lessonHandle}
+                                    <div className="min-w-0 flex-1 text-sm font-medium text-primary">
+                                      <InlineText
+                                        label="Lesson name"
+                                        value={l.title}
+                                        required
+                                        onSave={(t) => renameLesson(l.id, t)}
+                                      />
+                                    </div>
+                                    <ConfirmDelete
+                                      name={l.title}
+                                      title="Delete this lesson?"
+                                      description="Files in it stay in the module."
+                                      onConfirm={() => deleteLesson(l.id)}
+                                    />
+                                  </div>
+                                  <FileList>{files.filter((f) => f.lesson_id === l.id).map(fileRow)}</FileList>
+                                </>
+                              )}
+                            </Sortable>
+                          ))}
+                        </SortableContext>
+                      </DndContext>
+                      <FileList>{files.filter((f) => f.module_id === m.id && !f.lesson_id).map(fileRow)}</FileList>
+                      <AddByName label="Add lesson" onAdd={(t) => addLesson(m.id, t)} />
+                    </div>
+                  </>
+                )}
+              </Sortable>
+            )
+          })}
+        </SortableContext>
+      </DndContext>
+
+      <AddByName label="Add module" onAdd={addModule} />
+
+      <div className="rounded-xl border border-border bg-white shadow-sm">
+        <h3 className="border-b border-border px-4 py-3 font-semibold text-primary">Not in a module</h3>
+        {loose.length ? (
+          <FileList>{loose.map(fileRow)}</FileList>
+        ) : (
+          <p className="px-4 py-3 text-sm text-muted-foreground">Every file is in a module.</p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** A drag-to-reorder row. The handle is a button, so the keyboard can pick it up (Space) and move it (arrows). */
+function Sortable({
+  id,
+  label,
+  className,
+  children,
+}: {
+  id: string
+  label: string
+  className?: string
+  children: (handle: ReactNode) => ReactNode
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.6 : 1 }}
+      className={className}
+    >
+      {children(
+        <button
+          type="button"
+          aria-label={`Drag ${label} to reorder`}
+          className="cursor-grab rounded p-1 text-muted-foreground hover:bg-surface active:cursor-grabbing"
+          {...attributes}
+          {...listeners}
+        >
+          <GripVertical className="size-4" aria-hidden="true" />
+        </button>,
+      )}
+    </div>
+  )
+}
+
+function FileList({ children }: { children: ReactNode[] }) {
+  if (!children.length) return null
+  return <ul className="divide-y divide-border border-t border-border">{children}</ul>
+}
+
+function FileRow({
+  file,
+  modules,
+  lessons,
+  onMove,
+  onDelete,
+}: {
+  file: StudyFile
+  modules: Mod[]
+  lessons: Lesson[]
+  onMove: (moduleId: string | null, lessonId: string | null) => void
+  onDelete: () => Promise<void>
+}) {
+  const Icon = KIND_ICON[file.kind] ?? FileIcon
+  const status = STATUS[file.status]
+  const showReason = (file.status === "failed" || file.status === "unreadable") && file.status_reason
+  return (
+    <li className="flex items-center gap-3 px-4 py-2 text-sm">
+      <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span className="min-w-0 flex-1 truncate">{file.original_name}</span>
+      {file.size_bytes ? <span className="text-xs text-muted-foreground">{formatSize(file.size_bytes)}</span> : null}
+      <span className="flex items-center gap-2">
+        <DataTableBadge tone={status.tone}>{status.label}</DataTableBadge>
+        {showReason && <span className="text-xs text-muted-foreground">{file.status_reason}</span>}
+      </span>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="sm" aria-label={`Move ${file.original_name}`} className="text-muted-foreground">
+            <FolderInput className="size-4" /> Move to…
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
+          {modules.map((m) => (
+            <Fragment key={m.id}>
+              <DropdownMenuItem onSelect={() => onMove(m.id, null)}>{m.title}</DropdownMenuItem>
+              {lessons
+                .filter((l) => l.module_id === m.id)
+                .map((l) => (
+                  <DropdownMenuItem
+                    key={l.id}
+                    className="pl-6"
+                    aria-label={`${l.title} in ${m.title}`}
+                    onSelect={() => onMove(m.id, l.id)}
+                  >
+                    {l.title}
+                  </DropdownMenuItem>
+                ))}
+            </Fragment>
+          ))}
+          {modules.length > 0 && <DropdownMenuSeparator />}
+          <DropdownMenuItem onSelect={() => onMove(null, null)}>Not in a module</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ConfirmDelete
+        name={file.original_name}
+        title="Delete this file?"
+        description="This deletes the file. This can't be undone."
+        onConfirm={onDelete}
+      />
+    </li>
+  )
+}
+
+/** "Add module" / "Add lesson": a button that turns into a name box. */
+function AddByName({ label, onAdd }: { label: string; onAdd: (title: string) => Promise<void> }) {
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState("")
+  const [busy, setBusy] = useState(false)
+
+  async function submit() {
+    const title = name.trim()
+    if (!title) return
+    setBusy(true)
+    try {
+      await onAdd(title)
+      setName("")
+      setOpen(false)
+    } catch (err) {
+      toast.error(messageOf(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!open) {
+    return (
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+        <Plus /> {label}
+      </Button>
+    )
+  }
+  return (
+    <form
+      className="flex max-w-md gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void submit()
+      }}
+    >
+      <Input
+        autoFocus
+        aria-label={`${label}: name`}
+        placeholder="Name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <Button type="submit" size="sm" disabled={busy || !name.trim()}>
+        {label}
+      </Button>
+      <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>
+        Cancel
+      </Button>
+    </form>
+  )
+}

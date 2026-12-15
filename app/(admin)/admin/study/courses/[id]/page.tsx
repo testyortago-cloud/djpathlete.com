@@ -1,0 +1,53 @@
+import { notFound } from "next/navigation"
+import { z } from "zod"
+import { FolderUp } from "lucide-react"
+import { requirePermission } from "@/lib/permissions/guard"
+import { resolveAdminTenant } from "@/lib/tenancy/resolve"
+import { getStudyCourse } from "@/lib/db/study-courses"
+import { listStudyModules } from "@/lib/db/study-modules"
+import { listStudyLessonsForCourse } from "@/lib/db/study-lessons"
+import { listStudyFiles } from "@/lib/db/study-files"
+import { CourseHeader } from "@/components/admin/study/CourseHeader"
+import { CourseStructure } from "@/components/admin/study/CourseStructure"
+import { StudyUploader } from "@/components/admin/study/StudyUploader"
+
+export const metadata = { title: "Course | Study | Admin | DJP Athlete" }
+
+export default async function AdminStudyCoursePage({ params }: { params: Promise<{ id: string }> }) {
+  await requirePermission("study")
+  const { id } = await params
+  // A malformed id would reach Postgres as a uuid cast error (a 500); it names no course, so it is a 404.
+  if (!z.guid().safeParse(id).success) notFound()
+  const { businessId } = await resolveAdminTenant()
+  const course = await getStudyCourse(businessId, id)
+  if (!course) notFound()
+  const [modules, lessons, files] = await Promise.all([
+    listStudyModules(businessId, id),
+    listStudyLessonsForCourse(businessId, id),
+    listStudyFiles(businessId, id),
+  ])
+
+  return (
+    <div className="space-y-6">
+      <CourseHeader course={course} fileCount={files.length} />
+      <CourseStructure
+        courseId={course.id}
+        modules={modules.map(({ id, title }) => ({ id, title }))}
+        lessons={lessons.map(({ id, module_id, title }) => ({ id, module_id, title }))}
+        files={files}
+      />
+      <div className="rounded-xl border border-border bg-white shadow-sm">
+        <div className="border-b border-border px-6 py-4">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-primary">
+            <FolderUp className="size-5 text-muted-foreground" aria-hidden="true" />
+            Add files
+          </h2>
+          <p className="mt-1 max-w-xl text-sm text-muted-foreground">
+            Files go into this course. A folder&apos;s folders become modules.
+          </p>
+        </div>
+        <StudyUploader courseId={course.id} />
+      </div>
+    </div>
+  )
+}

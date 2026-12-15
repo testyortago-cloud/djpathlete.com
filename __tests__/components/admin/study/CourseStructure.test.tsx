@@ -1,0 +1,239 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach } from "vitest"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import type { ReactNode } from "react"
+
+const toastError = vi.fn()
+const toastSuccess = vi.fn()
+vi.mock("sonner", () => ({
+  toast: { success: (...a: unknown[]) => toastSuccess(...a), error: (...a: unknown[]) => toastError(...a) },
+}))
+const push = vi.fn()
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push }) }))
+
+// Dragging cannot be done in jsdom, so each DndContext hands its onDragEnd to the test, keyed by its id.
+const dragEnd = new Map<string, (e: unknown) => void>()
+vi.mock("@dnd-kit/core", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@dnd-kit/core")>()
+  return {
+    ...real,
+    DndContext: (props: { id?: string; onDragEnd?: (e: unknown) => void; children: ReactNode }) => {
+      if (props.id && props.onDragEnd) dragEnd.set(props.id, props.onDragEnd)
+      return <>{props.children}</>
+    },
+  }
+})
+
+import { CourseStructure } from "@/components/admin/study/CourseStructure"
+import { CourseHeader } from "@/components/admin/study/CourseHeader"
+import type { StudyFile } from "@/lib/db/study-files"
+import type { StudyCourse } from "@/lib/db/study-courses"
+
+const C = "00000000-0000-0000-0000-0000000000c1"
+const M1 = "00000000-0000-0000-0000-0000000000a1"
+const M2 = "00000000-0000-0000-0000-0000000000a2"
+const L1 = "00000000-0000-0000-0000-0000000000b1"
+const L2 = "00000000-0000-0000-0000-0000000000b2"
+
+const modules = [
+  { id: M1, title: "Week 1" },
+  { id: M2, title: "Week 2" },
+]
+const lessons = [
+  { id: L1, module_id: M1, title: "Intro" },
+  { id: L2, module_id: M1, title: "Squats" },
+]
+function f(
+  id: string,
+  name: string,
+  module_id: string | null,
+  lesson_id: string | null,
+  extra: Partial<StudyFile> = {},
+) {
+  return {
+    id,
+    business_id: "b",
+    course_id: C,
+    module_id,
+    lesson_id,
+    kind: "pdf",
+    original_name: name,
+    mime: "application/pdf",
+    size_bytes: 2048,
+    storage_path: "p",
+    source_url: null,
+    page_count: null,
+    duration_seconds: null,
+    status: "ready",
+    status_reason: null,
+    processed_at: null,
+    created_at: "2026-12-15T00:00:00Z",
+    ...extra,
+  } as StudyFile
+}
+const files = [
+  f("f1", "intro.pdf", M1, L1),
+  f("f2", "squat-cues.pdf", M1, L2, { status: "failed", status_reason: "The file is damaged." }),
+  f("f3", "loose.pdf", null, null, { status: "uploaded" }),
+]
+
+function stubFetch(handler: (method: string, url: string, body: unknown) => Response | undefined) {
+  const calls: { method: string; url: string; body: unknown }[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET"
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined
+      calls.push({ method, url, body })
+      return handler(method, url, body) ?? new Response(JSON.stringify({}), { status: 200 })
+    }),
+  )
+  return calls
+}
+
+const textOrder = (...needles: string[]) => {
+  const text = document.body.textContent ?? ""
+  return needles.map((n) => text.indexOf(n))
+}
+
+async function openMenu(name: RegExp) {
+  const trigger = screen.getByRole("button", { name })
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false })
+  fireEvent.pointerUp(trigger, { button: 0 })
+  fireEvent.click(trigger)
+  return screen.findByRole("menu")
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  dragEnd.clear()
+})
+
+describe("CourseStructure", () => {
+  it("shows modules, then their lessons and files, in order, then 'Not in a module'", () => {
+    stubFetch(() => undefined)
+    render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)
+    const order = textOrder(
+      "Week 1",
+      "Intro",
+      "intro.pdf",
+      "Squats",
+      "squat-cues.pdf",
+      "Week 2",
+      "Not in a module",
+      "loose.pdf",
+    )
+    expect(order.every((i) => i >= 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    expect(screen.getByText("Failed")).toBeTruthy()
+    expect(screen.getByText(/The file is damaged\./)).toBeTruthy()
+    expect(screen.getByText("Waiting to be read")).toBeTruthy()
+  })
+
+  it("Move to… sends the chosen module and lesson", async () => {
+    const calls = stubFetch(() => undefined)
+    render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)
+    const menu = await openMenu(/move loose\.pdf/i)
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /Squats in Week 1/ }))
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true))
+    const patch = calls.find((c) => c.method === "PATCH")!
+    expect(patch.url).toBe("/api/admin/study/files/f3")
+    expect(patch.body).toEqual({ module_id: M1, lesson_id: L2 })
+  })
+
+  it("Move to… 'Not in a module' clears both", async () => {
+    const calls = stubFetch(() => undefined)
+    render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)
+    const menu = await openMenu(/move intro\.pdf/i)
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Not in a module" }))
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true))
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ module_id: null, lesson_id: null })
+  })
+
+  it("a failed module reorder puts the old order back and shows the error", async () => {
+    const calls = stubFetch((method) =>
+      method === "PUT"
+        ? new Response(JSON.stringify({ error: "Could not save the order." }), { status: 400 })
+        : undefined,
+    )
+    render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)
+    await act(async () => {
+      dragEnd.get("study-modules")!({ active: { id: M1 }, over: { id: M2 } })
+    })
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not save the order."))
+    const put = calls.find((c) => c.method === "PUT")!
+    expect(put.url).toBe(`/api/admin/study/courses/${C}/modules`)
+    expect(put.body).toEqual({ ids: [M2, M1] })
+    const [w1, w2] = textOrder("Week 1", "Week 2")
+    expect(w1).toBeLessThan(w2)
+  })
+
+  it("a lesson reorder sends the new order for that module", async () => {
+    const calls = stubFetch((method) => (method === "PUT" ? new Response(null, { status: 204 }) : undefined))
+    render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)
+    await act(async () => {
+      dragEnd.get(`study-lessons-${M1}`)!({ active: { id: L2 }, over: { id: L1 } })
+    })
+    const put = calls.find((c) => c.method === "PUT")!
+    expect(put.url).toBe(`/api/admin/study/modules/${M1}/lessons`)
+    expect(put.body).toEqual({ ids: [L2, L1] })
+    const [squats, intro] = textOrder("Squats", "Intro")
+    expect(squats).toBeLessThan(intro)
+  })
+
+  it("deleting a module says its files move to 'Not in a module', and does it", async () => {
+    const calls = stubFetch(() => new Response(null, { status: 204 }))
+    render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)
+    fireEvent.click(screen.getByRole("button", { name: "Delete Week 1" }))
+    const dialog = await screen.findByRole("alertdialog")
+    expect(dialog.textContent).toMatch(/Files in it move to .Not in a module./)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }))
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === "DELETE" && c.url === `/api/admin/study/modules/${M1}`)).toBe(true),
+    )
+    await waitFor(() => expect(screen.queryByText("Intro")).toBeNull())
+    const [notIn, intro] = textOrder("Not in a module", "intro.pdf")
+    expect(notIn).toBeLessThan(intro)
+  })
+})
+
+describe("CourseHeader", () => {
+  const course: StudyCourse = {
+    id: C,
+    business_id: "b",
+    title: "AI Injuries",
+    source: "Darren's mentor",
+    notes: null,
+    body_areas: ["knee"],
+    terms_ok_at: null,
+    created_by: null,
+    created_at: "2026-12-15T00:00:00Z",
+    updated_at: "2026-12-15T00:00:00Z",
+  }
+
+  it("the delete-course confirm says how many files go with it", async () => {
+    const calls = stubFetch(() => new Response(null, { status: 204 }))
+    render(<CourseHeader course={course} fileCount={3} />)
+    fireEvent.click(screen.getByRole("button", { name: "Delete course" }))
+    const dialog = await screen.findByRole("alertdialog")
+    expect(dialog.textContent).toContain("This deletes the course and all 3 files in it. This can't be undone.")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }))
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/admin/study"))
+    expect(calls.find((c) => c.method === "DELETE")!.url).toBe(`/api/admin/study/courses/${C}`)
+  })
+
+  it("a body-area chip saves straight away", async () => {
+    const calls = stubFetch(() => new Response(JSON.stringify({ course }), { status: 200 }))
+    render(<CourseHeader course={course} fileCount={0} />)
+    const hip = screen.getByRole("button", { name: "Hip and groin" })
+    expect(hip.getAttribute("aria-pressed")).toBe("false")
+    fireEvent.click(hip)
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Saved"))
+    expect(calls[0]).toMatchObject({
+      method: "PATCH",
+      url: `/api/admin/study/courses/${C}`,
+      body: { body_areas: ["knee", "hip"] },
+    })
+    expect(hip.getAttribute("aria-pressed")).toBe("true")
+  })
+})
