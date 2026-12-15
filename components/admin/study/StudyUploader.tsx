@@ -405,7 +405,7 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
             return (
               <div key={c.title} className="rounded-lg border border-border p-4">
                 {courseId ? (
-                  c.title && <p className="font-semibold text-primary">{c.title}</p>
+                  c.title && <p className="font-semibold text-primary">From folder {c.title}</p>
                 ) : c.title === "" ? (
                   <div className="max-w-sm">
                     <Label htmlFor="study-course-name">Course name</Label>

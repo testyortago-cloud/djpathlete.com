@@ -10,6 +10,7 @@ import { listStudyFiles } from "@/lib/db/study-files"
 import { CourseHeader } from "@/components/admin/study/CourseHeader"
 import { CourseStructure } from "@/components/admin/study/CourseStructure"
 import { StudyUploader } from "@/components/admin/study/StudyUploader"
+import { toStudyFileView } from "@/lib/study/file-view"
 
 export const metadata = { title: "Course | Study | Admin | DJP Athlete" }
 
@@ -34,7 +35,7 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
         courseId={course.id}
         modules={modules.map(({ id, title }) => ({ id, title }))}
         lessons={lessons.map(({ id, module_id, title }) => ({ id, module_id, title }))}
-        files={files}
+        files={files.map(toStudyFileView)}
       />
       <div className="rounded-xl border border-border bg-white shadow-sm">
         <div className="border-b border-border px-6 py-4">

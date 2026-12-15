@@ -73,16 +73,28 @@ export async function listStudyFiles(businessId: string, courseId: string): Prom
   return (data ?? []) as StudyFile[]
 }
 
-/** Every file's course and status in this business, for the library's counts. One query, two columns. */
+const PAGE = 1000 // PostgREST's default max_rows: a single read past this is cut short without an error.
+
+/**
+ * Every file's course and status in this business, for the library's counts. Two columns, read in pages so a
+ * failed file past row 1000 cannot vanish and leave its course reading "Ready".
+ */
 export async function listStudyFileSummaries(
   businessId: string,
 ): Promise<{ course_id: string; status: StudyFileStatus }[]> {
-  const { data, error } = await getClient()
-    .from("study_files")
-    .select("course_id, status")
-    .eq("business_id", businessId)
-  if (error) fail("listStudyFileSummaries", error)
-  return (data ?? []) as { course_id: string; status: StudyFileStatus }[]
+  const out: { course_id: string; status: StudyFileStatus }[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await getClient()
+      .from("study_files")
+      .select("course_id, status")
+      .eq("business_id", businessId)
+      .order("id", { ascending: true })
+      .range(from, from + PAGE - 1)
+    if (error) fail("listStudyFileSummaries", error)
+    const rows = (data ?? []) as { course_id: string; status: StudyFileStatus }[]
+    out.push(...rows)
+    if (rows.length < PAGE) return out
+  }
 }
 
 export async function getStudyFile(businessId: string, id: string): Promise<StudyFile | null> {

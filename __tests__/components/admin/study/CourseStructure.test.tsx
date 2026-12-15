@@ -236,4 +236,45 @@ describe("CourseHeader", () => {
     })
     expect(hip.getAttribute("aria-pressed")).toBe("true")
   })
+
+  it("with no files the delete-course sentence does not count them", async () => {
+    stubFetch(() => undefined)
+    render(<CourseHeader course={course} fileCount={0} />)
+    fireEvent.click(screen.getByRole("button", { name: "Delete course" }))
+    const dialog = await screen.findByRole("alertdialog")
+    expect(dialog.textContent).toContain("This deletes the course. This can't be undone.")
+    expect(dialog.textContent).not.toContain("0 files")
+  })
+
+  it("every chip is disabled while a body-area save is in flight", async () => {
+    let finish: (r: Response) => void = () => {}
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>((r) => (finish = r))),
+    )
+    render(<CourseHeader course={course} fileCount={0} />)
+    fireEvent.click(screen.getByRole("button", { name: "Hip and groin" }))
+    const chip = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement
+    expect(chip("Shoulder").disabled).toBe(true)
+    expect(chip("Hip and groin").disabled).toBe(true)
+    await act(async () => finish(new Response(JSON.stringify({ course }), { status: 200 })))
+    await waitFor(() => expect(chip("Shoulder").disabled).toBe(false))
+  })
+
+  it("Escape cancels an edit, even when the box's blur fires as it is removed", async () => {
+    const calls = stubFetch(() => undefined)
+    render(<CourseHeader course={course} fileCount={0} />)
+    fireEvent.click(screen.getByRole("button", { name: /Course name: AI Injuries/ }))
+    const input = screen.getByLabelText("Course name")
+    fireEvent.change(input, { target: { value: "Typed by mistake" } })
+    // A browser blurs a focused box when it is taken away; fire both before React re-renders.
+    act(() => {
+      fireEvent.keyDown(input, { key: "Escape" })
+      fireEvent.blur(input)
+    })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(calls).toHaveLength(0)
+    expect(screen.getByText("AI Injuries")).toBeTruthy()
+    expect(screen.queryByText("Typed by mistake")).toBeNull()
+  })
 })

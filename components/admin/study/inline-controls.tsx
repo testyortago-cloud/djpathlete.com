@@ -2,7 +2,7 @@
 
 // components/admin/study/inline-controls.tsx — click-to-edit text and a plain "are you sure?" delete, shared by the
 // course header and the course structure.
-import { useState, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { Pencil, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -46,8 +46,17 @@ export function InlineText({
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(value)
   const [saving, setSaving] = useState(false)
+  // A browser blurs a focused box as it is removed, and that blur still holds the typed text: Escape must win.
+  const cancelled = useRef(false)
+
+  function cancel() {
+    cancelled.current = true
+    setDraft(value)
+    setEditing(false)
+  }
 
   async function commit() {
+    if (cancelled.current) return
     const next = draft.trim()
     setEditing(false)
     if (next === value.trim() || (required && !next)) return setDraft(value)
@@ -76,10 +85,7 @@ export function InlineText({
         {...common}
         rows={3}
         onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            setDraft(value)
-            setEditing(false)
-          }
+          if (e.key === "Escape") cancel()
         }}
       />
     ) : (
@@ -87,10 +93,7 @@ export function InlineText({
         {...common}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur()
-          if (e.key === "Escape") {
-            setDraft(value)
-            setEditing(false)
-          }
+          if (e.key === "Escape") cancel()
         }}
       />
     )
@@ -102,6 +105,7 @@ export function InlineText({
       aria-label={`${label}: ${value || "empty"}. Click to change.`}
       disabled={saving}
       onClick={() => {
+        cancelled.current = false
         setDraft(value)
         setEditing(true)
       }}

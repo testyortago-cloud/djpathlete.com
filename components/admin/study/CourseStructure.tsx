@@ -36,7 +36,8 @@ import {
 import { ConfirmDelete, InlineText } from "@/components/admin/study/inline-controls"
 import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
 import { formatSize } from "@/components/admin/study/StudyUploader"
-import type { StudyFile, StudyFileStatus } from "@/lib/db/study-files"
+import type { StudyFileStatus } from "@/lib/db/study-files"
+import type { StudyFileView as StudyFile } from "@/lib/study/file-view"
 
 type Mod = { id: string; title: string }
 type Lesson = { id: string; module_id: string; title: string }

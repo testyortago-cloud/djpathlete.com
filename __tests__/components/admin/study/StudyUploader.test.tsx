@@ -180,6 +180,9 @@ describe("StudyUploader", () => {
       render(<StudyUploader courseId="c9" />)
       pick([file("Course/Week 1/a.pdf")])
       await screen.findByText("Week 1")
+      // The folder is not a new course here: its name is shown as where the files came from.
+      expect(screen.getByText("From folder Course")).toBeTruthy()
+      expect(screen.queryByText("Course")).toBeNull()
       tick()
       fireEvent.click(uploadButton())
       await waitFor(() => expect(toastSuccess).toHaveBeenCalled())

@@ -20,6 +20,8 @@ export function CourseHeader({ course, fileCount }: { course: StudyCourse; fileC
   const router = useRouter()
   const [saved, setSaved] = useState(course)
   const [areas, setAreas] = useState<StudyBodyArea[]>(course.body_areas)
+  // One save at a time: two in flight can land out of order, and a failed first one would undo the second.
+  const [savingAreas, setSavingAreas] = useState(false)
   const url = `${STUDY_API}/courses/${course.id}`
 
   async function save(patch: Partial<Pick<StudyCourse, "title" | "source" | "notes">>) {
@@ -34,12 +36,15 @@ export function CourseHeader({ course, fileCount }: { course: StudyCourse; fileC
       c === code ? !before.includes(c) : before.includes(c),
     )
     setAreas(next)
+    setSavingAreas(true)
     try {
       await studyApi(url, "PATCH", { body_areas: next })
       toast.success("Saved")
     } catch (err) {
       setAreas(before)
       toast.error(messageOf(err))
+    } finally {
+      setSavingAreas(false)
     }
   }
 
@@ -60,7 +65,11 @@ export function CourseHeader({ course, fileCount }: { course: StudyCourse; fileC
         <ConfirmDelete
           name="course"
           title="Delete this course?"
-          description={`This deletes the course and all ${plural(fileCount, "file")} in it. This can't be undone.`}
+          description={
+            fileCount
+              ? `This deletes the course and all ${plural(fileCount, "file")} in it. This can't be undone.`
+              : "This deletes the course. This can't be undone."
+          }
           onConfirm={async () => {
             await studyApi(url, "DELETE")
             toast.success("Course deleted")
@@ -103,9 +112,10 @@ export function CourseHeader({ course, fileCount }: { course: StudyCourse; fileC
                 key={a.code}
                 type="button"
                 aria-pressed={on}
+                disabled={savingAreas}
                 onClick={() => void toggle(a.code)}
                 className={cn(
-                  "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                  "rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-60",
                   on ? "border-primary bg-primary text-white" : "border-border bg-white text-primary hover:bg-surface",
                 )}
               >

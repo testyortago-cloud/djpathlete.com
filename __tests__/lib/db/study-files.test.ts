@@ -49,6 +49,18 @@ describe("study-files DAL", () => {
     expect(hasOp(rec.queries[0], "select", "course_id, status")).toBe(true)
   })
 
+  it("summaries: reads past PostgREST's 1000-row cap in pages, each page scoped", async () => {
+    const page = (n: number) => Array.from({ length: n }, () => ({ course_id: COURSE, status: "ready" }))
+    reply = () => ({ data: rec.queries.length === 1 ? page(1000) : page(3), error: null })
+    const out = await listStudyFileSummaries(BIZ)
+    expect(out).toHaveLength(1003)
+    expect(rec.queries).toHaveLength(2)
+    expect(hasOp(rec.queries[0], "range", 0, 999)).toBe(true)
+    expect(hasOp(rec.queries[1], "range", 1000, 1999)).toBe(true)
+    expectAllScoped(rec.queries, BIZ)
+    expect(rec.queries.every((q) => hasOp(q, "order", "id"))).toBe(true)
+  })
+
   it("summaries: an error is thrown, not read as no files", async () => {
     reply = () => ({ data: null, error: { code: "42P01", message: "boom" } })
     await expect(listStudyFileSummaries(BIZ)).rejects.toThrow(/listStudyFileSummaries failed/)
