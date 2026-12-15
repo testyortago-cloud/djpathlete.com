@@ -33,6 +33,7 @@ export type BooleanPermissionKey =
   | "programs"
   | "schedule"
   | "form_reviews"
+  | "study"
   | "blog"
   | "social"
   | "website"
@@ -143,6 +144,13 @@ export const PERMISSIONS: readonly PermissionDef[] = [
     key: "form_reviews",
     label: "Form Reviews & Assessments",
     description: "Video form reviews, performance assessments and test reports.",
+    group: "coaching",
+    kind: "boolean",
+  },
+  {
+    key: "study",
+    label: "Study",
+    description: "Darren's private course library: courses, overviews, topic pages and questions.",
     group: "coaching",
     kind: "boolean",
   },
@@ -482,6 +490,9 @@ export const PATH_PERMISSIONS: readonly PathRule[] = [
   { prefix: "/api/admin/form-reviews", permission: "form_reviews" },
   { prefix: "/api/admin/performance-assessments", permission: "form_reviews" },
   { prefix: "/api/admin/questionnaires", permission: "form_reviews" },
+
+  { prefix: "/admin/study", permission: "study" },
+  { prefix: "/api/admin/study", permission: "study" },
 
   // -- Marketing -------------------------------------------------------------
   { prefix: "/admin/blog", permission: "blog" },

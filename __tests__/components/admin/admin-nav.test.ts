@@ -52,9 +52,9 @@ describe("getAdminNav — shape", () => {
     expect(nav.groupedSections.filter((s) => s.pinned).map((s) => s.title)).toEqual(["Coaching"])
   })
 
-  it("keeps the sidebar to 28 links plus Settings (it was 58), under both content flags", () => {
+  it("keeps the sidebar to 29 links plus Settings (it was 58), under both content flags", () => {
     for (const contentStudioEnabled of [false, true]) {
-      expect(items(getAdminNav({ contentStudioEnabled }))).toHaveLength(28)
+      expect(items(getAdminNav({ contentStudioEnabled }))).toHaveLength(29)
     }
   })
 
@@ -166,6 +166,7 @@ describe("getAdminNav — every page the old sidebar reached is still reachable"
     "/admin/exercises",
     "/admin/form-reviews",
     "/admin/performance-assessments",
+    "/admin/study",
     "/admin/blog",
     "/admin/newsletter",
     "/admin/testimonials",

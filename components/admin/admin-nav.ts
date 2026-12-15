@@ -34,6 +34,7 @@ import {
   HelpCircle,
   UserSquare,
   GraduationCap,
+  TrendingUp,
   Ticket,
   Building2,
   CalendarClock,
@@ -138,7 +139,7 @@ export function getAdminNav(opts: { contentStudioEnabled: boolean; actor?: Permi
       { label: "FAQs", href: "/admin/marketing/faqs", icon: HelpCircle },
       { label: "About Page", href: "/admin/marketing/about", icon: UserSquare },
       { label: "Athletes Page", href: "/admin/marketing/athletes", icon: Medal },
-      { label: "Step Up Packages", href: "/admin/marketing/step-up", icon: GraduationCap },
+      { label: "Step Up Packages", href: "/admin/marketing/step-up", icon: TrendingUp },
     ]),
   ]
 
@@ -190,6 +191,7 @@ export function getAdminNav(opts: { contentStudioEnabled: boolean; actor?: Permi
           { label: "Exercises", href: "/admin/exercises", icon: Dumbbell },
           { label: "Form Reviews", href: "/admin/form-reviews", icon: Video },
           { label: "Assessments", href: "/admin/performance-assessments", icon: ClipboardCheck },
+          { label: "Study", href: "/admin/study", icon: GraduationCap },
         ],
       },
       {

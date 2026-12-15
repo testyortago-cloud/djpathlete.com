@@ -195,6 +195,27 @@ describe("canAccessPath — staff", () => {
   })
 })
 
+describe("study — the coach's private course library", () => {
+  it("maps /admin/study and everything under it to the study permission", () => {
+    for (const path of ["/admin/study", "/admin/study/anything", "/api/admin/study", "/api/admin/study/x/y"]) {
+      expect(resolvePathRequirement(path), path).toEqual({ kind: "permission", permission: "study" })
+    }
+  })
+
+  it("keeps it from staff who were not granted it, and from every preset", () => {
+    expect(canAccessPath(staff({}), "/admin/study")).toBe(false)
+    expect(canAccessPath(staff({ clients: true, programs: true, form_reviews: true }), "/admin/study/anything")).toBe(
+      false,
+    )
+    expect(canAccessPath(staff({ study: true }), "/admin/study/anything")).toBe(true)
+    for (const preset of PRESETS) expect(preset.permissions.study, preset.key).toBeUndefined()
+  })
+
+  it("is always open to the owner", () => {
+    expect(canAccessPath({ role: "admin" }, "/admin/study")).toBe(true)
+  })
+})
+
 describe("tierForMethod", () => {
   it("treats reads as view and everything else as manage", () => {
     expect(tierForMethod("GET")).toBe("view")
