@@ -18,7 +18,14 @@ let reply: (q: RecordedQuery) => Reply
 
 vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => rec.client }))
 
-import { listStudyFiles, getStudyFile, createStudyFile, updateStudyFile, deleteStudyFile } from "@/lib/db/study-files"
+import {
+  listStudyFiles,
+  listStudyFileSummaries,
+  getStudyFile,
+  createStudyFile,
+  updateStudyFile,
+  deleteStudyFile,
+} from "@/lib/db/study-files"
 
 beforeEach(() => {
   reply = () => ({ data: { id: F1 }, error: null })
@@ -31,6 +38,20 @@ describe("study-files DAL", () => {
     await listStudyFiles(BIZ, COURSE)
     expectAllScoped(rec.queries, BIZ)
     expect(hasOp(rec.queries[0], "eq", "course_id", COURSE)).toBe(true)
+  })
+
+  it("summaries: one query, scoped by business, selecting only course_id and status", async () => {
+    reply = () => ({ data: [{ course_id: COURSE, status: "ready" }], error: null })
+    expect(await listStudyFileSummaries(BIZ)).toEqual([{ course_id: COURSE, status: "ready" }])
+    expect(rec.queries).toHaveLength(1)
+    expect(rec.queries[0].table).toBe("study_files")
+    expect(hasOp(rec.queries[0], "eq", "business_id", BIZ)).toBe(true)
+    expect(hasOp(rec.queries[0], "select", "course_id, status")).toBe(true)
+  })
+
+  it("summaries: an error is thrown, not read as no files", async () => {
+    reply = () => ({ data: null, error: { code: "42P01", message: "boom" } })
+    await expect(listStudyFileSummaries(BIZ)).rejects.toThrow(/listStudyFileSummaries failed/)
   })
 
   it("get: scoped by business AND id; null when missing", async () => {

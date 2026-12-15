@@ -73,6 +73,18 @@ export async function listStudyFiles(businessId: string, courseId: string): Prom
   return (data ?? []) as StudyFile[]
 }
 
+/** Every file's course and status in this business, for the library's counts. One query, two columns. */
+export async function listStudyFileSummaries(
+  businessId: string,
+): Promise<{ course_id: string; status: StudyFileStatus }[]> {
+  const { data, error } = await getClient()
+    .from("study_files")
+    .select("course_id, status")
+    .eq("business_id", businessId)
+  if (error) fail("listStudyFileSummaries", error)
+  return (data ?? []) as { course_id: string; status: StudyFileStatus }[]
+}
+
 export async function getStudyFile(businessId: string, id: string): Promise<StudyFile | null> {
   const { data, error } = await getClient()
     .from("study_files")
