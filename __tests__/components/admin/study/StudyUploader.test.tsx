@@ -20,7 +20,7 @@ function file(path: string, bytes = 10) {
 }
 
 // Answers every study route the way the real one does and records "METHOD url" in order.
-function stubFetch(opts: { failUploadUrlFor?: string } = {}) {
+function stubFetch(opts: { failUploadUrlFor?: string; confirmStatus?: number } = {}) {
   const calls: string[] = []
   let n = 0
   vi.stubGlobal(
@@ -42,7 +42,11 @@ function stubFetch(opts: { failUploadUrlFor?: string } = {}) {
           201,
         )
       }
-      if (url.startsWith("/api/admin/study/files/f")) return json({ file: { id: "x" } })
+      if (url.startsWith("/api/admin/study/files/f")) {
+        if (method === "PATCH" && opts.confirmStatus)
+          return json({ error: "The upload didn't finish. Try again." }, opts.confirmStatus)
+        return json({ file: { id: "x" } })
+      }
       return json({ error: "unexpected" }, 500)
     }),
   )
@@ -127,5 +131,17 @@ describe("StudyUploader", () => {
     await waitFor(() => expect(calls.length).toBeGreaterThan(before))
     // Only that one file is redone: no new course, module or lesson.
     expect(calls.slice(before).every((c) => c.includes("/files/"))).toBe(true)
+  })
+
+  it("deletes the half-made file when the confirm fails, so a retry leaves no stuck row", async () => {
+    const calls = stubFetch({ confirmStatus: 500 })
+    render(<StudyUploader />)
+    pick([file("Course/Week 1/a.pdf")])
+    await screen.findByText("Week 1")
+    tick()
+    fireEvent.click(uploadButton())
+    await screen.findByRole("button", { name: "Try again" })
+    expect(screen.getByText(/Failed — The upload didn't finish\./)).toBeTruthy()
+    expect(calls.filter((c) => /^DELETE \/api\/admin\/study\/files\/f\d+$/.test(c))).toHaveLength(1)
   })
 })

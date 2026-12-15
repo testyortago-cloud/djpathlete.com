@@ -11,13 +11,18 @@ export type PlannedCourse = { title: string; modules: PlannedModule[]; loose: Pl
 export type Refused = { path: string; reason: string }
 export type StudyEntry = { path: string; size: number; type?: string }
 
-const SKIPPED_NAMES = new Set([".ds_store", "thumbs.db", "desktop.ini"])
+const SKIPPED_NAMES = new Set(["thumbs.db", "desktop.ini"]) // dotfiles are skipped by their leading "."
 const NOT_LOOM = "Only Loom links can be added this way."
 const TOO_BIG = "This file is over 200 MB. Large videos will be supported soon."
 const natural = new Intl.Collator(undefined, { numeric: true })
 
-export function parseWebloc(xml: string): string | null {
-  return /<key>\s*URL\s*<\/key>\s*<string>\s*([^<]*?)\s*<\/string>/i.exec(xml)?.[1] || null
+// A Mac may save a .webloc as a binary plist; its URL is still plain ASCII inside, so Loom links are found by shape.
+const LOOM_IN_TEXT = /https:\/\/(?:www\.)?loom\.com\/(?:share|embed)\/[A-Za-z0-9_-]+/
+const MAX_TITLE = 200 // the routes refuse longer titles
+
+export function parseWebloc(text: string): string | null {
+  const xml = /<key>\s*URL\s*<\/key>\s*<string>\s*([^<]*?)\s*<\/string>/i.exec(text)?.[1]
+  return xml || LOOM_IN_TEXT.exec(text)?.[0] || null
 }
 
 export function isLoomUrl(url: string): boolean {
@@ -44,7 +49,7 @@ export function planStudyUpload(
   for (const { path, size } of entries) {
     const parts = path.split("/").filter(Boolean)
     const name = parts[parts.length - 1] ?? ""
-    if (!name || size === 0 || name.startsWith("._") || SKIPPED_NAMES.has(name.toLowerCase())) continue
+    if (!name || size === 0 || name.startsWith(".") || SKIPPED_NAMES.has(name.toLowerCase())) continue
 
     let item: PlannedItem
     if (name.toLowerCase().endsWith(".webloc")) {
@@ -67,14 +72,14 @@ export function planStudyUpload(
       item = { kind: "file", path, fileKind: kind.kind, size }
     }
 
-    const courseTitle = parts.length > 1 ? parts[0] : ""
+    const courseTitle = parts.length > 1 ? parts[0].slice(0, MAX_TITLE) : ""
     let course = courses.get(courseTitle)
     if (!course) courses.set(courseTitle, (course = { title: courseTitle, modules: [], loose: [] }))
     if (parts.length <= 2) {
       course.loose.push(item)
       continue
     }
-    const moduleTitle = parts.slice(1, -1).join(" / ")
+    const moduleTitle = parts.slice(1, -1).join(" / ").slice(0, MAX_TITLE)
     const key = `${courseTitle}\n${moduleTitle}`
     let mod = modules.get(key)
     if (!mod) {
@@ -82,7 +87,7 @@ export function planStudyUpload(
       course.modules.push(mod)
     }
     const dot = name.lastIndexOf(".")
-    mod.lessons.push({ title: dot > 0 ? name.slice(0, dot) : name, item })
+    mod.lessons.push({ title: (dot > 0 ? name.slice(0, dot) : name).slice(0, MAX_TITLE), item })
   }
 
   const planned = [...courses.values()]

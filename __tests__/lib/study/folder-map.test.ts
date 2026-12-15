@@ -18,6 +18,13 @@ describe("parseWebloc", () => {
   it("reads the URL from a real plist", () => {
     expect(parseWebloc(PLIST)).toBe("https://www.loom.com/share/abc123")
   })
+  it("finds a Loom URL in a binary plist", () => {
+    const bin = "bplist00\xd1\x01\x02SURL_\x10\x23https://www.loom.com/share/abc123def\x08\x0b\x00\x00junk"
+    expect(parseWebloc(bin)).toBe("https://www.loom.com/share/abc123def")
+  })
+  it("returns null for a binary plist with no Loom URL", () => {
+    expect(parseWebloc("bplist00\xd1_\x10\x1ahttps://www.youtube.com/watch?v=1junk")).toBeNull()
+  })
   it("returns null when there is no URL key", () => {
     expect(parseWebloc("<plist><dict></dict></plist>")).toBeNull()
   })
@@ -112,5 +119,19 @@ describe("planStudyUpload", () => {
     expect(courses[0].title).toBe("")
     expect(courses[0].loose).toHaveLength(2)
     expect(courses[0].modules).toEqual([])
+  })
+
+  it("skips every dotfile without refusing it", () => {
+    const r = planStudyUpload([e("C/m/.gitkeep"), e("C/m/.localized"), e("C/m/ok.pdf")], none)
+    expect(r.refused).toEqual([])
+    expect(r.courses[0].modules[0].lessons).toHaveLength(1)
+  })
+
+  it("cuts course, module and lesson titles to 200 characters", () => {
+    const long = "x".repeat(250)
+    const { courses } = planStudyUpload([e(`${long}/${long}/${long}.pdf`)], none)
+    expect(courses[0].title).toHaveLength(200)
+    expect(courses[0].modules[0].title).toHaveLength(200)
+    expect(courses[0].modules[0].lessons[0].title).toHaveLength(200)
   })
 })

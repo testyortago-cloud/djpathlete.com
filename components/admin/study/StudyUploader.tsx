@@ -210,13 +210,17 @@ export function StudyUploader() {
     })
     try {
       setRow(t.key, { status: "uploading", percent: 0 })
-      await uploadToSignedUrl(started.uploadUrl, typed, (e) => setRow(t.key, { percent: e.percent }))
-    } catch {
-      // Remove the half-made file so a retry does not leave a second, empty one behind.
+      try {
+        await uploadToSignedUrl(started.uploadUrl, typed, (e) => setRow(t.key, { percent: e.percent }))
+      } catch {
+        throw new Error("The upload didn't finish. Try again.")
+      }
+      await api(`${BASE}/files/${started.file.id}`, "PATCH", { status: "uploaded" })
+    } catch (err) {
+      // Remove the half-made file so a retry does not leave a second, stuck one behind.
       await fetch(`${BASE}/files/${started.file.id}`, { method: "DELETE" }).catch(() => {})
-      throw new Error("The upload didn't finish. Try again.")
+      throw err
     }
-    await api(`${BASE}/files/${started.file.id}`, "PATCH", { status: "uploaded" })
   }
 
   async function runTask(t: Task, ids?: Ids): Promise<boolean> {
@@ -233,7 +237,7 @@ export function StudyUploader() {
 
   async function start() {
     const list: Task[] = []
-    courseTitles.current = plan.courses.map((c) => c.title || courseName.trim())
+    courseTitles.current = plan.courses.map((c) => c.title || courseName.trim().slice(0, 200))
     run.current = { files, courses: plan.courses }
     plan.courses.forEach((c, ci) => {
       c.modules.forEach((m, mi) =>
