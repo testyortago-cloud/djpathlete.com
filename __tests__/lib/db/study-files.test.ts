@@ -102,3 +102,97 @@ describe("study-files DAL", () => {
     expect(await deleteStudyFile(BIZ, F1)).toBeNull()
   })
 })
+
+describe("study-files DAL: module and lesson links", () => {
+  const MOD = "00000000-0000-0000-0000-0000000000a1"
+  const LES = "00000000-0000-0000-0000-0000000000b1"
+  const inserted = () => rec.queries.some((q) => hasOp(q, "insert"))
+  const wrote = () => rec.queries.some((q) => hasOp(q, "update"))
+  // found: which parent tables answer; the file row (for update) is read from study_files
+  const parents =
+    (found: { course?: boolean; module?: boolean; lesson?: boolean }, file?: Record<string, unknown>) =>
+    (q: RecordedQuery): Reply => {
+      if (hasOp(q, "insert") || hasOp(q, "update")) return { data: { id: F1 }, error: null }
+      if (q.table === "study_courses") return { data: found.course === false ? null : { id: COURSE }, error: null }
+      if (q.table === "study_modules") return { data: found.module === false ? null : { id: MOD }, error: null }
+      if (q.table === "study_lessons") return { data: found.lesson === false ? null : { id: LES }, error: null }
+      return { data: file ?? null, error: null }
+    }
+
+  it("create: reads the module in THIS business and course, and the lesson in THAT module", async () => {
+    reply = parents({})
+    await createStudyFile(BIZ, {
+      course_id: COURSE,
+      kind: "pdf",
+      original_name: "a.pdf",
+      module_id: MOD,
+      lesson_id: LES,
+    })
+    expectAllScoped(rec.queries, BIZ)
+    const mod = rec.queries.find((q) => q.table === "study_modules")!
+    expect(hasOp(mod, "eq", "id", MOD) && hasOp(mod, "eq", "course_id", COURSE)).toBe(true)
+    const les = rec.queries.find((q) => q.table === "study_lessons")!
+    expect(hasOp(les, "eq", "id", LES) && hasOp(les, "eq", "module_id", MOD)).toBe(true)
+    expect(inserted()).toBe(true)
+  })
+
+  it("create: refuses a module from another business or course, and writes nothing", async () => {
+    reply = parents({ module: false })
+    await expect(
+      createStudyFile(BIZ, { course_id: COURSE, kind: "pdf", original_name: "a.pdf", module_id: FOREIGN }),
+    ).rejects.toThrow(/module not found/i)
+    expect(inserted()).toBe(false)
+  })
+
+  it("create: refuses a lesson from another business or module, and writes nothing", async () => {
+    reply = parents({ lesson: false })
+    await expect(
+      createStudyFile(BIZ, {
+        course_id: COURSE,
+        kind: "pdf",
+        original_name: "a.pdf",
+        module_id: MOD,
+        lesson_id: FOREIGN,
+      }),
+    ).rejects.toThrow(/lesson not found/i)
+    expect(inserted()).toBe(false)
+  })
+
+  it("create: refuses a lesson with no module", async () => {
+    reply = parents({})
+    await expect(
+      createStudyFile(BIZ, { course_id: COURSE, kind: "pdf", original_name: "a.pdf", lesson_id: LES }),
+    ).rejects.toThrow(/needs its module/i)
+    expect(inserted()).toBe(false)
+  })
+
+  it("update: refuses a foreign module, and writes nothing", async () => {
+    reply = parents({ module: false }, { id: F1, course_id: COURSE, module_id: null, lesson_id: null })
+    await expect(updateStudyFile(BIZ, F1, { module_id: FOREIGN })).rejects.toThrow(/module not found/i)
+    expect(wrote()).toBe(false)
+  })
+
+  it("update: refuses a foreign lesson, judged against the module the file already has", async () => {
+    reply = parents({ lesson: false }, { id: F1, course_id: COURSE, module_id: MOD, lesson_id: null })
+    await expect(updateStudyFile(BIZ, F1, { lesson_id: FOREIGN })).rejects.toThrow(/lesson not found/i)
+    expect(wrote()).toBe(false)
+    const les = rec.queries.find((q) => q.table === "study_lessons")!
+    expect(hasOp(les, "eq", "module_id", MOD)).toBe(true)
+  })
+
+  it("update: moving the module away from a file that has a lesson is refused", async () => {
+    reply = parents({}, { id: F1, course_id: COURSE, module_id: MOD, lesson_id: LES })
+    await expect(updateStudyFile(BIZ, F1, { module_id: null })).rejects.toThrow(/needs its module/i)
+    expect(wrote()).toBe(false)
+  })
+
+  it("update: a valid link goes through, every read scoped; a status-only patch reads no parents", async () => {
+    reply = parents({}, { id: F1, course_id: COURSE, module_id: null, lesson_id: null })
+    await updateStudyFile(BIZ, F1, { module_id: MOD, lesson_id: LES })
+    expectAllScoped(rec.queries, BIZ)
+    expect(wrote()).toBe(true)
+    rec.queries.length = 0
+    await updateStudyFile(BIZ, F1, { status: "ready" })
+    expect(rec.queries).toHaveLength(1)
+  })
+})

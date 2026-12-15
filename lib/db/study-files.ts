@@ -80,9 +80,49 @@ export async function getStudyFile(businessId: string, id: string): Promise<Stud
   return (data as StudyFile | null) ?? null
 }
 
+type Db = ReturnType<typeof getClient>
+
+/**
+ * A file's module must be in its course and its lesson in its module, all in this business. The database
+ * enforces the same with composite foreign keys (migration 00304); this read gives the caller a plain "not found"
+ * instead of a 23503.
+ */
+async function assertLinks(
+  db: Db,
+  businessId: string,
+  op: string,
+  courseId: string,
+  moduleId: string | null | undefined,
+  lessonId: string | null | undefined,
+): Promise<void> {
+  if (moduleId) {
+    const mod = await db
+      .from("study_modules")
+      .select("id")
+      .eq("business_id", businessId)
+      .eq("course_id", courseId)
+      .eq("id", moduleId)
+      .maybeSingle()
+    if (mod.error) fail(op, mod.error)
+    if (!mod.data) throw new Error(`${op} failed: module not found`)
+  }
+  if (lessonId) {
+    if (!moduleId) throw new Error(`${op} failed: a lesson needs its module`)
+    const lesson = await db
+      .from("study_lessons")
+      .select("id")
+      .eq("business_id", businessId)
+      .eq("module_id", moduleId)
+      .eq("id", lessonId)
+      .maybeSingle()
+    if (lesson.error) fail(op, lesson.error)
+    if (!lesson.data) throw new Error(`${op} failed: lesson not found`)
+  }
+}
+
 export async function createStudyFile(businessId: string, input: StudyFileInput): Promise<StudyFile> {
   const db = getClient()
-  // The course must belong to this business: the FK alone would accept another tenant's course id.
+  // The course must belong to this business (the database also refuses it; this gives a clean "not found").
   const course = await db
     .from("study_courses")
     .select("id")
@@ -91,6 +131,7 @@ export async function createStudyFile(businessId: string, input: StudyFileInput)
     .maybeSingle()
   if (course.error) fail("createStudyFile", course.error)
   if (!course.data) throw new Error("createStudyFile failed: course not found")
+  await assertLinks(db, businessId, "createStudyFile", input.course_id, input.module_id, input.lesson_id)
 
   const { data, error } = await db
     .from("study_files")
@@ -102,7 +143,21 @@ export async function createStudyFile(businessId: string, input: StudyFileInput)
 }
 
 export async function updateStudyFile(businessId: string, id: string, patch: StudyFilePatch): Promise<StudyFile> {
-  const { data, error } = await getClient()
+  const db = getClient()
+  if (patch.module_id !== undefined || patch.lesson_id !== undefined) {
+    // Judge the module/lesson pair the row will have after the patch, not the patch alone.
+    const current = await getStudyFile(businessId, id)
+    if (!current) throw new Error("updateStudyFile failed: file not found")
+    await assertLinks(
+      db,
+      businessId,
+      "updateStudyFile",
+      current.course_id,
+      patch.module_id === undefined ? current.module_id : patch.module_id,
+      patch.lesson_id === undefined ? current.lesson_id : patch.lesson_id,
+    )
+  }
+  const { data, error } = await db
     .from("study_files")
     .update(patch)
     .eq("business_id", businessId)

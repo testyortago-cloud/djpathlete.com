@@ -13,6 +13,16 @@
 --     assigned up front; later steps move it through uploaded -> processing -> ready (or unreadable / failed) and
 --     fill size_bytes, page_count, duration_seconds, processed_at and status_reason.
 --
+-- TENANCY AT THE DATABASE (as booking_hosts / coach_calendar_connections in 00240): every parent link is a
+-- COMPOSITE foreign key that carries business_id, so a row cannot point at another business's course, module or
+-- lesson, and a file's lesson must sit in its module and its module in its course. The single-column FKs this
+-- replaces would accept any tenant's id. Deleting a module nulls the file's module_id (its lessons cascade away and
+-- null the file's lesson_id); deleting a lesson nulls only lesson_id. SET NULL (cols) needs Postgres 15+.
+-- study_files_lesson_module_fkey is MATCH FULL, so a file cannot name a lesson without its module (MATCH SIMPLE
+-- skips the check when module_id is null), and DEFERRABLE INITIALLY DEFERRED, so that while a module delete is
+-- still nulling module_id and lesson_id one after the other, the half-way row is not judged; it is checked at the
+-- end of the statement, when both are null.
+--
 -- body_areas CHECK: this list is the same eight codes, in the same order, as STUDY_BODY_AREAS in
 -- lib/study/body-areas.ts. __tests__/lib/study/body-areas.test.ts reads this file and fails if they drift.
 
@@ -28,17 +38,22 @@ create table if not exists public.study_courses (
   terms_ok_at timestamptz,                            -- when the coach ticked "I'm allowed to keep a copy"
   created_by  uuid references public.users(id) on delete set null,
   created_at  timestamptz not null default now(),
-  updated_at  timestamptz not null default now()
+  updated_at  timestamptz not null default now(),
+  constraint study_courses_id_business_key unique (id, business_id)
 );
 create index if not exists study_courses_business_id on public.study_courses (business_id);
 
 create table if not exists public.study_modules (
   id          uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses(id) on delete cascade,
-  course_id   uuid not null references public.study_courses(id) on delete cascade,
+  course_id   uuid not null,
   title       text not null,
   position    int not null default 0,
-  created_at  timestamptz not null default now()
+  created_at  timestamptz not null default now(),
+  constraint study_modules_id_business_key unique (id, business_id),
+  constraint study_modules_id_course_key unique (id, course_id),
+  constraint study_modules_course_business_fkey foreign key (course_id, business_id)
+    references public.study_courses (id, business_id) on delete cascade
 );
 create index if not exists study_modules_business_id on public.study_modules (business_id);
 create index if not exists study_modules_course_position on public.study_modules (course_id, position);
@@ -46,10 +61,14 @@ create index if not exists study_modules_course_position on public.study_modules
 create table if not exists public.study_lessons (
   id          uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses(id) on delete cascade,
-  module_id   uuid not null references public.study_modules(id) on delete cascade,
+  module_id   uuid not null,
   title       text not null,
   position    int not null default 0,
-  created_at  timestamptz not null default now()
+  created_at  timestamptz not null default now(),
+  constraint study_lessons_id_business_key unique (id, business_id),
+  constraint study_lessons_id_module_key unique (id, module_id),
+  constraint study_lessons_module_business_fkey foreign key (module_id, business_id)
+    references public.study_modules (id, business_id) on delete cascade
 );
 create index if not exists study_lessons_business_id on public.study_lessons (business_id);
 create index if not exists study_lessons_module_position on public.study_lessons (module_id, position);
@@ -57,9 +76,9 @@ create index if not exists study_lessons_module_position on public.study_lessons
 create table if not exists public.study_files (
   id               uuid primary key default gen_random_uuid(),
   business_id      uuid not null references public.businesses(id) on delete cascade,
-  course_id        uuid not null references public.study_courses(id) on delete cascade,
-  module_id        uuid references public.study_modules(id) on delete set null,
-  lesson_id        uuid references public.study_lessons(id) on delete set null,
+  course_id        uuid not null,
+  module_id        uuid,
+  lesson_id        uuid,
   kind             text not null constraint study_files_kind_check
     check (kind in ('pdf','document','image','video','loom')),
   original_name    text not null,
@@ -76,7 +95,20 @@ create table if not exists public.study_files (
   created_at       timestamptz not null default now(),
   -- A Loom file is a link, not an upload. Every other kind gets its storage_path assigned up front, so a path is
   -- not required here (an 'uploading' row is legal).
-  constraint study_files_loom_has_url check (kind <> 'loom' or source_url is not null)
+  constraint study_files_loom_has_url check (kind <> 'loom' or source_url is not null),
+  -- same business as the file
+  constraint study_files_course_business_fkey foreign key (course_id, business_id)
+    references public.study_courses (id, business_id) on delete cascade,
+  constraint study_files_module_business_fkey foreign key (module_id, business_id)
+    references public.study_modules (id, business_id) on delete set null (module_id),
+  constraint study_files_lesson_business_fkey foreign key (lesson_id, business_id)
+    references public.study_lessons (id, business_id) on delete set null (lesson_id),
+  -- same course / same module as the file
+  constraint study_files_module_course_fkey foreign key (module_id, course_id)
+    references public.study_modules (id, course_id) on delete set null (module_id),
+  constraint study_files_lesson_module_fkey foreign key (lesson_id, module_id)
+    references public.study_lessons (id, module_id) match full on delete set null (lesson_id)
+    deferrable initially deferred
 );
 create index if not exists study_files_business_id on public.study_files (business_id);
 create index if not exists study_files_course_id on public.study_files (course_id);
