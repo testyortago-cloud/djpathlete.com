@@ -36,10 +36,10 @@ describe("planStudyUpload", () => {
     expect(courses).toHaveLength(1)
     expect(courses[0].title).toBe("Course")
     expect(courses[0].modules[0].title).toBe("Week 1 / Day 2")
-    expect(courses[0].modules[0].lessons[0]).toEqual({
-      title: "a",
-      item: { kind: "file", path: "Course/Week 1/Day 2/a.pdf", fileKind: "pdf", size: 1000 },
-    })
+    expect(courses[0].modules[0].items).toEqual([
+      { kind: "file", path: "Course/Week 1/Day 2/a.pdf", fileKind: "pdf", size: 1000 },
+    ])
+    expect(courses[0].modules[0]).not.toHaveProperty("lessons")
   })
 
   it("puts a file in the top folder in loose", () => {
@@ -61,12 +61,12 @@ describe("planStudyUpload", () => {
       none,
     )
     expect(r.refused).toEqual([])
-    expect(r.courses[0].modules[0].lessons.map((l) => l.title)).toEqual(["ok"])
+    expect(r.courses[0].modules[0].items.map((i) => i.path)).toEqual(["C/m/ok.pdf"])
   })
 
   it("turns a Loom webloc into a loom item", () => {
     const { courses } = planStudyUpload([e("C/m/talk.webloc")], () => "https://www.loom.com/share/abc")
-    expect(courses[0].modules[0].lessons[0].item).toEqual({
+    expect(courses[0].modules[0].items[0]).toEqual({
       kind: "loom",
       path: "C/m/talk.webloc",
       url: "https://www.loom.com/share/abc",
@@ -105,7 +105,11 @@ describe("planStudyUpload", () => {
       none,
     )
     expect(courses[0].modules.map((m) => m.title)).toEqual(["Week 2", "Week 10"])
-    expect(courses[0].modules[0].lessons.map((l) => l.title)).toEqual(["b", "lesson 9", "lesson 10"])
+    expect(courses[0].modules[0].items.map((i) => i.path)).toEqual([
+      "C/Week 2/b.pdf",
+      "C/Week 2/lesson 9.pdf",
+      "C/Week 2/lesson 10.pdf",
+    ])
   })
 
   it("makes one course per top folder", () => {
@@ -124,14 +128,13 @@ describe("planStudyUpload", () => {
   it("skips every dotfile without refusing it", () => {
     const r = planStudyUpload([e("C/m/.gitkeep"), e("C/m/.localized"), e("C/m/ok.pdf")], none)
     expect(r.refused).toEqual([])
-    expect(r.courses[0].modules[0].lessons).toHaveLength(1)
+    expect(r.courses[0].modules[0].items).toHaveLength(1)
   })
 
-  it("cuts course, module and lesson titles to 200 characters", () => {
+  it("cuts course and module titles to 200 characters", () => {
     const long = "x".repeat(250)
     const { courses } = planStudyUpload([e(`${long}/${long}/${long}.pdf`)], none)
     expect(courses[0].title).toHaveLength(200)
     expect(courses[0].modules[0].title).toHaveLength(200)
-    expect(courses[0].modules[0].lessons[0].title).toHaveLength(200)
   })
 })

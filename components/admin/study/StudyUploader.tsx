@@ -1,7 +1,7 @@
 "use client"
 
 // components/admin/study/StudyUploader.tsx — drop a course folder (or files, or a Loom link), see the plan, then send it.
-// Folder = course, sub-folder = module, file = lesson (lib/study/folder-map.ts decides). Nothing is sent until the
+// Folder = course, sub-folder = module, file goes straight into its module (lib/study/folder-map.ts decides). Nothing is sent until the
 // owner has ticked the "allowed to keep a copy" box. With `courseId` everything goes into that course instead: no
 // course is made, and a dropped folder's sub-folders become modules of it.
 import { useMemo, useRef, useState } from "react"
@@ -26,11 +26,11 @@ type Task = {
   name: string
   size?: number
   item: PlannedItem
-  lessonTitle?: string
+  title?: string
   course: number
   module?: number
 }
-type Ids = { courseId: string; moduleId?: string; lessonId?: string }
+type Ids = { courseId: string; moduleId?: string }
 
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -40,6 +40,10 @@ export function formatSize(bytes: number): string {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 const baseName = (path: string) => path.split("/").pop() ?? path
+const loomTitle = (path: string) =>
+  baseName(path)
+    .replace(/\.[^.]*$/, "")
+    .slice(0, 200)
 
 // A dropped folder gives no webkitRelativePath, so the folders are walked by hand. webkitGetAsEntry has to be
 // called before the first await: the browser empties the DataTransfer once the drop handler returns.
@@ -168,23 +172,17 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
       })
       return created.module.id
     })
-    const lessonId = await once(`l${t.key}`, async () => {
-      const created = await api<{ lesson: { id: string } }>(`${BASE}/modules/${moduleId}/lessons`, "POST", {
-        title: t.lessonTitle,
-      })
-      return created.lesson.id
-    })
-    return { courseId, moduleId, lessonId }
+    return { courseId, moduleId }
   }
 
   async function send(t: Task, ids: Ids) {
-    const where = { course_id: ids.courseId, module_id: ids.moduleId, lesson_id: ids.lessonId }
+    const where = { course_id: ids.courseId, module_id: ids.moduleId }
     if (t.item.kind === "loom") {
       await api(`${BASE}/files/upload-url`, "POST", {
         ...where,
         kind: "loom",
         source_url: t.item.url,
-        title: t.lessonTitle,
+        title: t.title,
       })
       return
     }
@@ -233,13 +231,13 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
     run.current = { files, courses: plan.courses }
     plan.courses.forEach((c, ci) => {
       c.modules.forEach((m, mi) =>
-        m.lessons.forEach((l, li) =>
+        m.items.forEach((item, ii) =>
           list.push({
-            key: `${ci}.${mi}.${li}`,
-            name: l.item.kind === "loom" ? `Loom link: ${l.title}` : baseName(l.item.path),
-            size: l.item.kind === "file" ? l.item.size : undefined,
-            item: l.item,
-            lessonTitle: l.title,
+            key: `${ci}.${mi}.${ii}`,
+            name: item.kind === "loom" ? `Loom link: ${loomTitle(item.path)}` : baseName(item.path),
+            size: item.kind === "file" ? item.size : undefined,
+            item,
+            title: loomTitle(item.path),
             course: ci,
             module: mi,
           }),
@@ -260,7 +258,7 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
     setRows(Object.fromEntries(list.map((t) => [t.key, { status: "waiting", percent: 0 } as Row])))
     setRunning(true)
 
-    // Courses, modules and lessons are made one at a time, in order, so they appear in the order they were named.
+    // Courses and modules are made one at a time, in order, so they appear in the order they were named.
     const ready: [Task, Ids][] = []
     for (const t of list) {
       try {
@@ -401,7 +399,7 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
       {plan.courses.length > 0 && (
         <div className="space-y-3">
           {plan.courses.map((c) => {
-            const count = c.modules.reduce((n, m) => n + m.lessons.length, 0) + c.loose.length
+            const count = c.modules.reduce((n, m) => n + m.items.length, 0) + c.loose.length
             return (
               <div key={c.title} className="rounded-lg border border-border p-4">
                 {courseId ? (
@@ -427,7 +425,7 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
                   {c.modules.map((m) => (
                     <li key={m.title} className="flex justify-between gap-3">
                       <span className="truncate">{m.title}</span>
-                      <span className="text-muted-foreground">{plural(m.lessons.length, "file")}</span>
+                      <span className="text-muted-foreground">{plural(m.items.length, "file")}</span>
                     </li>
                   ))}
                   {c.loose.length > 0 && (

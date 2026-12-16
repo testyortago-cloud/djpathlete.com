@@ -1,12 +1,11 @@
 // lib/study/folder-map.ts — turns a dropped folder (or loose files) into a course plan. Pure: no React, no fetch.
-// Folder = course, sub-folder = module, file = lesson. The uploader shows this plan before anything is sent.
+// Folder = course, sub-folder = module, file = a file in that module (lessons are only ever added by hand). The uploader shows this plan before anything is sent.
 import { classifyStudyFile, STUDY_MAX_UPLOAD_BYTES, type StudyUploadKind } from "@/lib/study/file-kinds"
 
 export type PlannedItem =
   | { kind: "file"; path: string; fileKind: StudyUploadKind; size: number }
   | { kind: "loom"; path: string; url: string }
-export type PlannedLesson = { title: string; item: PlannedItem }
-export type PlannedModule = { title: string; lessons: PlannedLesson[] }
+export type PlannedModule = { title: string; items: PlannedItem[] }
 export type PlannedCourse = { title: string; modules: PlannedModule[]; loose: PlannedItem[] }
 export type Refused = { path: string; reason: string }
 export type StudyEntry = { path: string; size: number; type?: string }
@@ -19,6 +18,7 @@ const natural = new Intl.Collator(undefined, { numeric: true })
 // A Mac may save a .webloc as a binary plist; its URL is still plain ASCII inside, so Loom links are found by shape.
 const LOOM_IN_TEXT = /https:\/\/(?:www\.)?loom\.com\/(?:share|embed)\/[A-Za-z0-9_-]+/
 const MAX_TITLE = 200 // the routes refuse longer titles
+const baseName = (path: string) => path.split("/").pop() ?? path
 
 export function parseWebloc(text: string): string | null {
   const xml = /<key>\s*URL\s*<\/key>\s*<string>\s*([^<]*?)\s*<\/string>/i.exec(text)?.[1]
@@ -83,17 +83,16 @@ export function planStudyUpload(
     const key = `${courseTitle}\n${moduleTitle}`
     let mod = modules.get(key)
     if (!mod) {
-      modules.set(key, (mod = { title: moduleTitle, lessons: [] }))
+      modules.set(key, (mod = { title: moduleTitle, items: [] }))
       course.modules.push(mod)
     }
-    const dot = name.lastIndexOf(".")
-    mod.lessons.push({ title: (dot > 0 ? name.slice(0, dot) : name).slice(0, MAX_TITLE), item })
+    mod.items.push(item)
   }
 
   const planned = [...courses.values()]
   for (const c of planned) {
     c.modules.sort((a, b) => natural.compare(a.title, b.title))
-    for (const m of c.modules) m.lessons.sort((a, b) => natural.compare(a.title, b.title))
+    for (const m of c.modules) m.items.sort((a, b) => natural.compare(baseName(a.path), baseName(b.path)))
   }
   return { courses: planned, refused }
 }

@@ -22,6 +22,7 @@ function file(path: string, bytes = 10) {
 // Answers every study route the way the real one does and records "METHOD url" in order.
 function stubFetch(opts: { failUploadUrlFor?: string; confirmStatus?: number } = {}) {
   const calls: string[] = []
+  const bodies: Record<string, unknown>[] = []
   let n = 0
   vi.stubGlobal(
     "fetch",
@@ -29,13 +30,13 @@ function stubFetch(opts: { failUploadUrlFor?: string; confirmStatus?: number } =
       const method = init?.method ?? "GET"
       calls.push(`${method} ${url}`)
       const body = init?.body ? JSON.parse(String(init.body)) : {}
+      bodies.push({ url, ...body })
       const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
       n += 1
       if (url === "/api/admin/study/courses") return json({ course: { id: "c1" } }, 201)
       if (url === "/api/admin/study/courses/c1") return json({ course: { id: "c1" } })
       if (url === "/api/admin/study/courses/c9") return json({ course: { id: "c9" } })
       if (/^\/api\/admin\/study\/courses\/c[19]\/modules$/.test(url)) return json({ module: { id: `m${n}` } }, 201)
-      if (/modules\/m\d+\/lessons/.test(url)) return json({ lesson: { id: `l${n}` } }, 201)
       if (url === "/api/admin/study/files/upload-url") {
         if (opts.failUploadUrlFor && body.filename === opts.failUploadUrlFor)
           return json({ error: "That file has no name." }, 400)
@@ -52,7 +53,8 @@ function stubFetch(opts: { failUploadUrlFor?: string; confirmStatus?: number } =
       return json({ error: "unexpected" }, 500)
     }),
   )
-  return calls
+  // Non-enumerable, so `expect(calls).toEqual([...])` still compares only the requests.
+  return Object.defineProperty(calls, "bodies", { value: bodies }) as string[] & { bodies: Record<string, unknown>[] }
 }
 
 function pick(files: File[], label = "Folder to add") {
@@ -108,10 +110,13 @@ describe("StudyUploader", () => {
       "POST /api/admin/study/courses",
       "PATCH /api/admin/study/courses/c1",
       "POST /api/admin/study/courses/c1/modules",
-      expect.stringMatching(/^POST \/api\/admin\/study\/modules\/m\d+\/lessons$/),
       "POST /api/admin/study/files/upload-url",
       expect.stringMatching(/^PATCH \/api\/admin\/study\/files\/f\d+$/),
     ])
+    expect(calls.some((c) => c.includes("/lessons"))).toBe(false)
+    const sent = calls.bodies.find((b) => b.url === "/api/admin/study/files/upload-url")!
+    expect(sent.module_id).toMatch(/^m\d+$/)
+    expect(sent).not.toHaveProperty("lesson_id")
     expect(uploadToSignedUrl).toHaveBeenCalledTimes(1)
     expect(refresh).toHaveBeenCalled()
   })
@@ -131,7 +136,7 @@ describe("StudyUploader", () => {
     const before = calls.length
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() => expect(calls.length).toBeGreaterThan(before))
-    // Only that one file is redone: no new course, module or lesson.
+    // Only that one file is redone: no new course or module.
     expect(calls.slice(before).every((c) => c.includes("/files/"))).toBe(true)
   })
 
