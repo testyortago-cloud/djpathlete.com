@@ -751,6 +751,11 @@ export const AUDIT_ACTIONS = [
     category: "admin_write",
     description: "Study file (or every waiting file in a course) sent to be read",
   },
+  {
+    slug: "study.loom_transcript_saved",
+    category: "admin_write",
+    description: "Loom transcript pasted and sent to be read",
+  },
 ] as const satisfies readonly AuditActionDef[]
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]["slug"]

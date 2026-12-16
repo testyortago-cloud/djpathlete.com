@@ -237,7 +237,7 @@ describe("study-files DAL: module and lesson links", () => {
     expect(rec.queries).toHaveLength(1)
   })
 
-  it("claim: one conditional update, scoped, only readable statuses, never Loom; answers the moved ids", async () => {
+  it("claim: one conditional update, scoped, only readable statuses; answers the moved ids", async () => {
     reply = () => ({ data: [{ id: F1 }], error: null })
     expect(await claimStudyFilesForProcessing(BIZ, [F1, FOREIGN])).toEqual([F1])
     expect(rec.queries).toHaveLength(1)
@@ -245,12 +245,18 @@ describe("study-files DAL: module and lesson links", () => {
     const q = rec.queries[0]
     expect(hasOp(q, "in", "id", [F1, FOREIGN])).toBe(true)
     expect(hasOp(q, "in", "status", ["uploaded", "failed", "unreadable"])).toBe(true)
-    expect(hasOp(q, "neq", "kind", "loom")).toBe(true)
     expect(firstArg(q, "update")).toMatchObject({ status: "processing", status_reason: null })
     const payload = firstArg(q, "update") as { processing_queued_at: unknown; processing_started_at: unknown }
     expect(typeof payload.processing_queued_at).toBe("string")
     // null, not now: the task stamps the start, and a reset start is what stops an older run's write.
     expect(payload.processing_started_at).toBeNull()
+  })
+
+  it("claim: the caller may widen the statuses it claims from (a new Loom transcript re-reads a ready Loom)", async () => {
+    reply = () => ({ data: [{ id: F1 }], error: null })
+    await claimStudyFilesForProcessing(BIZ, [F1], ["uploaded", "failed", "unreadable", "ready"])
+    expect(hasOp(rec.queries[0], "in", "status", ["uploaded", "failed", "unreadable", "ready"])).toBe(true)
+    expectAllScoped(rec.queries, BIZ)
   })
 
   it("claim: no ids makes no query", async () => {

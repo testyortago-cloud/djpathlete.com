@@ -22,8 +22,9 @@ function pointsAtDevClone(): boolean {
 /** Why this file cannot be sent to be read, in Darren's words; null when it can. */
 export function processRefusal(file: Pick<StudyFile, "kind" | "status">): string | null {
   if (file.status === "processing") return "This file is already being read."
-  // ponytail: no transcript column yet (P2.5 adds it); until then every Loom file is refused here.
-  if (file.kind === "loom") return "Paste the transcript first."
+  // A Loom is read from the transcript Darren pastes (PUT files/[id]/transcript). One still "uploaded" has none, so
+  // neither "Read files" nor Try again sends it; a failed or unreadable one has its transcript and can be re-read.
+  if (file.kind === "loom" && file.status === "uploaded") return "Paste the transcript first."
   if (file.status === "uploading") return "This file isn't uploaded yet."
   if (!STUDY_READABLE_FROM.includes(file.status)) return "This file has already been read."
   return null

@@ -88,7 +88,6 @@ describe("POST /files/[id]/process", () => {
     [{ status: "uploading" }, "This file isn't uploaded yet."],
     [{ status: "ready" }, "This file has already been read."],
     [{ kind: "loom" }, "Paste the transcript first."],
-    [{ kind: "loom", status: "failed" }, "Paste the transcript first."],
   ])("409s %o with a plain reason, claiming nothing", async (extra, message) => {
     getFileMock.mockResolvedValue(file(extra))
     const res = await postFile()
@@ -96,6 +95,13 @@ describe("POST /files/[id]/process", () => {
     expect(await errorOf(res)).toBe(message)
     expect(claimMock).not.toHaveBeenCalled()
     expect(enqueueMock).not.toHaveBeenCalled()
+  })
+
+  it.each(["failed", "unreadable"])("Try again on a %s Loom re-reads its saved transcript", async (status) => {
+    getFileMock.mockResolvedValue(file({ kind: "loom", status }))
+    expect((await postFile()).status).toBe(200)
+    expect(claimMock).toHaveBeenCalledWith(BIZ, [ID])
+    expect(enqueueMock).toHaveBeenCalledWith(BIZ, ID)
   })
 
   it.each(["uploaded", "failed", "unreadable"])("claims and enqueues a %s file, 200, and audits", async (status) => {
@@ -143,6 +149,7 @@ describe("POST /courses/[id]/process", () => {
   const F3 = "00000000-0000-0000-0000-0000000000a3"
   const F4 = "00000000-0000-0000-0000-0000000000a4"
   const F5 = "00000000-0000-0000-0000-0000000000a5"
+  const F6 = "00000000-0000-0000-0000-0000000000a6"
   beforeEach(() => {
     listFilesMock.mockResolvedValue([
       file({ id: ID, status: "uploaded" }),
@@ -162,7 +169,7 @@ describe("POST /courses/[id]/process", () => {
     expect(claimMock).not.toHaveBeenCalled()
   })
 
-  it("claims and enqueues only the eligible files (not ready, Loom or processing), answers the count, audits", async () => {
+  it("claims and enqueues only the eligible files (not ready, processing or a Loom with no transcript), answers the count, audits", async () => {
     const res = await postCourse()
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ queued: 2, failed: 0 })
@@ -176,6 +183,15 @@ describe("POST /courses/[id]/process", () => {
       outcome: "success",
       target: { type: "study_course", id: COURSE },
     })
+  })
+
+  it("sends a failed Loom (its transcript is saved) but not one still waiting for a transcript", async () => {
+    listFilesMock.mockResolvedValue([
+      file({ id: F4, kind: "loom", status: "uploaded" }),
+      file({ id: F6, kind: "loom", status: "failed" }),
+    ])
+    expect(await (await postCourse()).json()).toEqual({ queued: 1, failed: 0 })
+    expect(claimMock).toHaveBeenCalledWith(BIZ, [F6])
   })
 
   it("enqueues only what the claim actually moved", async () => {

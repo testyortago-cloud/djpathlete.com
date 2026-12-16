@@ -220,10 +220,15 @@ export const STUDY_READABLE_FROM: StudyFileStatus[] = ["uploaded", "failed", "un
 
 /**
  * Moves the given files to "processing" in ONE conditional update and answers the ids it actually moved. The
- * status filter is the claim: two clicks at once cannot both move the same file, so it is read once. Loom files
- * are never claimed (they have no transcript to read yet).
+ * status filter is the claim: two clicks at once cannot both move the same file, so it is read once. A Loom with
+ * no transcript is kept out by the callers (processRefusal); the transcript route claims from `ready` too, since a
+ * new paste replaces what was read.
  */
-export async function claimStudyFilesForProcessing(businessId: string, ids: string[]): Promise<string[]> {
+export async function claimStudyFilesForProcessing(
+  businessId: string,
+  ids: string[],
+  from: StudyFileStatus[] = STUDY_READABLE_FROM,
+): Promise<string[]> {
   if (!ids.length) return []
   const { data, error } = await getClient()
     .from("study_files")
@@ -237,8 +242,7 @@ export async function claimStudyFilesForProcessing(businessId: string, ids: stri
     })
     .eq("business_id", businessId)
     .in("id", ids)
-    .in("status", STUDY_READABLE_FROM)
-    .neq("kind", "loom")
+    .in("status", from)
     .select("id")
   if (error) fail("claimStudyFilesForProcessing", error)
   return ((data ?? []) as { id: string }[]).map((r) => r.id)
