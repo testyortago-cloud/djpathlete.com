@@ -3,6 +3,7 @@
 // components/admin/study/CourseStructure.tsx — a course's modules, their lessons and files, and the files that sit
 // outside any module. Drag (or keyboard) to reorder modules and lessons; rename in place; move or delete a file.
 import { Fragment, useEffect, useState, type ReactNode } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import {
@@ -205,6 +206,7 @@ export function CourseStructure({
     <FileRow
       key={f.id}
       file={f}
+      href={`/admin/study/courses/${courseId}/files/${f.id}`}
       modules={modules}
       lessons={lessons}
       onMove={(m, l) => void moveFile(f.id, m, l)}
@@ -348,6 +350,7 @@ function FileList({ children }: { children: ReactNode[] }) {
 
 function FileRow({
   file,
+  href,
   modules,
   lessons,
   onMove,
@@ -355,6 +358,8 @@ function FileRow({
   onRetry,
 }: {
   file: StudyFile
+  /** The source viewer; linked only once the file has been read. */
+  href: string
   modules: Mod[]
   lessons: Lesson[]
   onMove: (moduleId: string | null, lessonId: string | null) => void
@@ -370,7 +375,13 @@ function FileRow({
   return (
     <li className="flex items-center gap-3 px-4 py-2 text-sm">
       <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span className="min-w-0 flex-1 truncate">{file.original_name}</span>
+      {file.status === "ready" ? (
+        <Link href={href} className="min-w-0 flex-1 truncate text-primary underline-offset-2 hover:underline">
+          {file.original_name}
+        </Link>
+      ) : (
+        <span className="min-w-0 flex-1 truncate">{file.original_name}</span>
+      )}
       {file.size_bytes ? <span className="text-xs text-muted-foreground">{formatSize(file.size_bytes)}</span> : null}
       <span className="flex items-center gap-2">
         <DataTableBadge tone={status.tone}>{status.label}</DataTableBadge>

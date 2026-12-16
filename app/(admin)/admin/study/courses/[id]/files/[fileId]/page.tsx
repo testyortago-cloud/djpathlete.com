@@ -1,0 +1,36 @@
+import { notFound } from "next/navigation"
+import { z } from "zod"
+import { requirePermission } from "@/lib/permissions/guard"
+import { resolveAdminTenant } from "@/lib/tenancy/resolve"
+import { getStudyFile } from "@/lib/db/study-files"
+import { loadStudyFilePages } from "@/lib/study/file-pages"
+import { SourceViewer } from "@/components/admin/study/SourceViewer"
+
+export const metadata = { title: "File | Study | Admin | DJP Athlete" }
+
+export default async function AdminStudyFilePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string; fileId: string }>
+  searchParams: Promise<{ page?: string }>
+}) {
+  await requirePermission("study")
+  const { id, fileId } = await params
+  // A malformed id would reach Postgres as a uuid cast error (a 500); it names no file, so it is a 404.
+  if (!z.guid().safeParse(id).success || !z.guid().safeParse(fileId).success) notFound()
+  const { businessId } = await resolveAdminTenant()
+  const file = await getStudyFile(businessId, fileId)
+  if (!file || file.course_id !== id) notFound()
+  const data = await loadStudyFilePages(file)
+  const page = Number((await searchParams).page)
+
+  return (
+    <SourceViewer
+      courseId={id}
+      fileName={file.original_name}
+      data={data}
+      initialPage={Number.isInteger(page) && page > 0 ? page : null}
+    />
+  )
+}

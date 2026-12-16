@@ -131,6 +131,16 @@ describe("CourseStructure", () => {
     expect(screen.getByText("Waiting to be read")).toBeTruthy()
   })
 
+  it("a ready file's name links to its viewer; a file not read yet is plain text", () => {
+    stubFetch(() => undefined)
+    render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)
+    expect(screen.getByRole("link", { name: "intro.pdf" }).getAttribute("href")).toBe(
+      `/admin/study/courses/${C}/files/f1`,
+    )
+    expect(screen.queryByRole("link", { name: "squat-cues.pdf" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "loose.pdf" })).toBeNull()
+  })
+
   it("Move to… sends the chosen module and lesson", async () => {
     const calls = stubFetch(() => undefined)
     render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)
