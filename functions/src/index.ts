@@ -506,7 +506,8 @@ export const weekGenerationTask = onTaskDispatched(taskQueueOptions, async (req)
 // Enqueued by app/api/admin/study/{files,courses}/[id]/process (lib/ai-task-queue.ts enqueueStudyFileTask). One
 // attempt: a failed read is recorded on the row, and Darren presses Try again. Two at a time: a video read holds
 // a container for minutes. The core lives in study/process-file.ts so the dev-clone runner can run it too.
-// Secrets: only Supabase today; a reader that calls a model must add openrouterApiKey (secrets-binding test).
+// Secrets: the PDF and image readers call the vision model through OpenRouter only (no Anthropic key: a fallback
+// would hide an empty balance), so openrouterApiKey is bound (secrets-binding test).
 export const studyProcessFileTask = onTaskDispatched(
   {
     retryConfig: { maxAttempts: 1 },
@@ -514,7 +515,7 @@ export const studyProcessFileTask = onTaskDispatched(
     timeoutSeconds: TASK_FUNCTION_TIMEOUT_SECONDS,
     memory: "2GiB",
     region: "us-central1",
-    secrets: [supabaseUrl, supabaseServiceRoleKey],
+    secrets: [supabaseUrl, supabaseServiceRoleKey, openrouterApiKey],
   },
   async (req) => {
     const { businessId, fileId } = (req.data ?? {}) as { businessId?: unknown; fileId?: unknown }

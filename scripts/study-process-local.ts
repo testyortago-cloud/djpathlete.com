@@ -9,6 +9,7 @@ loadEnv({ path: ".env.local", quiet: true })
 
 import { createClient } from "@supabase/supabase-js"
 import { processStudyFile } from "../functions/src/study/process-file"
+import { initStudyStorageForScript } from "../functions/src/study/output"
 
 const DEV_HOST = "anjvztjiokcgiyhobknq.supabase.co"
 
@@ -28,6 +29,14 @@ async function main() {
   const at = process.argv.indexOf("--file")
   const fileId = at === -1 ? null : process.argv[at + 1]
   if (at !== -1 && !fileId) throw new Error("--file needs a file id")
+
+  // The readers write pages.json and page pictures to the same bucket the uploads went to.
+  const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_KEY
+  const bucket = process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
+  if (!serviceAccount || !bucket) {
+    throw new Error("FIREBASE_SERVICE_ACCOUNT_KEY and NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET must be set in .env.local")
+  }
+  initStudyStorageForScript(serviceAccount, bucket)
 
   const db = createClient(url, key)
   let query = db.from("study_files").select("id, business_id, original_name").eq("status", "processing")

@@ -1,54 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import type { SupabaseClient } from "@supabase/supabase-js"
 import { processStudyFile, type StudyReader } from "../study/process-file.js"
 import { StudyReadError } from "../study/failure-reason.js"
+import { fakeDb } from "./study-fakes.js"
 
 const BIZ = "22222222-2222-2222-2222-222222222222"
 const OTHER = "33333333-3333-3333-3333-333333333333"
 const FILE = "00000000-0000-0000-0000-0000000000f1"
-
-type Call = { table: string; op: string; payload?: unknown; filters: [string, string, unknown][] }
-
-/**
- * A Supabase stand-in that records every call with its arguments AND keeps the one row as state: filters are
- * applied (eq, is), an update changes the row only when its filters match, and update().select() answers the rows
- * it changed. So the start stamp and the token-guarded final write behave as they would in Postgres.
- */
-function fakeDb(initial: Record<string, unknown> | null) {
-  const calls: Call[] = []
-  const state = { row: initial }
-  const client = {
-    from(table: string) {
-      const call: Call = { table, op: "", filters: [] }
-      calls.push(call)
-      const hit = () =>
-        state.row && call.filters.every(([op, col, val]) => (op === "eq" || op === "is") && state.row![col] === val)
-          ? state.row
-          : null
-      const b = {
-        select: () => ((call.op ||= "select"), b),
-        update: (payload: unknown) => ((call.op = "update"), (call.payload = payload), b),
-        eq: (col: string, val: unknown) => (call.filters.push(["eq", col, val]), b),
-        is: (col: string, val: unknown) => (call.filters.push(["is", col, val]), b),
-        maybeSingle: async () => ({ data: hit() ? { ...hit() } : null, error: null }),
-        then: (res: (v: unknown) => unknown) => {
-          const r = hit()
-          if (r && call.op === "update") Object.assign(r, call.payload)
-          return Promise.resolve({ data: r ? [{ id: r.id }] : [], error: null }).then(res)
-        },
-      }
-      return b
-    },
-  }
-  return {
-    client: client as unknown as SupabaseClient,
-    calls,
-    state,
-    writes: () => calls.filter((c) => c.op === "update"),
-    /** The write that records the outcome (the last one; the first stamps processing_started_at). */
-    final: () => calls.filter((c) => c.op === "update").at(-1)!,
-  }
-}
 
 const row = (extra: Record<string, unknown> = {}) => ({
   id: FILE,
@@ -223,5 +180,41 @@ describe("processStudyFile", () => {
     expect(await run(db, { pdf: reader })).toBe("skipped")
     expect(db.state.row).toMatchObject({ status: "processing", processing_started_at: null })
     expect(db.state.row!.processed_at).toBeUndefined()
+  })
+
+  it("an image is unreadable only under 5 words", async () => {
+    const db = fakeDb(row({ kind: "image" }))
+    expect(await run(db, { image: async () => ({ words: 4, pageCount: 1 }) })).toBe("unreadable")
+    const db2 = fakeDb(row({ kind: "image" }))
+    expect(await run(db2, { image: async () => ({ words: 5, pageCount: 1 }) })).toBe("ready")
+    // The 50-word bar still holds for every other kind.
+    const db3 = fakeDb(row())
+    expect(await run(db3, { pdf: async () => ({ words: 5, pageCount: 1 }) })).toBe("unreadable")
+  })
+
+  it("writes the reader's page count in the token-guarded final write", async () => {
+    const db = fakeDb(row())
+    await run(db, { pdf: async () => ({ words: 200, pageCount: 7 }) })
+    const [stamp, outcome] = db.writes()
+    const token = (stamp.payload as { processing_started_at: string }).processing_started_at
+    expect(outcome.payload).toMatchObject({ status: "ready", page_count: 7 })
+    expect(outcome.filters).toEqual(
+      expect.arrayContaining([
+        ["eq", "business_id", BIZ],
+        ["eq", "id", FILE],
+        ["eq", "status", "processing"],
+        ["eq", "processing_started_at", token],
+      ]),
+    )
+    expect(db.state.row).toMatchObject({ page_count: 7 })
+  })
+
+  it("a document's null page count is written as null; a failed read leaves page_count alone", async () => {
+    const db = fakeDb(row({ kind: "document", page_count: 3 }))
+    await run(db, { document: async () => ({ words: 200, pageCount: null }) })
+    expect(db.final().payload).toMatchObject({ page_count: null })
+    const db2 = fakeDb(row({ page_count: 3 }))
+    await run(db2, { pdf: async () => Promise.reject(new Error("x")) })
+    expect(db2.final().payload).not.toHaveProperty("page_count")
   })
 })

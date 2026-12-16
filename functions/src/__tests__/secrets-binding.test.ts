@@ -160,6 +160,12 @@ describe("functions/src/index.ts — every model-calling function binds OPENROUT
     ).toEqual([])
   })
 
+  it("binds openrouterApiKey on studyProcessFileTask (its readers call the vision model, OpenRouter only)", () => {
+    const study = arrays.filter((a) => a.owner === "studyProcessFileTask")
+    expect(study, "could not find studyProcessFileTask's secrets literal").not.toHaveLength(0)
+    expect(study.some((a) => a.tokens.includes("openrouterApiKey"))).toBe(true)
+  })
+
   it("parses a realistic number of secrets arrays (guards the parser itself)", () => {
     // A parsing bug that found nothing would make the check above pass on an
     // empty list. index.ts has ~80 `secrets:` options and ~60 of them are

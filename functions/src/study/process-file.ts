@@ -19,13 +19,28 @@ export interface StudyFileRow {
   mime: string | null
 }
 
-/** A reader writes its own outputs and answers how many words it found. */
-export type StudyReader = (ctx: { supabase: SupabaseClient; file: StudyFileRow }) => Promise<{ words: number }>
+/**
+ * A reader writes its own outputs (study/<biz>/<course>/<file>/pages.json and pages/<n>.webp) and answers how many
+ * words it found, and how many pages the file has (null when pages do not apply, e.g. a Word document).
+ */
+export type StudyReader = (ctx: {
+  supabase: SupabaseClient
+  file: StudyFileRow
+}) => Promise<{ words: number; pageCount?: number | null }>
 
-/** Filled by P2.2+ (PDF, document, image, video, Loom). Empty: every kind fails as "can't be read yet". */
-export const STUDY_READERS: Partial<Record<StudyFileKind, StudyReader>> = {}
+/**
+ * Video (P2.4) and Loom (P2.5) come later: until then they fail as "can't be read yet". Imported on use, so the
+ * core (and its tests) never load mupdf's WebAssembly unless a PDF is actually being read.
+ */
+export const STUDY_READERS: Partial<Record<StudyFileKind, StudyReader>> = {
+  pdf: async (ctx) => (await import("./read-pdf.js")).readPdf(ctx),
+  document: async (ctx) => (await import("./read-docx.js")).readDocument(ctx),
+  image: async (ctx) => (await import("./read-image.js")).readImage(ctx),
+}
 
 export const MIN_READABLE_WORDS = 50
+/** A screenshot of a diagram can be short: an image is unreadable only when the model found almost nothing. */
+export const MIN_READABLE_IMAGE_WORDS = 5
 export const NO_READER = "This kind of file can't be read yet."
 export const NO_TEXT = "We couldn't find readable text in this file."
 
@@ -70,14 +85,17 @@ export async function processStudyFile(
 
   let outcome: Exclude<StudyOutcome, "skipped">
   let reason: string | null
+  let pageCount: number | null | undefined
   const reader = readers[file.kind]
   if (!reader) {
     outcome = "failed"
     reason = NO_READER
   } else {
     try {
-      const { words } = await reader({ supabase, file })
-      ;[outcome, reason] = words < MIN_READABLE_WORDS ? ["unreadable", NO_TEXT] : ["ready", null]
+      const result = await reader({ supabase, file })
+      pageCount = result.pageCount
+      const min = file.kind === "image" ? MIN_READABLE_IMAGE_WORDS : MIN_READABLE_WORDS
+      ;[outcome, reason] = result.words < min ? ["unreadable", NO_TEXT] : ["ready", null]
     } catch (err) {
       console.error(`[study] reading file ${fileId} failed`, err)
       outcome = "failed"
@@ -87,7 +105,13 @@ export async function processStudyFile(
 
   const write = await supabase
     .from("study_files")
-    .update({ status: outcome, status_reason: reason, processed_at: new Date().toISOString() })
+    .update({
+      status: outcome,
+      status_reason: reason,
+      processed_at: new Date().toISOString(),
+      // Only a read that finished says how many pages there are; a failed one leaves the column alone.
+      ...(pageCount !== undefined ? { page_count: pageCount } : {}),
+    })
     .eq("business_id", businessId)
     .eq("id", fileId)
     .eq("status", "processing")
