@@ -217,7 +217,11 @@ export const AUDIT_ACTIONS = [
   // the only thing in this deployment that watches for trouble without being
   // asked. Calendly disables a subscription after 24h of failed deliveries, so
   // this is the window in which someone has to notice.
-  { slug: "booking.tenant_unresolved", category: "automation", description: "A booking delivery's tenant could not be resolved" },
+  {
+    slug: "booking.tenant_unresolved",
+    category: "automation",
+    description: "A booking delivery's tenant could not be resolved",
+  },
   { slug: "booking.created", category: "commerce", description: "Booking created" },
   { slug: "booking.rescheduled", category: "commerce", description: "Booking rescheduled" },
   { slug: "booking.cancelled", category: "commerce", description: "Booking cancelled" },
@@ -742,6 +746,11 @@ export const AUDIT_ACTIONS = [
   { slug: "study.course_deleted", category: "admin_write", description: "Study course deleted" },
   { slug: "study.file_uploaded", category: "admin_write", description: "Study file uploaded or Loom link added" },
   { slug: "study.file_deleted", category: "admin_write", description: "Study file deleted" },
+  {
+    slug: "study.file_processing_started",
+    category: "admin_write",
+    description: "Study file (or every waiting file in a course) sent to be read",
+  },
 ] as const satisfies readonly AuditActionDef[]
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]["slug"]

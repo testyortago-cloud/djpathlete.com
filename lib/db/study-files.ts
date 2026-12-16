@@ -23,6 +23,8 @@ export interface StudyFile {
   status: StudyFileStatus
   status_reason: string | null
   processed_at: string | null
+  /** Set when a read is sent off; the stale-file reaper fails a read older than 40 minutes. */
+  processing_started_at: string | null
   created_at: string
 }
 
@@ -49,6 +51,7 @@ export interface StudyFilePatch {
   page_count?: number | null
   duration_seconds?: number | null
   processed_at?: string | null
+  processing_started_at?: string | null
   module_id?: string | null
   lesson_id?: string | null
   storage_path?: string | null
@@ -207,4 +210,26 @@ export async function deleteStudyFile(businessId: string, id: string): Promise<s
     .maybeSingle()
   if (error) fail("deleteStudyFile", error)
   return (data as { storage_path: string | null } | null)?.storage_path ?? null
+}
+
+/** Statuses a file can be sent to be read from. */
+export const STUDY_READABLE_FROM: StudyFileStatus[] = ["uploaded", "failed", "unreadable"]
+
+/**
+ * Moves the given files to "processing" in ONE conditional update and answers the ids it actually moved. The
+ * status filter is the claim: two clicks at once cannot both move the same file, so it is read once. Loom files
+ * are never claimed (they have no transcript to read yet).
+ */
+export async function claimStudyFilesForProcessing(businessId: string, ids: string[]): Promise<string[]> {
+  if (!ids.length) return []
+  const { data, error } = await getClient()
+    .from("study_files")
+    .update({ status: "processing", status_reason: null, processing_started_at: new Date().toISOString() })
+    .eq("business_id", businessId)
+    .in("id", ids)
+    .in("status", STUDY_READABLE_FROM)
+    .neq("kind", "loom")
+    .select("id")
+  if (error) fail("claimStudyFilesForProcessing", error)
+  return ((data ?? []) as { id: string }[]).map((r) => r.id)
 }

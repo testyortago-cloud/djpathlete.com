@@ -25,6 +25,7 @@ import {
   createStudyFile,
   updateStudyFile,
   deleteStudyFile,
+  claimStudyFilesForProcessing,
 } from "@/lib/db/study-files"
 
 beforeEach(() => {
@@ -234,5 +235,23 @@ describe("study-files DAL: module and lesson links", () => {
     rec.queries.length = 0
     await updateStudyFile(BIZ, F1, { status: "ready" })
     expect(rec.queries).toHaveLength(1)
+  })
+
+  it("claim: one conditional update, scoped, only readable statuses, never Loom; answers the moved ids", async () => {
+    reply = () => ({ data: [{ id: F1 }], error: null })
+    expect(await claimStudyFilesForProcessing(BIZ, [F1, FOREIGN])).toEqual([F1])
+    expect(rec.queries).toHaveLength(1)
+    expectAllScoped(rec.queries, BIZ)
+    const q = rec.queries[0]
+    expect(hasOp(q, "in", "id", [F1, FOREIGN])).toBe(true)
+    expect(hasOp(q, "in", "status", ["uploaded", "failed", "unreadable"])).toBe(true)
+    expect(hasOp(q, "neq", "kind", "loom")).toBe(true)
+    expect(firstArg(q, "update")).toMatchObject({ status: "processing", status_reason: null })
+    expect(typeof (firstArg(q, "update") as { processing_started_at: unknown }).processing_started_at).toBe("string")
+  })
+
+  it("claim: no ids makes no query", async () => {
+    expect(await claimStudyFilesForProcessing(BIZ, [])).toEqual([])
+    expect(rec.queries).toHaveLength(0)
   })
 })

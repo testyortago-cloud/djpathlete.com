@@ -2,7 +2,7 @@ import { getFunctions } from "firebase-admin/functions"
 import { getAdminApp } from "@/lib/firebase-admin"
 
 /**
- * Cloud Tasks queues for the two long-running generation handlers.
+ * Cloud Tasks queues for the two long-running generation handlers (and, below, Study file reads).
  *
  * WHY THESE EXIST AT ALL: a Firestore `onDocumentCreated` trigger is capped at
  * 540s and the deploy rejects anything higher, so a generation that needs more
@@ -52,16 +52,25 @@ const DISPATCH_DEADLINE_SECONDS = 1800
  * the extra permission.
  */
 export async function enqueueGenerationTask(queue: GenerationQueue, jobId: string): Promise<void> {
+  await enqueue(queue, { jobId })
+}
+
+/** Queue for reading one Study file: functions/src/index.ts `studyProcessFileTask`. */
+export const STUDY_QUEUE = "studyProcessFileTask"
+
+/** Hand one Study file to its queue. Throws like enqueueGenerationTask; the caller marks the file failed. */
+export async function enqueueStudyFileTask(businessId: string, fileId: string): Promise<void> {
+  await enqueue(STUDY_QUEUE, { businessId, fileId })
+}
+
+async function enqueue<T extends Record<string, string>>(queue: string, data: T): Promise<void> {
   getAdminApp()
   const uriBase = process.env.FIREBASE_GENERATION_TASK_URI_BASE?.replace(/\/+$/, "")
 
   await getFunctions()
-    .taskQueue<{ jobId: string }>(queue)
-    .enqueue(
-      { jobId },
-      {
-        dispatchDeadlineSeconds: DISPATCH_DEADLINE_SECONDS,
-        ...(uriBase ? { uri: `${uriBase}/${queue}` } : {}),
-      },
-    )
+    .taskQueue<T>(queue)
+    .enqueue(data, {
+      dispatchDeadlineSeconds: DISPATCH_DEADLINE_SECONDS,
+      ...(uriBase ? { uri: `${uriBase}/${queue}` } : {}),
+    })
 }

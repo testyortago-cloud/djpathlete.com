@@ -22,6 +22,7 @@ describe("toStudyFileView", () => {
       status: "failed",
       status_reason: "Damaged",
       processed_at: null,
+      processing_started_at: null,
       created_at: "2026-12-15T00:00:00Z",
     }
     expect(toStudyFileView(row)).toEqual({

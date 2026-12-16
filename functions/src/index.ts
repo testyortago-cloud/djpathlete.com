@@ -502,6 +502,33 @@ export const weekGenerationTask = onTaskDispatched(taskQueueOptions, async (req)
   await handleWeekGeneration(jobId, TASK_TRIGGER_BUDGET_MS)
 })
 
+// ─── Study: read one course file ────────────────────────────────────────────
+// Enqueued by app/api/admin/study/{files,courses}/[id]/process (lib/ai-task-queue.ts enqueueStudyFileTask). One
+// attempt: a failed read is recorded on the row, and Darren presses Try again. Two at a time: a video read holds
+// a container for minutes. The core lives in study/process-file.ts so the dev-clone runner can run it too.
+// Secrets: only Supabase today; a reader that calls a model must add openrouterApiKey (secrets-binding test).
+export const studyProcessFileTask = onTaskDispatched(
+  {
+    retryConfig: { maxAttempts: 1 },
+    rateLimits: { maxConcurrentDispatches: 2 },
+    timeoutSeconds: TASK_FUNCTION_TIMEOUT_SECONDS,
+    memory: "2GiB",
+    region: "us-central1",
+    secrets: [supabaseUrl, supabaseServiceRoleKey],
+  },
+  async (req) => {
+    const { businessId, fileId } = (req.data ?? {}) as { businessId?: unknown; fileId?: unknown }
+    if (typeof businessId !== "string" || !businessId || typeof fileId !== "string" || !fileId) {
+      console.error("[studyProcessFileTask] task payload needs businessId and fileId — dropping")
+      return
+    }
+    const { getSupabase } = await import("./lib/supabase.js")
+    const { processStudyFile } = await import("./study/process-file.js")
+    const outcome = await processStudyFile(getSupabase(), { businessId, fileId })
+    console.log(`[studyProcessFileTask] ${fileId}: ${outcome}`)
+  },
+)
+
 export const aiCoach = onDocumentCreated(
   {
     document: "ai_jobs/{jobId}",
@@ -2611,7 +2638,10 @@ export const reapStaleAiJobsCron = onSchedule(
     const runId = await logCronStart(supabase, "reapStaleAiJobsCron")
     try {
       const result = await reapStaleAiJobs()
-      await logCronEnd(supabase, runId, "success", result as unknown as Record<string, unknown>)
+      // Study files stuck in "processing" (a dead task) ride the same schedule rather than a cron of their own.
+      const { reapStaleStudyFiles } = await import("./study/reap-stale.js")
+      const study = await reapStaleStudyFiles(supabase)
+      await logCronEnd(supabase, runId, "success", { ...result, study } as unknown as Record<string, unknown>)
       console.log("[reapStaleAiJobsCron]", result)
     } catch (err) {
       await logCronEnd(supabase, runId, "failed", { message: (err as Error).message })
@@ -2669,7 +2699,6 @@ export const bookkeepingPayoutSyncCron = onSchedule(
     }
   },
 )
-
 
 // ─── Client messaging: delayed unread-message email (every 5 minutes) ────────
 // POSTs to /api/admin/internal/messaging-notify, which emails a recipient only

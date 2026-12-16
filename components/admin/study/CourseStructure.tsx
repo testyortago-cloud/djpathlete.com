@@ -2,7 +2,7 @@
 
 // components/admin/study/CourseStructure.tsx — a course's modules, their lessons and files, and the files that sit
 // outside any module. Drag (or keyboard) to reorder modules and lessons; rename in place; move or delete a file.
-import { Fragment, useState, type ReactNode } from "react"
+import { Fragment, useEffect, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import {
@@ -22,7 +22,16 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
-import { File as FileIcon, FileText, FolderInput, GripVertical, Image as ImageIcon, Plus, Video } from "lucide-react"
+import {
+  File as FileIcon,
+  FileText,
+  FolderInput,
+  GripVertical,
+  Image as ImageIcon,
+  Plus,
+  RotateCcw,
+  Video,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { DataTableBadge, type DataTableBadgeTone } from "@/components/ui/data-table"
@@ -80,6 +89,14 @@ export function CourseStructure({
     setLessons(initialLessons)
     setFiles(initialFiles)
   }
+
+  // While anything is being read, pull fresh statuses every 5 s; stop as soon as nothing is.
+  const anyReading = files.some((f) => f.status === "processing")
+  useEffect(() => {
+    if (!anyReading) return
+    const timer = setInterval(() => router.refresh(), 5000)
+    return () => clearInterval(timer)
+  }, [anyReading, router])
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -175,6 +192,15 @@ export function CourseStructure({
     }
   }
 
+  async function retryFile(id: string) {
+    try {
+      await studyApi(`${STUDY_API}/files/${id}/process`, "POST")
+      setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, status: "processing", status_reason: null } : f)))
+    } catch (err) {
+      toast.error(messageOf(err))
+    }
+  }
+
   const fileRow = (f: StudyFile) => (
     <FileRow
       key={f.id}
@@ -183,6 +209,7 @@ export function CourseStructure({
       lessons={lessons}
       onMove={(m, l) => void moveFile(f.id, m, l)}
       onDelete={() => deleteFile(f.id)}
+      onRetry={() => retryFile(f.id)}
     />
   )
   const loose = files.filter((f) => !f.module_id)
@@ -325,13 +352,18 @@ function FileRow({
   lessons,
   onMove,
   onDelete,
+  onRetry,
 }: {
   file: StudyFile
   modules: Mod[]
   lessons: Lesson[]
   onMove: (moduleId: string | null, lessonId: string | null) => void
   onDelete: () => Promise<void>
+  onRetry: () => Promise<void>
 }) {
+  const [retrying, setRetrying] = useState(false)
+  // Loom has no transcript to read yet (P2.5), so no button for it.
+  const canRetry = (file.status === "failed" || file.status === "unreadable") && file.kind !== "loom"
   const Icon = KIND_ICON[file.kind] ?? FileIcon
   const status = STATUS[file.status]
   const showReason = (file.status === "failed" || file.status === "unreadable") && file.status_reason
@@ -344,6 +376,21 @@ function FileRow({
         <DataTableBadge tone={status.tone}>{status.label}</DataTableBadge>
         {showReason && <span className="text-xs text-muted-foreground">{file.status_reason}</span>}
       </span>
+      {canRetry && (
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={`Try again: ${file.original_name}`}
+          disabled={retrying}
+          onClick={async () => {
+            setRetrying(true)
+            await onRetry()
+            setRetrying(false)
+          }}
+        >
+          <RotateCcw className="size-4" /> Try again
+        </Button>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="sm" aria-label={`Move ${file.original_name}`} className="text-muted-foreground">

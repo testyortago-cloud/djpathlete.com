@@ -1,0 +1,77 @@
+// functions/src/study/process-file.ts — read one Study file and record how it went. The Cloud Tasks function
+// (studyProcessFileTask) and the dev-clone runner (scripts/study-process-local.ts) both call this, with their own
+// Supabase client: deployed functions read PRODUCTION, so dev can only exercise this core through the runner.
+import type { SupabaseClient } from "@supabase/supabase-js"
+import { studyFailureReason } from "./failure-reason.js"
+
+/** TWIN of StudyFileKind in lib/validators/study.ts (functions/ cannot import lib/). Keep the two identical. */
+export type StudyFileKind = "pdf" | "document" | "image" | "video" | "loom"
+
+export interface StudyFileRow {
+  id: string
+  business_id: string
+  course_id: string
+  kind: StudyFileKind
+  status: string
+  storage_path: string | null
+  source_url: string | null
+  original_name: string
+  mime: string | null
+}
+
+/** A reader writes its own outputs and answers how many words it found. */
+export type StudyReader = (ctx: { supabase: SupabaseClient; file: StudyFileRow }) => Promise<{ words: number }>
+
+/** Filled by P2.2+ (PDF, document, image, video, Loom). Empty: every kind fails as "can't be read yet". */
+export const STUDY_READERS: Partial<Record<StudyFileKind, StudyReader>> = {}
+
+export const MIN_READABLE_WORDS = 50
+export const NO_READER = "This kind of file can't be read yet."
+export const NO_TEXT = "We couldn't find readable text in this file."
+
+export type StudyOutcome = "ready" | "unreadable" | "failed" | "skipped"
+
+export async function processStudyFile(
+  supabase: SupabaseClient,
+  { businessId, fileId }: { businessId: string; fileId: string },
+  readers: Partial<Record<StudyFileKind, StudyReader>> = STUDY_READERS,
+): Promise<StudyOutcome> {
+  const { data, error } = await supabase
+    .from("study_files")
+    .select("id, business_id, course_id, kind, status, storage_path, source_url, original_name, mime")
+    .eq("id", fileId)
+    .maybeSingle()
+  if (error) throw new Error(`[study] could not read file ${fileId}: ${error.message}`)
+  const file = data as StudyFileRow | null
+  if (!file || file.business_id !== businessId) {
+    // Never touch another business's row: a task naming the wrong business is dropped, not "corrected".
+    console.log(`[study] file ${fileId} not found in business ${businessId}, skipping`)
+    return "skipped"
+  }
+  if (file.status !== "processing") return "skipped" // a duplicate task, or one Darren already retried
+
+  let outcome: Exclude<StudyOutcome, "skipped">
+  let reason: string | null
+  const reader = readers[file.kind]
+  if (!reader) {
+    outcome = "failed"
+    reason = NO_READER
+  } else {
+    try {
+      const { words } = await reader({ supabase, file })
+      ;[outcome, reason] = words < MIN_READABLE_WORDS ? ["unreadable", NO_TEXT] : ["ready", null]
+    } catch (err) {
+      console.error(`[study] reading file ${fileId} failed`, err)
+      outcome = "failed"
+      reason = studyFailureReason(err)
+    }
+  }
+
+  const write = await supabase
+    .from("study_files")
+    .update({ status: outcome, status_reason: reason, processed_at: new Date().toISOString() })
+    .eq("business_id", businessId)
+    .eq("id", fileId)
+  if (write.error) throw new Error(`[study] could not record ${outcome} for file ${fileId}: ${write.error.message}`)
+  return outcome
+}

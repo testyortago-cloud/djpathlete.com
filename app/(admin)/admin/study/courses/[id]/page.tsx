@@ -11,6 +11,7 @@ import { CourseHeader } from "@/components/admin/study/CourseHeader"
 import { CourseStructure } from "@/components/admin/study/CourseStructure"
 import { StudyUploader } from "@/components/admin/study/StudyUploader"
 import { toStudyFileView } from "@/lib/study/file-view"
+import { processRefusal } from "@/lib/study/start-processing"
 
 export const metadata = { title: "Course | Study | Admin | DJP Athlete" }
 
@@ -30,7 +31,11 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
 
   return (
     <div className="space-y-6">
-      <CourseHeader course={course} fileCount={files.length} />
+      <CourseHeader
+        course={course}
+        fileCount={files.length}
+        readableCount={files.filter((f) => !processRefusal(f)).length}
+      />
       <CourseStructure
         courseId={course.id}
         modules={modules.map(({ id, title }) => ({ id, title }))}

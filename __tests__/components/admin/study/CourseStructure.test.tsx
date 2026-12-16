@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ReactNode } from "react"
 
@@ -9,7 +9,8 @@ vi.mock("sonner", () => ({
   toast: { success: (...a: unknown[]) => toastSuccess(...a), error: (...a: unknown[]) => toastError(...a) },
 }))
 const push = vi.fn()
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push }) }))
+const refresh = vi.fn()
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push }) }))
 
 // Dragging cannot be done in jsdom, so each DndContext hands its onDragEnd to the test, keyed by its id.
 const dragEnd = new Map<string, (e: unknown) => void>()
@@ -213,7 +214,7 @@ describe("CourseHeader", () => {
 
   it("the delete-course confirm says how many files go with it", async () => {
     const calls = stubFetch(() => new Response(null, { status: 204 }))
-    render(<CourseHeader course={course} fileCount={3} />)
+    render(<CourseHeader course={course} fileCount={3} readableCount={0} />)
     fireEvent.click(screen.getByRole("button", { name: "Delete course" }))
     const dialog = await screen.findByRole("alertdialog")
     expect(dialog.textContent).toContain("This deletes the course and all 3 files in it. This can't be undone.")
@@ -224,7 +225,7 @@ describe("CourseHeader", () => {
 
   it("a body-area chip saves straight away", async () => {
     const calls = stubFetch(() => new Response(JSON.stringify({ course }), { status: 200 }))
-    render(<CourseHeader course={course} fileCount={0} />)
+    render(<CourseHeader course={course} fileCount={0} readableCount={0} />)
     const hip = screen.getByRole("button", { name: "Hip and groin" })
     expect(hip.getAttribute("aria-pressed")).toBe("false")
     fireEvent.click(hip)
@@ -239,7 +240,7 @@ describe("CourseHeader", () => {
 
   it("with no files the delete-course sentence does not count them", async () => {
     stubFetch(() => undefined)
-    render(<CourseHeader course={course} fileCount={0} />)
+    render(<CourseHeader course={course} fileCount={0} readableCount={0} />)
     fireEvent.click(screen.getByRole("button", { name: "Delete course" }))
     const dialog = await screen.findByRole("alertdialog")
     expect(dialog.textContent).toContain("This deletes the course. This can't be undone.")
@@ -252,7 +253,7 @@ describe("CourseHeader", () => {
       "fetch",
       vi.fn(() => new Promise<Response>((r) => (finish = r))),
     )
-    render(<CourseHeader course={course} fileCount={0} />)
+    render(<CourseHeader course={course} fileCount={0} readableCount={0} />)
     fireEvent.click(screen.getByRole("button", { name: "Hip and groin" }))
     const chip = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement
     expect(chip("Shoulder").disabled).toBe(true)
@@ -263,7 +264,7 @@ describe("CourseHeader", () => {
 
   it("Escape cancels an edit, even when the box's blur fires as it is removed", async () => {
     const calls = stubFetch(() => undefined)
-    render(<CourseHeader course={course} fileCount={0} />)
+    render(<CourseHeader course={course} fileCount={0} readableCount={0} />)
     fireEvent.click(screen.getByRole("button", { name: /Course name: AI Injuries/ }))
     const input = screen.getByLabelText("Course name")
     fireEvent.change(input, { target: { value: "Typed by mistake" } })
@@ -276,5 +277,104 @@ describe("CourseHeader", () => {
     expect(calls).toHaveLength(0)
     expect(screen.getByText("AI Injuries")).toBeTruthy()
     expect(screen.queryByText("Typed by mistake")).toBeNull()
+  })
+})
+
+describe("Reading files", () => {
+  const course: StudyCourse = {
+    id: C,
+    business_id: "b",
+    title: "AI Injuries",
+    source: null,
+    notes: null,
+    body_areas: [],
+    terms_ok_at: null,
+    created_by: null,
+    created_at: "2026-12-15T00:00:00Z",
+    updated_at: "2026-12-15T00:00:00Z",
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("'Read files' shows only when a file can be read, posts the course, says how many and refreshes", async () => {
+    const calls = stubFetch(() => new Response(JSON.stringify({ queued: 3, failed: 0 }), { status: 200 }))
+    const { rerender } = render(<CourseHeader course={course} fileCount={4} readableCount={0} />)
+    expect(screen.queryByRole("button", { name: /Read files/ })).toBeNull()
+    rerender(<CourseHeader course={course} fileCount={4} readableCount={3} />)
+    fireEvent.click(screen.getByRole("button", { name: /Read files/ }))
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Reading 3 files…"))
+    expect(calls).toEqual([{ method: "POST", url: `/api/admin/study/courses/${C}/process`, body: undefined }])
+    expect(refresh).toHaveBeenCalled()
+  })
+
+  it("'Read files' shows the route's error", async () => {
+    stubFetch(
+      () =>
+        new Response(JSON.stringify({ error: "We couldn't start reading this file. Press Try again." }), {
+          status: 502,
+        }),
+    )
+    render(<CourseHeader course={course} fileCount={1} readableCount={1} />)
+    fireEvent.click(screen.getByRole("button", { name: /Read files/ }))
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith("We couldn't start reading this file. Press Try again."),
+    )
+  })
+
+  it("'Try again' on failed and unreadable rows only, not on Loom; it posts the file and shows Reading…", async () => {
+    const calls = stubFetch(() => new Response(JSON.stringify({ status: "processing" }), { status: 200 }))
+    render(
+      <CourseStructure
+        courseId={C}
+        modules={[]}
+        lessons={[]}
+        files={[
+          f("a", "bad.pdf", null, null, { status: "failed", status_reason: "This file is damaged." }),
+          f("b", "blank.pdf", null, null, { status: "unreadable" }),
+          f("c", "fine.pdf", null, null, { status: "ready" }),
+          f("d", "talk.webloc", null, null, { status: "failed", kind: "loom" }),
+          f("e", "new.pdf", null, null, { status: "uploaded" }),
+        ]}
+      />,
+    )
+    const buttons = screen.getAllByRole("button", { name: /Try again/ })
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Try again: bad.pdf", "Try again: blank.pdf"])
+    fireEvent.click(buttons[0])
+    await waitFor(() =>
+      expect(calls).toEqual([{ method: "POST", url: "/api/admin/study/files/a/process", body: undefined }]),
+    )
+    await waitFor(() => expect(screen.getByText("Reading…")).toBeTruthy())
+    expect(screen.queryByText("This file is damaged.")).toBeNull()
+  })
+
+  it("refreshes every 5 s while a file is being read, and stops when none is", async () => {
+    vi.useFakeTimers()
+    stubFetch(() => undefined)
+    const reading = [f("a", "a.pdf", null, null, { status: "processing" })]
+    const { rerender } = render(<CourseStructure courseId={C} modules={[]} lessons={[]} files={reading} />)
+    expect(refresh).not.toHaveBeenCalled()
+    act(() => vi.advanceTimersByTime(5000))
+    expect(refresh).toHaveBeenCalledTimes(1)
+    act(() => vi.advanceTimersByTime(5000))
+    expect(refresh).toHaveBeenCalledTimes(2)
+    rerender(
+      <CourseStructure
+        courseId={C}
+        modules={[]}
+        lessons={[]}
+        files={[f("a", "a.pdf", null, null, { status: "ready" })]}
+      />,
+    )
+    act(() => vi.advanceTimersByTime(20000))
+    expect(refresh).toHaveBeenCalledTimes(2)
+  })
+
+  it("does not refresh when nothing is being read", () => {
+    vi.useFakeTimers()
+    render(<CourseStructure courseId={C} modules={[]} lessons={[]} files={[f("a", "a.pdf", null, null)]} />)
+    act(() => vi.advanceTimersByTime(20000))
+    expect(refresh).not.toHaveBeenCalled()
   })
 })

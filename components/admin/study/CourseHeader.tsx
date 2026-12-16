@@ -6,7 +6,7 @@ import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { ArrowLeft, Trash2 } from "lucide-react"
+import { ArrowLeft, BookOpenText, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDelete, InlineText } from "@/components/admin/study/inline-controls"
 import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
@@ -16,13 +16,36 @@ import { cn } from "@/lib/utils"
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 
-export function CourseHeader({ course, fileCount }: { course: StudyCourse; fileCount: number }) {
+export function CourseHeader({
+  course,
+  fileCount,
+  readableCount,
+}: {
+  course: StudyCourse
+  fileCount: number
+  /** Files that "Read files" would send: waiting, failed or couldn't-read (Loom excluded until transcripts). */
+  readableCount: number
+}) {
   const router = useRouter()
   const [saved, setSaved] = useState(course)
   const [areas, setAreas] = useState<StudyBodyArea[]>(course.body_areas)
   // One save at a time: two in flight can land out of order, and a failed first one would undo the second.
   const [savingAreas, setSavingAreas] = useState(false)
+  const [reading, setReading] = useState(false)
   const url = `${STUDY_API}/courses/${course.id}`
+
+  async function readFiles() {
+    setReading(true)
+    try {
+      const { queued } = await studyApi<{ queued: number }>(`${url}/process`, "POST")
+      toast.success(`Reading ${plural(queued, "file")}…`)
+      router.refresh() // the rows now say "Reading…", which starts the page's 5 s refresh
+    } catch (err) {
+      toast.error(messageOf(err))
+    } finally {
+      setReading(false)
+    }
+  }
 
   async function save(patch: Partial<Pick<StudyCourse, "title" | "source" | "notes">>) {
     await studyApi(url, "PATCH", patch)
@@ -62,25 +85,32 @@ export function CourseHeader({ course, fileCount }: { course: StudyCourse; fileC
         <h1 className="min-w-0 font-heading text-xl font-semibold text-primary sm:text-2xl">
           <InlineText label="Course name" value={saved.title} required onSave={(title) => save({ title })} />
         </h1>
-        <ConfirmDelete
-          name="course"
-          title="Delete this course?"
-          description={
-            fileCount
-              ? `This deletes the course and all ${plural(fileCount, "file")} in it. This can't be undone.`
-              : "This deletes the course. This can't be undone."
-          }
-          onConfirm={async () => {
-            await studyApi(url, "DELETE")
-            toast.success("Course deleted")
-            router.push("/admin/study")
-          }}
-          trigger={
-            <Button variant="outline" size="sm">
-              <Trash2 /> Delete course
+        <div className="flex flex-wrap gap-2">
+          {readableCount > 0 && (
+            <Button size="sm" disabled={reading} onClick={() => void readFiles()}>
+              <BookOpenText /> Read files
             </Button>
-          }
-        />
+          )}
+          <ConfirmDelete
+            name="course"
+            title="Delete this course?"
+            description={
+              fileCount
+                ? `This deletes the course and all ${plural(fileCount, "file")} in it. This can't be undone.`
+                : "This deletes the course. This can't be undone."
+            }
+            onConfirm={async () => {
+              await studyApi(url, "DELETE")
+              toast.success("Course deleted")
+              router.push("/admin/study")
+            }}
+            trigger={
+              <Button variant="outline" size="sm">
+                <Trash2 /> Delete course
+              </Button>
+            }
+          />
+        </div>
       </div>
 
       <dl className="grid gap-3 text-sm sm:grid-cols-[8rem_1fr]">
