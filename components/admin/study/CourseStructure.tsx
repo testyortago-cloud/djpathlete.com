@@ -384,8 +384,11 @@ function FileRow({
           disabled={retrying}
           onClick={async () => {
             setRetrying(true)
-            await onRetry()
-            setRetrying(false)
+            try {
+              await onRetry()
+            } finally {
+              setRetrying(false)
+            }
           }}
         >
           <RotateCcw className="size-4" /> Try again

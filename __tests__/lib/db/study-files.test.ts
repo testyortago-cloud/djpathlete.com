@@ -247,7 +247,10 @@ describe("study-files DAL: module and lesson links", () => {
     expect(hasOp(q, "in", "status", ["uploaded", "failed", "unreadable"])).toBe(true)
     expect(hasOp(q, "neq", "kind", "loom")).toBe(true)
     expect(firstArg(q, "update")).toMatchObject({ status: "processing", status_reason: null })
-    expect(typeof (firstArg(q, "update") as { processing_started_at: unknown }).processing_started_at).toBe("string")
+    const payload = firstArg(q, "update") as { processing_queued_at: unknown; processing_started_at: unknown }
+    expect(typeof payload.processing_queued_at).toBe("string")
+    // null, not now: the task stamps the start, and a reset start is what stops an older run's write.
+    expect(payload.processing_started_at).toBeNull()
   })
 
   it("claim: no ids makes no query", async () => {

@@ -37,8 +37,15 @@ export function CourseHeader({
   async function readFiles() {
     setReading(true)
     try {
-      const { queued } = await studyApi<{ queued: number }>(`${url}/process`, "POST")
-      toast.success(`Reading ${plural(queued, "file")}…`)
+      const { queued, failed } = await studyApi<{ queued: number; failed: number }>(`${url}/process`, "POST")
+      const notStarted = failed
+        ? ` ${plural(failed, "file")} couldn't start. Press Try again on ${failed === 1 ? "it" : "them"}.`
+        : ""
+      toast.success(
+        queued
+          ? `Reading ${plural(queued, "file")}…${notStarted}`
+          : `Nothing to read${notStarted ? "." + notStarted : ""}`,
+      )
       router.refresh() // the rows now say "Reading…", which starts the page's 5 s refresh
     } catch (err) {
       toast.error(messageOf(err))

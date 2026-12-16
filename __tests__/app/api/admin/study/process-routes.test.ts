@@ -214,4 +214,18 @@ describe("POST /courses/[id]/process", () => {
     expect(await (await postCourse()).json()).toEqual({ queued: 0, failed: 0 })
     expect(claimMock).not.toHaveBeenCalled()
   })
+
+  it("a failed status reset does not stop the files after it from being enqueued", async () => {
+    enqueueMock.mockImplementation(async (_b: string, id: string) => {
+      if (id === ID) throw new Error("boom")
+    })
+    updateMock.mockRejectedValue(new Error("db down"))
+    const res = await postCourse()
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ queued: 1, failed: 1 })
+    expect(enqueueMock.mock.calls).toEqual([
+      [BIZ, ID],
+      [BIZ, ID2],
+    ])
+  })
 })

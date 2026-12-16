@@ -309,6 +309,22 @@ describe("Reading files", () => {
     expect(refresh).toHaveBeenCalled()
   })
 
+  it("'Read files' says 'Nothing to read' when nothing went", async () => {
+    stubFetch(() => new Response(JSON.stringify({ queued: 0, failed: 0 }), { status: 200 }))
+    render(<CourseHeader course={course} fileCount={1} readableCount={1} />)
+    fireEvent.click(screen.getByRole("button", { name: /Read files/ }))
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Nothing to read"))
+  })
+
+  it("'Read files' says how many could not start", async () => {
+    stubFetch(() => new Response(JSON.stringify({ queued: 2, failed: 1 }), { status: 200 }))
+    render(<CourseHeader course={course} fileCount={3} readableCount={3} />)
+    fireEvent.click(screen.getByRole("button", { name: /Read files/ }))
+    await waitFor(() =>
+      expect(toastSuccess).toHaveBeenCalledWith("Reading 2 files… 1 file couldn't start. Press Try again on it."),
+    )
+  })
+
   it("'Read files' shows the route's error", async () => {
     stubFetch(
       () =>

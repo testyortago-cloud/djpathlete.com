@@ -1,23 +1,39 @@
-// functions/src/study/reap-stale.ts — a Study file whose task died (container killed, deadline hit) would say
-// "Reading…" forever. Cross-tenant by nature: it only flips stuck rows to failed and writes no new data.
+// functions/src/study/reap-stale.ts — a Study file whose task died (container killed, deadline hit) or was never
+// delivered would say "Reading…" forever. Cross-tenant by nature: it only flips stuck rows to failed and writes no
+// new data.
 import type { SupabaseClient } from "@supabase/supabase-js"
 
-/** Above the task's 30-minute deadline, so a live read is never reaped. */
+/** A started read older than this is dead: above the task's 30-minute deadline, so a live read is never reaped. */
 export const STUDY_STALE_MS = 40 * 60_000
+/** A file queued this long ago that no task ever started: the queue lost it. Long, because the queue runs two at a time. */
+export const STUDY_NEVER_STARTED_MS = 6 * 60 * 60_000
 export const TOOK_TOO_LONG = "This took too long. Press Try again."
+export const NEVER_STARTED = "We couldn't start reading this file. Press Try again."
 
 export async function reapStaleStudyFiles(
   supabase: SupabaseClient,
   now: Date = new Date(),
 ): Promise<{ reaped: number; ids: string[] }> {
-  const cutoff = new Date(now.getTime() - STUDY_STALE_MS).toISOString()
-  const { data, error } = await supabase
+  const before = (ms: number) => new Date(now.getTime() - ms).toISOString()
+  const fail = (reason: string) => ({ status: "failed", status_reason: reason, processed_at: now.toISOString() })
+
+  const dead = await supabase
     .from("study_files")
-    .update({ status: "failed", status_reason: TOOK_TOO_LONG, processed_at: now.toISOString() })
+    .update(fail(TOOK_TOO_LONG))
     .eq("status", "processing")
-    .lt("processing_started_at", cutoff)
+    .lt("processing_started_at", before(STUDY_STALE_MS))
     .select("id, business_id")
-  if (error) throw new Error(`[study] reaping stale files failed: ${error.message}`)
-  const ids = ((data ?? []) as { id: string }[]).map((r) => r.id)
+  if (dead.error) throw new Error(`[study] reaping stale files failed: ${dead.error.message}`)
+
+  const lost = await supabase
+    .from("study_files")
+    .update(fail(NEVER_STARTED))
+    .eq("status", "processing")
+    .is("processing_started_at", null)
+    .lt("processing_queued_at", before(STUDY_NEVER_STARTED_MS))
+    .select("id, business_id")
+  if (lost.error) throw new Error(`[study] reaping never-started files failed: ${lost.error.message}`)
+
+  const ids = [...(dead.data ?? []), ...(lost.data ?? [])].map((r) => (r as { id: string }).id)
   return { reaped: ids.length, ids }
 }

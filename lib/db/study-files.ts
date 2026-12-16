@@ -23,7 +23,9 @@ export interface StudyFile {
   status: StudyFileStatus
   status_reason: string | null
   processed_at: string | null
-  /** Set when a read is sent off; the stale-file reaper fails a read older than 40 minutes. */
+  /** Set when a read is sent off (the click). A file never started 6 hours after this is reaped. */
+  processing_queued_at: string | null
+  /** Set by the task when it starts reading, and its token. A read started 40+ minutes ago is reaped. */
   processing_started_at: string | null
   created_at: string
 }
@@ -51,6 +53,7 @@ export interface StudyFilePatch {
   page_count?: number | null
   duration_seconds?: number | null
   processed_at?: string | null
+  processing_queued_at?: string | null
   processing_started_at?: string | null
   module_id?: string | null
   lesson_id?: string | null
@@ -224,7 +227,14 @@ export async function claimStudyFilesForProcessing(businessId: string, ids: stri
   if (!ids.length) return []
   const { data, error } = await getClient()
     .from("study_files")
-    .update({ status: "processing", status_reason: null, processing_started_at: new Date().toISOString() })
+    // processing_started_at goes back to null: the task stamps it when it really starts, and the reset is what
+    // stops an older run of this file from writing its result over this one (functions/src/study/process-file.ts).
+    .update({
+      status: "processing",
+      status_reason: null,
+      processing_queued_at: new Date().toISOString(),
+      processing_started_at: null,
+    })
     .eq("business_id", businessId)
     .in("id", ids)
     .in("status", STUDY_READABLE_FROM)

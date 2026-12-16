@@ -50,6 +50,24 @@ export async function processStudyFile(
   }
   if (file.status !== "processing") return "skipped" // a duplicate task, or one Darren already retried
 
+  // Start: stamp processing_started_at only if no other run has. The stamp is this run's token: Try again resets
+  // it to null (lib/db/study-files.ts claim), so an older run can neither start a second paid read nor overwrite
+  // a newer result. The reaper's 40-minute clock starts here, not at the click (a queued file is not running).
+  const token = new Date().toISOString()
+  const started = await supabase
+    .from("study_files")
+    .update({ processing_started_at: token })
+    .eq("business_id", businessId)
+    .eq("id", fileId)
+    .eq("status", "processing")
+    .is("processing_started_at", null)
+    .select("id")
+  if (started.error) throw new Error(`[study] could not start file ${fileId}: ${started.error.message}`)
+  if (!started.data?.length) {
+    console.log(`[study] file ${fileId} already started by another run or reset, skipping`)
+    return "skipped"
+  }
+
   let outcome: Exclude<StudyOutcome, "skipped">
   let reason: string | null
   const reader = readers[file.kind]
@@ -72,6 +90,13 @@ export async function processStudyFile(
     .update({ status: outcome, status_reason: reason, processed_at: new Date().toISOString() })
     .eq("business_id", businessId)
     .eq("id", fileId)
+    .eq("status", "processing")
+    .eq("processing_started_at", token)
+    .select("id")
   if (write.error) throw new Error(`[study] could not record ${outcome} for file ${fileId}: ${write.error.message}`)
+  if (!write.data?.length) {
+    console.log(`[study] file ${fileId} was reset or reaped while reading; ${outcome} not recorded`)
+    return "skipped"
+  }
   return outcome
 }

@@ -42,7 +42,11 @@ export async function sendClaimedFiles(businessId: string, ids: string[]): Promi
     } catch (err) {
       failed++
       console.error(`[study] could not enqueue file ${id}`, err)
-      await updateStudyFile(businessId, id, { status: "failed", status_reason: START_FAILED })
+      // Its own catch: one failed reset must not stop the rest being sent. A file left "processing" here is never
+      // started, so the reaper fails it with the same reason after 6 hours.
+      await updateStudyFile(businessId, id, { status: "failed", status_reason: START_FAILED }).catch((e: unknown) =>
+        console.error(`[study] could not mark file ${id} failed`, e),
+      )
     }
   }
   return { queued: ids.length - failed, failed }
