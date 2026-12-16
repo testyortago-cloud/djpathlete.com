@@ -122,6 +122,32 @@ describe("readPdf", () => {
     expect(bucket.saves.has(`${DIR}/pages/27.webp`)).toBe(true)
   })
 
+  it("a failure mid-batch waits for that batch's uploads to settle, even a failing one, before it is rethrown", async () => {
+    bucket = fakeBucket({ [SRC]: makePdf(["The serratus anterior holds the scapula", null]) })
+    const realFile = bucket.bucket.file
+    let uploadSettled = false
+    bucket.bucket.file = (path: string) => {
+      const f = realFile(path)
+      if (!path.endsWith("/pages/1.webp")) return f
+      return {
+        ...f,
+        save: () =>
+          new Promise<void>((_, reject) =>
+            setTimeout(() => {
+              uploadSettled = true
+              reject(new Error("upload failed"))
+            }, 30),
+          ),
+      }
+    }
+    const balance = Object.assign(new Error("402 Insufficient credits"), { status: 402 })
+    visionMock.mockRejectedValue(balance)
+    const err = await read().catch((e: unknown) => e)
+    // The read's own error wins (the core maps it to the balance message), and no upload is left in flight.
+    expect(err).toBe(balance)
+    expect(uploadSettled).toBe(true)
+  })
+
   it("garbage bytes are a damaged file", async () => {
     bucket = fakeBucket({ [SRC]: Buffer.from("this is not a pdf at all") })
     await expect(read()).rejects.toEqual(new StudyReadError(DAMAGED))

@@ -9,6 +9,7 @@ const existsMock = vi.fn()
 const metadataMock = vi.fn()
 const storageDeleteMock = vi.fn()
 const fileMock = vi.fn()
+const deleteFilesMock = vi.fn()
 
 vi.mock("@/lib/auth", async () => (await import("@/__tests__/helpers/study-route")).authModule())
 vi.mock("@/lib/permissions/guard", async () => (await import("@/__tests__/helpers/study-route")).guardModule())
@@ -26,6 +27,7 @@ vi.mock("@/lib/firebase-admin", () => ({
         fileMock(p)
         return { exists: () => existsMock(p), getMetadata: () => metadataMock(p), delete: (o: unknown) => storageDeleteMock(p, o) }
       },
+      deleteFiles: (o: unknown) => deleteFilesMock(o),
     }),
   }),
 }))
@@ -35,7 +37,7 @@ import { PATCH, DELETE } from "@/app/api/admin/study/files/[id]/route"
 const URL = `/files/${ID}`
 const idParams = params({ id: ID })
 const PATH = `study/${BIZ}/${COURSE}/${ID}-a.pdf`
-const FILE = { id: ID, course_id: COURSE, module_id: null, lesson_id: null, status: "uploading", storage_path: PATH, kind: "pdf" }
+const FILE = { id: ID, business_id: BIZ, course_id: COURSE, module_id: null, lesson_id: null, status: "uploading", storage_path: PATH, kind: "pdf" }
 const patch = (body: unknown) => PATCH(req("PATCH", URL, body) as never, idParams)
 
 beforeEach(() => {
@@ -46,6 +48,7 @@ beforeEach(() => {
   existsMock.mockResolvedValue([true])
   metadataMock.mockResolvedValue([{ size: "4096" }])
   storageDeleteMock.mockResolvedValue(undefined)
+  deleteFilesMock.mockResolvedValue(undefined)
 })
 
 describe("PATCH /files/[id], guards", () => {
@@ -158,6 +161,28 @@ describe("DELETE /files/[id]", () => {
     expect(order).toEqual(["row", PATH])
     expect(storageDeleteMock).toHaveBeenCalledWith(PATH, { ignoreNotFound: true })
     expect(auditFor("study.file_deleted")).toMatchObject({ outcome: "success", target: { type: "study_file", id: ID } })
+  })
+
+  it("also deletes the file's read folder (pages.json, page pictures) by prefix, built from the row", async () => {
+    getMock.mockResolvedValue({ ...FILE, business_id: BIZ, course_id: COURSE, id: ID })
+    expect((await del()).status).toBe(204)
+    expect(deleteFilesMock).toHaveBeenCalledTimes(1)
+    expect(deleteFilesMock).toHaveBeenCalledWith({ prefix: `study/${BIZ}/${COURSE}/${ID}/` })
+  })
+
+  it("a 404 deletes no folder", async () => {
+    getMock.mockResolvedValue(null)
+    await del()
+    expect(deleteFilesMock).not.toHaveBeenCalled()
+  })
+
+  it("still 204s, and logs, when the folder delete fails", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {})
+    deleteFilesMock.mockRejectedValue(new Error("bucket down"))
+    expect((await del()).status).toBe(204)
+    expect(deleteMock).toHaveBeenCalledWith(BIZ, ID)
+    expect(err).toHaveBeenCalledWith("[study] could not delete the file's read folder", `study/${BIZ}/${COURSE}/${ID}/`, expect.any(Error))
+    err.mockRestore()
   })
 
   it("a Loom link has no object to delete", async () => {

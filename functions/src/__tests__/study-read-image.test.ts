@@ -13,6 +13,7 @@ vi.mock("../ai/openrouter.js", async (importOriginal) => ({
 
 import { readImage, readPictureWithVision } from "../study/read-image.js"
 import { processStudyFile } from "../study/process-file.js"
+import { StudyReadError } from "../study/failure-reason.js"
 
 const BIZ = "22222222-2222-2222-2222-222222222222"
 const COURSE = "00000000-0000-0000-0000-0000000000c1"
@@ -73,6 +74,32 @@ describe("readPictureWithVision", () => {
   it("otherwise prices the tokens at $0.10 in / $0.50 out per million", async () => {
     createMock.mockResolvedValue(answer("x", { prompt_tokens: 4000, completion_tokens: 200 }))
     expect((await readPictureWithVision(png, "image/png")).costUsd).toBeCloseTo(0.0004 + 0.0001, 10)
+  })
+})
+
+describe("readPictureWithVision, a cut-off answer", () => {
+  const cut = (text: string, cost: number) => ({
+    choices: [{ message: { content: text }, finish_reason: "length" }],
+    usage: { cost },
+  })
+
+  it("is never kept: it asks once more with a bigger budget, and both calls are paid for", async () => {
+    createMock
+      .mockResolvedValueOnce(cut("The table starts with", 0.001))
+      .mockResolvedValueOnce(answer("The whole table, read to the end.", { cost: 0.003 }))
+    const out = await readPictureWithVision(png, "image/png")
+    expect(out.text).toBe("The whole table, read to the end.")
+    expect(out.costUsd).toBeCloseTo(0.004, 10)
+    expect(createMock.mock.calls.map((c) => c[0].max_tokens)).toEqual([3000, 8000])
+    expect(createMock.mock.calls[1][0].reasoning).toEqual({ enabled: false })
+  })
+
+  it("cut off twice fails the read with a plain message, keeping nothing", async () => {
+    createMock.mockResolvedValueOnce(cut("part", 0.001)).mockResolvedValueOnce(cut("still part", 0.003))
+    await expect(readPictureWithVision(png, "image/png")).rejects.toEqual(
+      new StudyReadError("A page has too much on it to read from its picture. Split the file and upload the parts."),
+    )
+    expect(createMock).toHaveBeenCalledTimes(2)
   })
 })
 

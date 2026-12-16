@@ -84,17 +84,23 @@ export const DELETE = withAudit(
     const gate = await studyGate(request)
     if (gate instanceof Response) return gate
     const { id } = await ctx.params
-    if (!(await getStudyFile(gate.businessId, id))) return notFound()
+    const file = await getStudyFile(gate.businessId, id)
+    if (!file) return notFound()
 
     const path = await deleteStudyFile(gate.businessId, id)
+    // After the row, best-effort: an orphaned object is harmless, a row pointing at nothing is not.
+    const bucket = getAdminStorage().bucket()
     if (path) {
-      // After the row, best-effort: an orphaned object is harmless, a row pointing at nothing is not.
-      await getAdminStorage()
-        .bucket()
+      await bucket
         .file(path)
         .delete({ ignoreNotFound: true })
         .catch((err: unknown) => console.error("[study] could not delete storage object", path, err))
     }
+    // What reading the file wrote (pages.json, pages/*.webp). Built from the row, never from the request.
+    const folder = `study/${file.business_id}/${file.course_id}/${file.id}/`
+    await bucket
+      .deleteFiles({ prefix: folder })
+      .catch((err: unknown) => console.error("[study] could not delete the file's read folder", folder, err))
     return noContent()
   },
 )

@@ -60,6 +60,7 @@ export const readPdf: StudyReader = async ({ file }) => {
     for (let start = 0; start === 0 || start < pageCount; start += BATCH) {
       const doc = openPdf(await readFile(local))
       const uploads: Promise<unknown>[] = []
+      let failure: { err: unknown } | null = null
       try {
         pageCount = doc.countPages()
         for (let i = start; i < Math.min(start + BATCH, pageCount); i++) {
@@ -92,10 +93,16 @@ export const readPdf: StudyReader = async ({ file }) => {
           uploads.push(savePageImage(dir, n, webp))
           pages.push({ n, text, image: `pages/${n}.webp`, readBy })
         }
+      } catch (err) {
+        failure = { err }
       } finally {
         doc.destroy()
       }
-      await Promise.all(uploads)
+      // Every upload settles before anything is rethrown, so none is left in flight to reject unhandled.
+      const settled = await Promise.allSettled(uploads)
+      if (failure) throw failure.err
+      const rejected = settled.find((r): r is PromiseRejectedResult => r.status === "rejected")
+      if (rejected) throw rejected.reason
     }
 
     await savePagesJson(dir, { version: 1, fileId: file.id, kind: "pdf", pages, costUsd, model })
