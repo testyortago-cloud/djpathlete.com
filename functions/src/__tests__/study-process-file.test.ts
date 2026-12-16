@@ -3,6 +3,12 @@ import { processStudyFile, type StudyReader } from "../study/process-file.js"
 import { StudyReadError } from "../study/failure-reason.js"
 import { fakeDb } from "./study-fakes.js"
 
+// Indexing has its own suite (study-index-file.test.ts); here it is a stand-in, so no Storage or AI is touched.
+vi.mock("../study/index-file.js", () => ({
+  indexStudyFile: vi.fn(async () => ({ passages: 3, costUsd: 0.001 })),
+  clearStudyChunks: vi.fn(async () => {}),
+}))
+
 const BIZ = "22222222-2222-2222-2222-222222222222"
 const OTHER = "33333333-3333-3333-3333-333333333333"
 const FILE = "00000000-0000-0000-0000-0000000000f1"

@@ -38,6 +38,17 @@ export const STUDY_READERS: Partial<Record<StudyFileKind, StudyReader>> = {
   image: async (ctx) => (await import("./read-image.js")).readImage(ctx),
 }
 
+/** Cuts a read file into passages (index-file.ts). Imported on use, like the readers. */
+export type StudyIndexer = (
+  supabase: SupabaseClient,
+  ids: { businessId: string; fileId: string },
+) => Promise<{ passages: number; costUsd: number }>
+export const STUDY_INDEXER: StudyIndexer = async (...args) => (await import("./index-file.js")).indexStudyFile(...args)
+const clearChunks: StudyIndexer = async (supabase, ids) => {
+  await (await import("./index-file.js")).clearStudyChunks(supabase, ids)
+  return { passages: 0, costUsd: 0 }
+}
+
 export const MIN_READABLE_WORDS = 50
 /** A screenshot of a diagram can be short: an image is unreadable only when the model found almost nothing. */
 export const MIN_READABLE_IMAGE_WORDS = 5
@@ -50,6 +61,7 @@ export async function processStudyFile(
   supabase: SupabaseClient,
   { businessId, fileId }: { businessId: string; fileId: string },
   readers: Partial<Record<StudyFileKind, StudyReader>> = STUDY_READERS,
+  indexer: StudyIndexer = STUDY_INDEXER,
 ): Promise<StudyOutcome> {
   const { data, error } = await supabase
     .from("study_files")
@@ -98,6 +110,23 @@ export async function processStudyFile(
       ;[outcome, reason] = result.words < min ? ["unreadable", NO_TEXT] : ["ready", null]
     } catch (err) {
       console.error(`[study] reading file ${fileId} failed`, err)
+      outcome = "failed"
+      reason = studyFailureReason(err)
+    }
+  }
+
+  // A ready file is cut into passages before it is marked ready, so a ready file is always searchable. Any other
+  // outcome clears the passages of an earlier reading: an unreadable or failed file has none.
+  try {
+    if (outcome === "ready") {
+      const indexed = await indexer(supabase, { businessId, fileId })
+      console.log(`[study] file ${fileId}: ${indexed.passages} passage(s), index cost $${indexed.costUsd.toFixed(5)}`)
+    } else {
+      await clearChunks(supabase, { businessId, fileId })
+    }
+  } catch (err) {
+    console.error(`[study] indexing file ${fileId} failed`, err)
+    if (outcome === "ready") {
       outcome = "failed"
       reason = studyFailureReason(err)
     }

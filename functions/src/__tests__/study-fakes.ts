@@ -11,7 +11,8 @@ type Call = { table: string; op: string; payload?: unknown; filters: [string, st
  */
 export function fakeDb(initial: Record<string, unknown> | null) {
   const calls: Call[] = []
-  const state = { row: initial }
+  /** study_chunks is kept as a list: delete removes the rows its eq filters match, insert appends. */
+  const state = { row: initial, chunks: [] as Record<string, unknown>[] }
   const client = {
     from(table: string) {
       const call: Call = { table, op: "", filters: [] }
@@ -23,10 +24,18 @@ export function fakeDb(initial: Record<string, unknown> | null) {
       const b = {
         select: () => ((call.op ||= "select"), b),
         update: (payload: unknown) => ((call.op = "update"), (call.payload = payload), b),
+        delete: () => ((call.op = "delete"), b),
+        insert: (payload: unknown) => ((call.op = "insert"), (call.payload = payload), b),
         eq: (col: string, val: unknown) => (call.filters.push(["eq", col, val]), b),
         is: (col: string, val: unknown) => (call.filters.push(["is", col, val]), b),
         maybeSingle: async () => ({ data: hit() ? { ...hit() } : null, error: null }),
         then: (res: (v: unknown) => unknown) => {
+          if (table === "study_chunks") {
+            const match = (c: Record<string, unknown>) => call.filters.every(([op, col, val]) => op === "eq" && c[col] === val)
+            if (call.op === "delete") state.chunks = state.chunks.filter((c) => !match(c))
+            if (call.op === "insert") state.chunks.push(...(call.payload as Record<string, unknown>[]))
+            return Promise.resolve({ data: null, error: null }).then(res)
+          }
           const r = hit()
           if (r && call.op === "update") Object.assign(r, call.payload)
           return Promise.resolve({ data: r ? [{ id: r.id }] : [], error: null }).then(res)
@@ -40,6 +49,8 @@ export function fakeDb(initial: Record<string, unknown> | null) {
     calls,
     state,
     writes: () => calls.filter((c) => c.op === "update"),
+    /** Every delete and insert on study_chunks, in order. */
+    chunkWrites: () => calls.filter((c) => c.table === "study_chunks" && (c.op === "delete" || c.op === "insert")),
     /** The write that records the outcome (the last one; the first stamps processing_started_at). */
     final: () => calls.filter((c) => c.op === "update").at(-1)!,
   }

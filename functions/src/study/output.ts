@@ -24,6 +24,11 @@ export interface StudyPagesJson {
   costUsd: number
   /** The vision model used, or null when none was called. */
   model: string | null
+  /**
+   * What cutting it into passages cost (embeddings + body-area tags), written by indexStudyFile (P2.3). Optional and
+   * additive, so still version 1: a file read before P2.3, and not yet indexed, has none.
+   */
+  indexCostUsd?: number
 }
 
 export const studyBucket = () => getStorage().bucket()

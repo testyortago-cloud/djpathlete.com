@@ -7,6 +7,11 @@ import { StudyReadError } from "../study/failure-reason.js"
 const visionMock = vi.fn()
 let bucket: ReturnType<typeof fakeBucket>
 
+// Indexing (embeddings + tags) has its own suite; a stand-in here so no AI call can be made.
+vi.mock("../study/index-file.js", () => ({
+  indexStudyFile: async () => ({ passages: 1, costUsd: 0 }),
+  clearStudyChunks: async () => {},
+}))
 vi.mock("firebase-admin/storage", () => ({ getStorage: () => ({ bucket: () => bucket.bucket }) }))
 vi.mock("../study/read-image.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../study/read-image.js")>()),

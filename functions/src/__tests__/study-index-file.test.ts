@@ -1,0 +1,172 @@
+import { describe, it, expect, vi, beforeEach } from "vitest"
+import { fakeBucket, fakeDb } from "./study-fakes.js"
+
+const createMock = vi.fn()
+const embedMock = vi.fn()
+let bucket: ReturnType<typeof fakeBucket>
+
+vi.mock("firebase-admin/storage", () => ({ getStorage: () => ({ bucket: () => bucket.bucket }) }))
+vi.mock("../ai/openrouter.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../ai/openrouter.js")>()),
+  getOpenRouterClient: () => ({ chat: { completions: { create: createMock } } }),
+}))
+vi.mock("../ai/embeddings.js", () => ({ embedTexts: (texts: string[]) => embedMock(texts) }))
+
+import { indexStudyFile, NO_PAGES_JSON } from "../study/index-file.js"
+import { processStudyFile } from "../study/process-file.js"
+
+const BIZ = "22222222-2222-2222-2222-222222222222"
+const OTHER = "33333333-3333-3333-3333-333333333333"
+const COURSE = "00000000-0000-0000-0000-0000000000c1"
+const FILE = "00000000-0000-0000-0000-0000000000f1"
+const DIR = `study/${BIZ}/${COURSE}/${FILE}`
+
+const row = (extra: Record<string, unknown> = {}) => ({
+  id: FILE,
+  business_id: BIZ,
+  course_id: COURSE,
+  kind: "pdf",
+  status: "ready",
+  processing_started_at: null,
+  storage_path: `${DIR}-a.pdf`,
+  source_url: null,
+  original_name: "a.pdf",
+  mime: "application/pdf",
+  ...extra,
+})
+
+const pagesJson = (texts: string[]) =>
+  Buffer.from(
+    JSON.stringify({
+      version: 1,
+      fileId: FILE,
+      kind: "pdf",
+      pages: texts.map((text, i) => ({ n: i + 1, text, image: `pages/${i + 1}.webp`, readBy: "text" })),
+      costUsd: 0.01,
+      model: null,
+    }),
+  )
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.spyOn(console, "log").mockImplementation(() => {})
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  bucket = fakeBucket({ [`${DIR}/pages.json`]: pagesJson(["Knee rehab after ACL surgery.", "Shoulder impingement."]) })
+  embedMock.mockImplementation(async (texts: string[]) => texts.map(() => Array(384).fill(0.01)))
+  createMock.mockResolvedValue({
+    choices: [{ message: { content: '{"0":["knee"],"1":["shoulder"]}' }, finish_reason: "stop" }],
+    usage: { cost: 0.0004 },
+  })
+})
+
+describe("indexStudyFile", () => {
+  it("a file of another business: throws and writes nothing, to the database or to Storage", async () => {
+    const db = fakeDb(row({ business_id: OTHER }))
+    await expect(indexStudyFile(db.client, { businessId: BIZ, fileId: FILE })).rejects.toThrow(/not found/)
+    expect(db.chunkWrites()).toHaveLength(0)
+    expect(db.writes()).toHaveLength(0)
+    expect(bucket.log).toHaveLength(0)
+    expect(embedMock).not.toHaveBeenCalled()
+    // The row was looked up by business, not loaded and compared afterwards only.
+    expect(db.calls[0].filters).toContainEqual(["eq", "business_id", BIZ])
+  })
+
+  it("inserts rows whose business, course and file come from the row, with position, page and tags", async () => {
+    const db = fakeDb(row())
+    const out = await indexStudyFile(db.client, { businessId: BIZ, fileId: FILE })
+    expect(out.passages).toBe(2)
+    expect(db.state.chunks).toHaveLength(2)
+    expect(db.state.chunks[0]).toMatchObject({
+      business_id: BIZ,
+      course_id: COURSE,
+      file_id: FILE,
+      position: 0,
+      page_number: 1,
+      text: "Knee rehab after ACL surgery.",
+      snapshot_path: `${DIR}/pages/1.webp`,
+      body_areas: ["knee"],
+    })
+    expect(db.state.chunks[1]).toMatchObject({ position: 1, page_number: 2, body_areas: ["shoulder"] })
+    expect(JSON.parse(db.state.chunks[0].embedding as string)).toHaveLength(384)
+    // The delete is scoped to this business AND this file.
+    const del = db.chunkWrites().find((c) => c.op === "delete")!
+    expect(del.filters).toEqual(expect.arrayContaining([["eq", "business_id", BIZ], ["eq", "file_id", FILE]]))
+  })
+
+  it("a re-index replaces the old passages instead of adding to them", async () => {
+    const db = fakeDb(row())
+    db.state.chunks.push({ business_id: BIZ, file_id: FILE, position: 0, text: "old" })
+    db.state.chunks.push({ business_id: OTHER, file_id: "another-file", position: 0, text: "someone else" })
+    await indexStudyFile(db.client, { businessId: BIZ, fileId: FILE })
+    await indexStudyFile(db.client, { businessId: BIZ, fileId: FILE })
+    const mine = db.state.chunks.filter((c) => c.file_id === FILE)
+    expect(mine.map((c) => c.position)).toEqual([0, 1])
+    expect(mine.some((c) => c.text === "old")).toBe(false)
+    expect(db.state.chunks.some((c) => c.text === "someone else")).toBe(true)
+  })
+
+  it("records the index cost in pages.json as indexCostUsd, keeping the reading cost", async () => {
+    const db = fakeDb(row())
+    const out = await indexStudyFile(db.client, { businessId: BIZ, fileId: FILE })
+    const saved = bucket.json(`${DIR}/pages.json`)
+    expect(saved.costUsd).toBe(0.01)
+    expect(saved.indexCostUsd).toBe(out.costUsd)
+    expect(out.costUsd).toBeGreaterThanOrEqual(0.0004)
+    expect(out.costUsd).toBeLessThan(0.001)
+  })
+
+  it("a missing pages.json is a plain StudyReadError", async () => {
+    bucket = fakeBucket({})
+    const db = fakeDb(row())
+    await expect(indexStudyFile(db.client, { businessId: BIZ, fileId: FILE })).rejects.toMatchObject({
+      name: "StudyReadError",
+      message: NO_PAGES_JSON,
+    })
+  })
+})
+
+describe("processStudyFile with indexing", () => {
+  const processing = () => fakeDb(row({ status: "processing" }))
+
+  it("indexes a ready file before marking it ready", async () => {
+    const db = processing()
+    expect(await processStudyFile(db.client, { businessId: BIZ, fileId: FILE }, { pdf: async () => ({ words: 200 }) })).toBe(
+      "ready",
+    )
+    expect(db.state.chunks).toHaveLength(2)
+  })
+
+  it("an embedding failure ends the file in failed with the generic reason, and no passages", async () => {
+    embedMock.mockRejectedValue(new Error("OpenRouter embeddings failed (500): boom"))
+    const db = processing()
+    expect(await processStudyFile(db.client, { businessId: BIZ, fileId: FILE }, { pdf: async () => ({ words: 200 }) })).toBe(
+      "failed",
+    )
+    expect(db.state.row).toMatchObject({
+      status: "failed",
+      status_reason: "Something went wrong reading this file. Press Try again.",
+    })
+    expect(db.state.chunks).toHaveLength(0)
+  })
+
+  it("an empty AI balance while embedding maps to the top-up text", async () => {
+    embedMock.mockRejectedValue(Object.assign(new Error("402"), { status: 402 }))
+    const db = processing()
+    await processStudyFile(db.client, { businessId: BIZ, fileId: FILE }, { pdf: async () => ({ words: 200 }) })
+    expect(db.state.row).toMatchObject({
+      status: "failed",
+      status_reason: "The AI balance is empty. Top it up, then press Try again.",
+    })
+  })
+
+  it("an unreadable file gets no passages, and loses those of an earlier reading", async () => {
+    const db = processing()
+    db.state.chunks.push({ business_id: BIZ, file_id: FILE, position: 0, text: "from last time" })
+    expect(await processStudyFile(db.client, { businessId: BIZ, fileId: FILE }, { pdf: async () => ({ words: 3 }) })).toBe(
+      "unreadable",
+    )
+    expect(db.state.chunks).toHaveLength(0)
+    expect(embedMock).not.toHaveBeenCalled()
+  })
+})
