@@ -10,15 +10,23 @@ export const TARGET_PASSAGE_WORDS = 250
 /** A section heading is put in front of each of its passages; a heading longer than this is cut short. */
 const MAX_HEADING_WORDS = 50
 
-/** What the chunker reads. Video (P2.4) and Loom (P2.5) will add `segments` here; nothing reads it yet. */
-export type ChunkableDoc = Pick<StudyPagesJson, "kind" | "pages" | "sections">
+/** A Loom's timed lines are grouped into passages of about this long, cut only between lines. */
+export const MAX_WINDOW_SECONDS = 90
+
+/** What the chunker reads. A Loom (P2.5) has `segments`; video (P2.4) will too. */
+export type ChunkableDoc = Pick<StudyPagesJson, "kind" | "pages" | "sections" | "segments">
 
 export interface StudyPassage {
   text: string
   page_number: number | null
-  /** A path in the bucket: a PDF page's picture, or an image file itself. Null for a Word document. */
+  /** A path in the bucket: a PDF page's picture, or an image file itself. Null for a Word document and a Loom. */
   snapshot_path: string | null
+  /** Where in the recording the passage is, in seconds. Null for anything that is not a recording. */
+  start_seconds: number | null
+  end_seconds: number | null
 }
+
+const NO_TIME = { start_seconds: null, end_seconds: null }
 
 // Paragraph edges first, then line edges, then sentence edges. Each split is at whitespace, so no word is cut.
 const EDGES = [/\n\s*\n/, /\n/, /(?<=[.!?])\s+/]
@@ -79,7 +87,7 @@ export function chunkStudyPages(
     if (!countWords(text)) continue
     const snapshot_path = doc.kind === "image" ? file.storage_path : page.image ? `${dir}/${page.image}` : null
     const pieces = countWords(text) <= MAX_PASSAGE_WORDS ? [text] : split(text, TARGET_PASSAGE_WORDS)
-    for (const piece of pieces) out.push({ text: piece, page_number: page.n, snapshot_path })
+    for (const piece of pieces) out.push({ ...NO_TIME, text: piece, page_number: page.n, snapshot_path })
   }
 
   for (const section of doc.sections ?? []) {
@@ -88,8 +96,57 @@ export function chunkStudyPages(
     const heading = words(section.heading).slice(0, MAX_HEADING_WORDS).join(" ")
     const target = Math.min(TARGET_PASSAGE_WORDS, MAX_PASSAGE_WORDS - countWords(heading))
     for (const piece of split(body, target)) {
-      out.push({ text: heading ? `${heading}\n${piece}` : piece, page_number: null, snapshot_path: null })
+      out.push({ ...NO_TIME, text: heading ? `${heading}\n${piece}` : piece, page_number: null, snapshot_path: null })
     }
   }
+
+  out.push(...chunkSegments(doc.segments ?? []))
+  return out
+}
+
+/**
+ * Timed lines grouped into windows of up to 90 seconds and 400 words, cut only between lines, so a window holds
+ * 60 to 90 seconds whenever the lines allow it. A line longer than 90 seconds is a passage on its own; one over 400
+ * words is cut at its sentences, and each piece keeps the line's times.
+ */
+function chunkSegments(segments: NonNullable<ChunkableDoc["segments"]>): StudyPassage[] {
+  const out: StudyPassage[] = []
+  let window: typeof segments = []
+  let n = 0
+  const flush = () => {
+    if (window.length) {
+      out.push({
+        text: window.map((s) => s.text.trim()).join(" "),
+        page_number: null,
+        snapshot_path: null,
+        start_seconds: window[0].start,
+        end_seconds: window.at(-1)!.end,
+      })
+    }
+    window = []
+    n = 0
+  }
+  for (const seg of segments) {
+    const w = countWords(seg.text)
+    if (!w) continue
+    if (seg.end - seg.start > MAX_WINDOW_SECONDS || w > MAX_PASSAGE_WORDS) {
+      flush()
+      const pieces = w > MAX_PASSAGE_WORDS ? split(seg.text.trim(), TARGET_PASSAGE_WORDS) : [seg.text.trim()]
+      for (const piece of pieces) {
+        out.push({
+          text: piece,
+          page_number: null,
+          snapshot_path: null,
+          start_seconds: seg.start,
+          end_seconds: seg.end,
+        })
+      }
+      continue
+    }
+    if (window.length && (seg.end - window[0].start > MAX_WINDOW_SECONDS || n + w > MAX_PASSAGE_WORDS)) flush()
+    window.push(seg)
+    n += w
+  }
+  flush()
   return out
 }

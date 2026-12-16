@@ -61,6 +61,31 @@ beforeEach(() => {
 })
 
 describe("indexStudyFile", () => {
+  it("a Loom's passages carry their start and end seconds, with no page and no picture", async () => {
+    bucket = fakeBucket({
+      [`${DIR}/pages.json`]: Buffer.from(
+        JSON.stringify({
+          version: 1,
+          fileId: FILE,
+          kind: "loom",
+          pages: [],
+          segments: [
+            { start: 0, end: 50, text: "A first made-up line." },
+            { start: 50, end: 200, text: "A second made-up line." },
+          ],
+          costUsd: 0,
+          model: null,
+        }),
+      ),
+    })
+    const db = fakeDb(row({ kind: "loom", storage_path: null }))
+    await indexStudyFile(db.client, { businessId: BIZ, fileId: FILE })
+    expect(db.state.chunks.map((c) => [c.start_seconds, c.end_seconds, c.page_number, c.snapshot_path])).toEqual([
+      [0, 50, null, null],
+      [50, 200, null, null],
+    ])
+  })
+
   it("a file of another business: throws and writes nothing, to the database or to Storage", async () => {
     const db = fakeDb(row({ business_id: OTHER }))
     await expect(indexStudyFile(db.client, { businessId: BIZ, fileId: FILE })).rejects.toThrow(/not found/)
@@ -88,6 +113,7 @@ describe("indexStudyFile", () => {
       body_areas: ["knee"],
     })
     expect(db.state.chunks[1]).toMatchObject({ position: 1, page_number: 2, body_areas: ["shoulder"] })
+    expect(db.state.chunks[0]).toMatchObject({ start_seconds: null, end_seconds: null })
     expect(JSON.parse(db.state.chunks[0].embedding as string)).toHaveLength(384)
     // The delete is scoped to this business AND this file.
     const del = db.chunkWrites().find((c) => c.op === "delete")!

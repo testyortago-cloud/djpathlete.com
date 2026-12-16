@@ -13,14 +13,25 @@ export interface StudyPage {
   readBy: "text" | "vision"
 }
 
+export interface StudySegment {
+  start: number
+  end: number
+  text: string
+}
+
 export interface StudyPagesJson {
   version: 1
   fileId: string
-  kind: "pdf" | "document" | "image"
-  /** PDF pages, or the one page of an image. Empty for a document. */
+  kind: "pdf" | "document" | "image" | "loom"
+  /** PDF pages, or the one page of an image. Empty for a document and a Loom. */
   pages: StudyPage[]
   /** A document, split at its headings. */
   sections?: { heading: string; text: string }[]
+  /**
+   * A Loom's pasted transcript, one entry per timed line, in seconds. `end` is the next line's start (the last line
+   * gets start + 10). Optional and additive (P2.5), so still version 1.
+   */
+  segments?: StudySegment[]
   costUsd: number
   /** The vision model used, or null when none was called. */
   model: string | null

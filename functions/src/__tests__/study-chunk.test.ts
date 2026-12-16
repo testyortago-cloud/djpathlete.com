@@ -122,3 +122,76 @@ describe("chunkStudyPages", () => {
     expect(chunkStudyPages(docx, file)[0].snapshot_path).toBeNull()
   })
 })
+
+describe("chunkStudyPages: a Loom's timed lines", () => {
+  /** count lines, each `len` seconds long and `words` words, starting at 0. */
+  const timed = (count: number, len: number, words = 10) =>
+    Array.from({ length: count }, (_, i) => ({
+      start: i * len,
+      end: (i + 1) * len,
+      text: prose(words, `s${i}w`).replace(/\n+/g, " "),
+    }))
+  const loom = (segments: NonNullable<ChunkableDoc["segments"]>): ChunkableDoc => ({
+    kind: "loom",
+    pages: [],
+    segments,
+  })
+
+  it("groups lines into windows of 60 to 90 seconds, cut only between lines", () => {
+    const segments = timed(30, 7) // 210 s of 7-second lines
+    const out = chunkStudyPages(loom(segments), file)
+    const edges = new Set(segments.flatMap((s) => [s.start, s.end]))
+    for (const [i, p] of out.entries()) {
+      const length = p.end_seconds! - p.start_seconds!
+      expect(length).toBeLessThanOrEqual(90)
+      if (i < out.length - 1) expect(length).toBeGreaterThanOrEqual(60)
+      expect(edges.has(p.start_seconds!) && edges.has(p.end_seconds!)).toBe(true)
+    }
+    expect(out[0]).toMatchObject({ start_seconds: 0, end_seconds: 84 }) // 12 lines; a 13th would make 91 s
+    expectWordsIntact(segments.map((s) => s.text).join(" "), out)
+  })
+
+  it("a single 120-second line is one passage of its own", () => {
+    const segments = [
+      { start: 0, end: 20, text: "First short line here." },
+      { start: 20, end: 140, text: prose(60, "long").replace(/\n+/g, " ") },
+      { start: 140, end: 150, text: "Last short line here." },
+    ]
+    const out = chunkStudyPages(loom(segments), file)
+    expect(out.map((p) => [p.start_seconds, p.end_seconds])).toEqual([
+      [0, 20],
+      [20, 140],
+      [140, 150],
+    ])
+  })
+
+  it("no passage is over 400 words: a long line is cut at its sentences and each piece keeps the line's times", () => {
+    const segments = [...timed(3, 5, 150), { start: 15, end: 60, text: prose(900, "big").replace(/\n+/g, " ") }]
+    const out = chunkStudyPages(loom(segments), file)
+    for (const p of out) expect(countWords(p.text)).toBeLessThanOrEqual(MAX_PASSAGE_WORDS)
+    const big = out.filter((p) => p.text.includes("big0") || p.text.includes("big899") || /\bbig\d+/.test(p.text))
+    expect(big.length).toBeGreaterThan(2)
+    for (const p of big) expect([p.start_seconds, p.end_seconds]).toEqual([15, 60])
+    // 3 lines of 150 words: two fit in one window, the third would make 450.
+    expect(out[0]).toMatchObject({ start_seconds: 0, end_seconds: 10 })
+    expectWordsIntact(segments.map((s) => s.text).join(" "), out)
+  })
+
+  it("every passage keeps its start and end, with no page and no picture", () => {
+    const out = chunkStudyPages(loom(timed(5, 30)), file)
+    expect(out.length).toBeGreaterThan(0)
+    for (const p of out) {
+      expect(typeof p.start_seconds).toBe("number")
+      expect(typeof p.end_seconds).toBe("number")
+      expect(p.page_number).toBeNull()
+      expect(p.snapshot_path).toBeNull()
+    }
+  })
+
+  it("a page or a section has no times", () => {
+    expect(chunkStudyPages(pdf([{ n: 1, text: "hello there" }]), file)[0]).toMatchObject({
+      start_seconds: null,
+      end_seconds: null,
+    })
+  })
+})

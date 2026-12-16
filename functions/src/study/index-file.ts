@@ -78,6 +78,8 @@ export async function indexStudyFile(
       position: i,
       text: p.text,
       page_number: p.page_number,
+      start_seconds: p.start_seconds,
+      end_seconds: p.end_seconds,
       snapshot_path: p.snapshot_path,
       body_areas: tags.areas[i] ?? [],
       embedding: JSON.stringify(vectors[i]),

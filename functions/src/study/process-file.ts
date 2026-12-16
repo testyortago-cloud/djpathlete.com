@@ -23,19 +23,24 @@ export interface StudyFileRow {
  * A reader writes its own outputs (study/<biz>/<course>/<file>/pages.json and pages/<n>.webp) and answers how many
  * words it found, and how many pages the file has (null when pages do not apply, e.g. a Word document).
  */
-export type StudyReader = (ctx: {
-  supabase: SupabaseClient
-  file: StudyFileRow
-}) => Promise<{ words: number; pageCount?: number | null }>
+export type StudyReader = (ctx: { supabase: SupabaseClient; file: StudyFileRow }) => Promise<{
+  words: number
+  pageCount?: number | null
+  /** How long the recording is, for a Loom. Written beside page_count. */
+  durationSeconds?: number | null
+  /** The reader's own plain reason the file can't be read (a Loom pasted without times); the file ends unreadable. */
+  unreadableReason?: string
+}>
 
 /**
- * Video (P2.4) and Loom (P2.5) come later: until then they fail as "can't be read yet". Imported on use, so the
+ * Video (P2.4) comes later: until then it fails as "can't be read yet". Imported on use, so the
  * core (and its tests) never load mupdf's WebAssembly unless a PDF is actually being read.
  */
 export const STUDY_READERS: Partial<Record<StudyFileKind, StudyReader>> = {
   pdf: async (ctx) => (await import("./read-pdf.js")).readPdf(ctx),
   document: async (ctx) => (await import("./read-docx.js")).readDocument(ctx),
   image: async (ctx) => (await import("./read-image.js")).readImage(ctx),
+  loom: async (ctx) => (await import("./read-loom.js")).readLoom(ctx),
 }
 
 /** Cuts a read file into passages (index-file.ts). Imported on use, like the readers. */
@@ -98,6 +103,7 @@ export async function processStudyFile(
   let outcome: Exclude<StudyOutcome, "skipped">
   let reason: string | null
   let pageCount: number | null | undefined
+  let durationSeconds: number | null | undefined
   const reader = readers[file.kind]
   if (!reader) {
     outcome = "failed"
@@ -106,8 +112,13 @@ export async function processStudyFile(
     try {
       const result = await reader({ supabase, file })
       pageCount = result.pageCount
+      durationSeconds = result.durationSeconds
       const min = file.kind === "image" ? MIN_READABLE_IMAGE_WORDS : MIN_READABLE_WORDS
-      ;[outcome, reason] = result.words < min ? ["unreadable", NO_TEXT] : ["ready", null]
+      ;[outcome, reason] = result.unreadableReason
+        ? ["unreadable", result.unreadableReason]
+        : result.words < min
+          ? ["unreadable", NO_TEXT]
+          : ["ready", null]
     } catch (err) {
       console.error(`[study] reading file ${fileId} failed`, err)
       outcome = "failed"
@@ -145,6 +156,7 @@ export async function processStudyFile(
       processed_at: new Date().toISOString(),
       // Only a read that finished says how many pages there are; a failed one leaves the column alone.
       ...(pageCount !== undefined ? { page_count: pageCount } : {}),
+      ...(durationSeconds !== undefined ? { duration_seconds: durationSeconds } : {}),
     })
     .eq("business_id", businessId)
     .eq("id", fileId)
