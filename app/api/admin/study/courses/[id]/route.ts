@@ -53,7 +53,8 @@ export const DELETE = withAudit(
     const gate = await studyGate(request)
     if (gate instanceof Response) return gate
     const { id } = await ctx.params
-    if (!(await getStudyCourse(gate.businessId, id))) return notFound()
+    const course = await getStudyCourse(gate.businessId, id)
+    if (!course) return notFound()
 
     // The files go with the row (cascade), so read their paths first. Storage comes after the row: a failed
     // object delete leaves an orphan in the bucket, where the other order leaves rows pointing at nothing.
@@ -71,6 +72,12 @@ export const DELETE = withAudit(
           .catch((err: unknown) => console.error("[study] could not delete storage object", path, err)),
       ),
     )
+    // Everything else the course owns in Storage: each file's read folder (pages.json, page pictures), and any
+    // original the list above missed (uploads live under this prefix too). Built from the row, never the request.
+    const folder = `study/${course.business_id}/${course.id}/`
+    await bucket
+      .deleteFiles({ prefix: folder })
+      .catch((err: unknown) => console.error("[study] could not delete the course folder", folder, err))
     return noContent()
   },
 )

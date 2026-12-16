@@ -10,6 +10,7 @@ const listLessonsMock = vi.fn()
 const listFilesMock = vi.fn()
 const storageDeleteMock = vi.fn()
 const fileMock = vi.fn()
+const deleteFilesMock = vi.fn()
 
 vi.mock("@/lib/auth", async () => (await import("@/__tests__/helpers/study-route")).authModule())
 vi.mock("@/lib/permissions/guard", async () => (await import("@/__tests__/helpers/study-route")).guardModule())
@@ -24,7 +25,12 @@ vi.mock("@/lib/db/study-modules", () => ({ listStudyModules: (...a: unknown[]) =
 vi.mock("@/lib/db/study-lessons", () => ({ listStudyLessonsForCourse: (...a: unknown[]) => listLessonsMock(...a) }))
 vi.mock("@/lib/db/study-files", () => ({ listStudyFiles: (...a: unknown[]) => listFilesMock(...a) }))
 vi.mock("@/lib/firebase-admin", () => ({
-  getAdminStorage: () => ({ bucket: () => ({ file: (p: string) => { fileMock(p); return { delete: (o: unknown) => storageDeleteMock(p, o) } } }) }),
+  getAdminStorage: () => ({
+    bucket: () => ({
+      file: (p: string) => { fileMock(p); return { delete: (o: unknown) => storageDeleteMock(p, o) } },
+      deleteFiles: (o: unknown) => deleteFilesMock(o),
+    }),
+  }),
 }))
 
 import { GET, PATCH, DELETE } from "@/app/api/admin/study/courses/[id]/route"
@@ -34,7 +40,8 @@ const idParams = params({ id: ID })
 
 beforeEach(() => {
   resetStudyRoute()
-  getMock.mockResolvedValue({ id: ID, title: "Shoulder rehab" })
+  getMock.mockResolvedValue({ id: ID, business_id: BIZ, title: "Shoulder rehab" })
+  deleteFilesMock.mockResolvedValue(undefined)
   updateMock.mockResolvedValue({ id: ID, title: "Renamed" })
   deleteMock.mockResolvedValue(undefined)
   listModulesMock.mockResolvedValue([{ id: "m1" }])
@@ -136,5 +143,24 @@ describe("DELETE /api/admin/study/courses/[id]", () => {
     deleteMock.mockRejectedValue(new Error("db down"))
     await expect(DELETE(req("DELETE", URL) as never, idParams)).rejects.toThrow()
     expect(storageDeleteMock).not.toHaveBeenCalled()
+    expect(deleteFilesMock).not.toHaveBeenCalled()
+  })
+
+  it("removes the course's whole folder (originals and every file's read folder) by prefix, built from the row", async () => {
+    const order: string[] = []
+    deleteMock.mockImplementation(async () => { order.push("row") })
+    deleteFilesMock.mockImplementation(async () => { order.push("folder") })
+    expect((await DELETE(req("DELETE", URL) as never, idParams)).status).toBe(204)
+    expect(deleteFilesMock).toHaveBeenCalledTimes(1)
+    expect(deleteFilesMock).toHaveBeenCalledWith({ prefix: `study/${BIZ}/${ID}/` })
+    expect(order).toEqual(["row", "folder"])
+  })
+
+  it("still answers 204, and logs, when the folder delete fails", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {})
+    deleteFilesMock.mockRejectedValue(new Error("bucket down"))
+    expect((await DELETE(req("DELETE", URL) as never, idParams)).status).toBe(204)
+    expect(err).toHaveBeenCalledWith("[study] could not delete the course folder", `study/${BIZ}/${ID}/`, expect.any(Error))
+    err.mockRestore()
   })
 })
