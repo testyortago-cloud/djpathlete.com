@@ -3,6 +3,7 @@ import { describe, it, expect } from "vitest"
 import { readFileSync } from "fs"
 import path from "path"
 import { STUDY_BODY_AREAS, STUDY_BODY_AREA_CODES, bodyAreaLabel } from "@/lib/study/body-areas"
+import { STUDY_BODY_AREA_CODES as FUNCTIONS_CODES } from "@/functions/src/study/body-areas"
 
 describe("study body areas", () => {
   it("has the eight codes in order", () => {
@@ -35,11 +36,15 @@ describe("study body areas", () => {
     expect(bodyAreaLabel("ankle")).toBe("Ankle and foot")
   })
 
-  it("matches the CHECK list in migration 00304, in order", () => {
-    const sql = readFileSync(path.join(process.cwd(), "supabase/migrations/00304_study_library.sql"), "utf8")
+  it.each(["00304_study_library.sql", "00306_study_chunks.sql"])("matches the CHECK list in migration %s, in order", (file) => {
+    const sql = readFileSync(path.join(process.cwd(), "supabase/migrations", file), "utf8")
     const m = sql.match(/check \(body_areas <@ array\[([^\]]+)\]/)
     expect(m).not.toBeNull()
     const codes = m![1].split(",").map((s) => s.trim().replace(/'/g, ""))
     expect(codes).toEqual([...STUDY_BODY_AREA_CODES])
+  })
+
+  it("the functions/ twin has the same codes in the same order", () => {
+    expect([...FUNCTIONS_CODES]).toEqual([...STUDY_BODY_AREA_CODES])
   })
 })
