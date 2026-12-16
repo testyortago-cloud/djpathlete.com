@@ -9,6 +9,7 @@ import { MODEL_SONNET } from "@/lib/ai/models"
 import pRetry from "p-retry"
 import {
   canFallBackToAnthropic,
+  isDroppedStream,
   isOpenRouterConfigured,
   modelRejectsForcedToolChoice,
   ProviderFallbackError,
@@ -85,6 +86,7 @@ const provider = createAnthropic({
 function isTransientError(error: unknown): boolean {
   if (error instanceof ProviderFallbackError) return isTransientError(error.openRouterError)
   if (isValidationError(error)) return false
+  if (isDroppedStream(error)) return true
   const e = error as { status?: unknown; statusCode?: unknown } | null
   const status = typeof e?.status === "number" ? e.status : typeof e?.statusCode === "number" ? e.statusCode : undefined
   if (status !== undefined) return status === 429 || status >= 500

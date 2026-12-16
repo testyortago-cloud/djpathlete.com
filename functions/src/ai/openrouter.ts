@@ -219,6 +219,27 @@ function hasNetworkErrno(error: object): boolean {
 }
 
 /**
+ * A stream that died mid-answer: the request was fine, the connection was not.
+ *
+ * Two shapes reached the owner as a failed program generation on 2026-12-16,
+ * and neither carries a status, so neither was retried: undici's
+ * TypeError("terminated") when the socket closes under a streaming body, and
+ * the openai SDK's "missing finish_reason for choice 0" when the stream ends
+ * without its last chunk. A socket errno or the SDK's connection classes are
+ * the same fault arriving earlier. The same request again usually works.
+ *
+ * Matched by exact message, not substring, so an error of our own that merely
+ * mentions the word is still our bug. A caller abort is never a dropped stream.
+ */
+export function isDroppedStream(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false
+  if (isCallerAbort(error)) return false
+  if (hasNetworkErrno(error) || isConnectionErrorClass(error)) return true
+  const message = (error as { message?: unknown }).message
+  return message === "terminated" || (typeof message === "string" && /^missing finish_reason for choice \d+$/.test(message))
+}
+
+/**
  * Should a failed OpenRouter call be retried against direct Anthropic?
  *
  * ONLY for faults that are about the provider being unreachable, unpaid or

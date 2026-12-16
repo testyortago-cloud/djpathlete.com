@@ -313,10 +313,11 @@ describe("callAgent: OpenRouter first, on every attempt", () => {
   })
 
   it("classifies a ProviderFallbackError by OpenRouter's half, not by words in Anthropic's message", async () => {
-    // Status-less and not transient by its own message; Anthropic's half says
+    // Not transient by its own status or message; Anthropic's half says
     // "529 overloaded". The retry goes to OpenRouter, so OpenRouter's fault is
-    // the one that decides whether a retry is worth it.
-    h.orAgent.mockRejectedValue(new OpenAI.APIConnectionError({ message: "Connection error." }))
+    // the one that decides whether a retry is worth it. (This used a connection
+    // error until 2026-12-16, when dropped connections became transient.)
+    h.orAgent.mockRejectedValue(httpError(402, "402 Insufficient credits"))
     h.anthropicStream.mockImplementation(() => anthropicFails(httpError(529, "529 overloaded_error")))
 
     const { error } = await settle(callAgent("sys", "user", schema))
@@ -463,6 +464,50 @@ describe("callAgent: a status-less error is judged by a status-shaped token, not
     expect(value?.content).toEqual({ ok: false })
     const models = h.anthropicStream.mock.calls.map((c) => (c[0] as { model: string }).model)
     expect(models).toEqual([...Array(5).fill(MODEL_SONNET), MODEL_HAIKU])
+  })
+})
+
+// 2026-12-16: Darren's program generations failed twice in a row, once with
+// "terminated" and once with "missing finish_reason for choice 0". Both are a
+// stream that died mid-answer, and neither carries a status, so callAgent made
+// one attempt and ended the whole generation. The same request again works.
+describe("callAgent: a stream that died mid-answer is retried", () => {
+  // What undici throws when the socket closes under a streaming body.
+  const terminated = () =>
+    Object.assign(new TypeError("terminated"), {
+      cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }),
+    })
+  // What the openai SDK's ChatCompletionStream throws when the stream ends
+  // without its last chunk.
+  const noFinish = () => new OpenAI.OpenAIError("missing finish_reason for choice 0")
+
+  it.each([
+    ["terminated", terminated],
+    ["missing finish_reason", noFinish],
+  ])("retries a '%s' stream on the same model and returns the next answer", async (_label, make) => {
+    let calls = 0
+    h.orAgent.mockImplementation(async () => {
+      calls++
+      if (calls === 1) throw make()
+      return OPENROUTER_OK
+    })
+
+    const { value, error } = await settle(callAgent("sys", "user", schema, { model: MODEL_GPT6_ASTRA }))
+
+    expect(error).toBeUndefined()
+    expect(value?.content).toEqual({ ok: true })
+    expect(orModels()).toEqual([MODEL_GPT6_ASTRA, MODEL_GPT6_ASTRA])
+  })
+
+  it("still does not retry a status-less bug of our own", async () => {
+    // Presence control: the new rule is about dropped streams, not every TypeError.
+    const ownBug = new TypeError("Cannot read properties of undefined (reading 'map')")
+    h.orAgent.mockRejectedValue(ownBug)
+
+    const { error } = await settle(callAgent("sys", "user", schema, { model: MODEL_GPT6_ASTRA }))
+
+    expect(error).toBe(ownBug)
+    expect(orModels()).toEqual([MODEL_GPT6_ASTRA])
   })
 })
 

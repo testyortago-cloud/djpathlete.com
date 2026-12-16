@@ -6,6 +6,7 @@ import { jsonrepair, JSONRepairError } from "jsonrepair"
 import { isAbortError } from "../lib/deadline.js"
 import {
   canFallBackToAnthropic,
+  isDroppedStream,
   isOpenRouterConfigured,
   ProviderFallbackError,
   shouldFallBackToAnthropic,
@@ -338,6 +339,7 @@ export function stripUnsupportedSchemaKeywords(
 function isTransientError(error: unknown): boolean {
   if (error instanceof ProviderFallbackError) return isTransientError(error.openRouterError)
   if (isMalformedOutput(error)) return false
+  if (isDroppedStream(error)) return true
   const statusCode = (error as { status?: unknown } | null)?.status
   if (typeof statusCode === "number") {
     return statusCode === 429 || statusCode >= 500
