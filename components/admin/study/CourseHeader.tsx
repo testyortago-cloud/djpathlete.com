@@ -23,7 +23,10 @@ export function CourseHeader({
 }: {
   course: StudyCourse
   fileCount: number
-  /** Files that "Read files" would send: waiting, failed or couldn't-read (Loom excluded until transcripts). */
+  /**
+   * Files that "Read files" would send: waiting, failed or couldn't-read (processRefusal). A Loom with no transcript
+   * yet is left out, so it is never sent only to fail; it is read when its transcript is pasted.
+   */
   readableCount: number
 }) {
   const router = useRouter()

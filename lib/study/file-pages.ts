@@ -8,6 +8,14 @@ import type { StudyFile } from "@/lib/db/study-files"
 interface PagesJson {
   pages: { n: number; text: string; image: string | null; readBy: "text" | "vision" }[]
   sections?: { heading: string; text: string }[]
+  /** A Loom's timed transcript lines, in seconds (P2.5). */
+  segments?: StudySegment[]
+}
+
+export interface StudySegment {
+  start: number
+  end: number
+  text: string
 }
 
 export interface StudyViewerPage {
@@ -18,9 +26,10 @@ export interface StudyViewerPage {
 }
 
 export interface StudyFilePages {
-  file: Pick<StudyFile, "id" | "original_name" | "kind" | "status" | "page_count">
+  file: Pick<StudyFile, "id" | "original_name" | "kind" | "status" | "page_count" | "source_url">
   pages: StudyViewerPage[]
   sections: { heading: string; text: string }[]
+  segments: StudySegment[]
 }
 
 const SIGNED_URL_MS = 60 * 60 * 1000
@@ -47,6 +56,11 @@ export async function loadStudyFilePages(file: StudyFile): Promise<StudyFilePage
       readBy: p.readBy,
     })),
   )
-  const { id, original_name, kind, status, page_count } = file
-  return { file: { id, original_name, kind, status, page_count }, pages, sections: doc.sections ?? [] }
+  const { id, original_name, kind, status, page_count, source_url } = file
+  return {
+    file: { id, original_name, kind, status, page_count, source_url },
+    pages,
+    sections: doc.sections ?? [],
+    segments: doc.segments ?? [],
+  }
 }

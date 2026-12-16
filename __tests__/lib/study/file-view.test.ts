@@ -35,6 +35,7 @@ describe("toStudyFileView", () => {
       size_bytes: 10,
       status: "failed",
       status_reason: "Damaged",
+      source_url: null,
     })
   })
 })

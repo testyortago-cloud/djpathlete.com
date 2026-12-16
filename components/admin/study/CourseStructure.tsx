@@ -24,6 +24,8 @@ import {
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import {
+  ClipboardPaste,
+  ExternalLink,
   File as FileIcon,
   FileText,
   FolderInput,
@@ -35,6 +37,15 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { DataTableBadge, type DataTableBadgeTone } from "@/components/ui/data-table"
 import {
   DropdownMenu,
@@ -202,6 +213,12 @@ export function CourseStructure({
     }
   }
 
+  async function saveTranscript(id: string, text: string) {
+    await studyApi(`${STUDY_API}/files/${id}/transcript`, "PUT", { text })
+    // "Reading…" starts the page's 5 s refresh, which picks up the result.
+    setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, status: "processing", status_reason: null } : f)))
+  }
+
   const fileRow = (f: StudyFile) => (
     <FileRow
       key={f.id}
@@ -212,6 +229,7 @@ export function CourseStructure({
       onMove={(m, l) => void moveFile(f.id, m, l)}
       onDelete={() => deleteFile(f.id)}
       onRetry={() => retryFile(f.id)}
+      onTranscript={(text) => saveTranscript(f.id, text)}
     />
   )
   const loose = files.filter((f) => !f.module_id)
@@ -356,6 +374,7 @@ function FileRow({
   onMove,
   onDelete,
   onRetry,
+  onTranscript,
 }: {
   file: StudyFile
   /** The source viewer; linked only once the file has been read. */
@@ -365,10 +384,19 @@ function FileRow({
   onMove: (moduleId: string | null, lessonId: string | null) => void
   onDelete: () => Promise<void>
   onRetry: () => Promise<void>
+  /** A Loom's pasted transcript: saved, then the file is read. Throws the route's message on failure. */
+  onTranscript: (text: string) => Promise<void>
 }) {
   const [retrying, setRetrying] = useState(false)
-  // Loom has no transcript to read yet (P2.5), so no button for it.
-  const canRetry = (file.status === "failed" || file.status === "unreadable") && file.kind !== "loom"
+  const failed = file.status === "failed" || file.status === "unreadable"
+  const isLoom = file.kind === "loom"
+  const pasteLabel = !isLoom
+    ? null
+    : file.status === "uploaded"
+      ? "Paste the transcript"
+      : failed
+        ? "Paste again"
+        : null
   const Icon = KIND_ICON[file.kind] ?? FileIcon
   const status = STATUS[file.status]
   const showReason = (file.status === "failed" || file.status === "unreadable") && file.status_reason
@@ -387,7 +415,19 @@ function FileRow({
         <DataTableBadge tone={status.tone}>{status.label}</DataTableBadge>
         {showReason && <span className="text-xs text-muted-foreground">{file.status_reason}</span>}
       </span>
-      {canRetry && (
+      {isLoom && file.source_url && (
+        <a
+          href={file.source_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary"
+        >
+          <ExternalLink className="size-3.5" aria-hidden="true" /> Open in Loom
+        </a>
+      )}
+      {pasteLabel && <PasteTranscript label={pasteLabel} name={file.original_name} onSave={onTranscript} />}
+      {/* A failed Loom has its transcript saved, so Try again re-reads it. */}
+      {failed && (
         <Button
           variant="outline"
           size="sm"
@@ -440,6 +480,69 @@ function FileRow({
         onConfirm={onDelete}
       />
     </li>
+  )
+}
+
+/**
+ * A Loom's transcript, pasted from Loom's transcript panel. The dialog primitive caps no height, so the dialog
+ * caps its own and the text box scrolls instead of growing.
+ */
+function PasteTranscript({
+  label,
+  name,
+  onSave,
+}: {
+  label: string
+  name: string
+  onSave: (text: string) => Promise<void>
+}) {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState("")
+  const [saving, setSaving] = useState(false)
+
+  async function save() {
+    setSaving(true)
+    try {
+      await onSave(text)
+      setOpen(false)
+      setText("")
+    } catch (err) {
+      toast.error(messageOf(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <>
+      <Button variant="outline" size="sm" aria-label={`${label}: ${name}`} onClick={() => setOpen(true)}>
+        <ClipboardPaste className="size-4" /> {label}
+      </Button>
+      <Dialog open={open} onOpenChange={(o) => !saving && setOpen(o)}>
+        <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Paste the transcript</DialogTitle>
+            <DialogDescription>
+              Open the Loom, click Transcript, select all the text and copy it here. Keep the times.
+            </DialogDescription>
+          </DialogHeader>
+          <Textarea
+            aria-label="Transcript"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            className="field-sizing-fixed h-[50vh] max-h-[50vh] min-h-0 resize-none overflow-y-auto font-mono text-xs"
+          />
+          <DialogFooter>
+            <Button variant="outline" disabled={saving} onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button disabled={saving || !text.trim()} onClick={() => void save()}>
+              Save and read
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
 

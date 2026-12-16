@@ -40,6 +40,7 @@ const FILE = {
   status: "ready",
   page_count: 2,
   storage_path: `${DIR}-Shoulder.pdf`,
+  source_url: null,
 }
 const PAGES_JSON = {
   version: 1,
@@ -93,7 +94,7 @@ describe("GET /files/[id]/pages", () => {
     const res = await get()
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({
-      file: { id: ID, original_name: "Shoulder.pdf", kind: "pdf", status: "ready", page_count: 2 },
+      file: { id: ID, original_name: "Shoulder.pdf", kind: "pdf", status: "ready", page_count: 2, source_url: null },
       pages: [
         { n: 1, text: "Serratus anterior", imageUrl: `https://signed.example/${DIR}/pages/1.webp`, readBy: "text" },
         {
@@ -104,6 +105,7 @@ describe("GET /files/[id]/pages", () => {
         },
       ],
       sections: [],
+      segments: [],
     })
     // The path is built from THIS business's id, and every page picture is signed once.
     expect(downloadMock).toHaveBeenCalledWith(`${DIR}/pages.json`)
@@ -132,6 +134,17 @@ describe("GET /files/[id]/pages", () => {
     const body = await (await get()).json()
     expect(body.pages).toEqual([])
     expect(body.sections).toEqual([{ heading: "Cues", text: "Ribs down" }])
+    expect(signMock).not.toHaveBeenCalled()
+  })
+
+  it("a Loom has its timed lines and its link, and signs nothing", async () => {
+    const url = "https://www.loom.com/share/abc123"
+    getMock.mockResolvedValue({ ...FILE, kind: "loom", page_count: null, storage_path: null, source_url: url })
+    const segments = [{ start: 0, end: 7, text: "A made-up line." }]
+    downloadMock.mockResolvedValue([Buffer.from(JSON.stringify({ ...PAGES_JSON, kind: "loom", pages: [], segments }))])
+    const body = await (await get()).json()
+    expect(body.segments).toEqual(segments)
+    expect(body.file.source_url).toBe(url)
     expect(signMock).not.toHaveBeenCalled()
   })
 })

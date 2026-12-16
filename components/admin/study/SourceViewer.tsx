@@ -1,13 +1,23 @@
 "use client"
 
 // components/admin/study/SourceViewer.tsx — one read file, as Darren reads it: each page's picture beside the
-// words found on it, or a document's sections. Opens at ?page=N (search results will link there).
+// words found on it, a document's sections, or a Loom's transcript as timed lines. Opens at ?page=N, or for a Loom
+// at ?t=<seconds> (search results will link there).
 import { useEffect } from "react"
 import Link from "next/link"
-import { ArrowLeft, Eye } from "lucide-react"
-import type { StudyFilePages } from "@/lib/study/file-pages"
+import { ArrowLeft, ExternalLink, Eye } from "lucide-react"
+import type { StudyFilePages, StudySegment } from "@/lib/study/file-pages"
+import { formatLoomTime, loomAtUrl } from "@/lib/study/loom"
 
 const pageId = (n: number) => `page-${n}`
+const lineId = (start: number) => `t-${start}`
+
+/** The line playing at `second`: the last one starting at or before it. */
+export function lineAt(segments: StudySegment[], second: number): StudySegment | null {
+  let hit: StudySegment | null = null
+  for (const s of segments) if (s.start <= second) hit = s
+  return hit
+}
 
 function goToPage(n: number) {
   document.getElementById(pageId(n))?.scrollIntoView({ block: "start" })
@@ -21,16 +31,24 @@ export function SourceViewer({
   fileName,
   data,
   initialPage,
+  initialSecond = null,
 }: {
   courseId: string
   fileName: string
   /** Null when the file has not been read yet. */
   data: StudyFilePages | null
   initialPage: number | null
+  /** A Loom's ?t=: the line covering that second is scrolled to. */
+  initialSecond?: number | null
 }) {
+  const isLoom = data?.file.kind === "loom"
+  const segments = data?.segments ?? []
+  const current = isLoom && initialSecond !== null ? lineAt(segments, initialSecond) : null
+  const currentStart = current?.start ?? null
   useEffect(() => {
-    if (initialPage) document.getElementById(pageId(initialPage))?.scrollIntoView({ block: "start" })
-  }, [initialPage])
+    if (currentStart !== null) document.getElementById(lineId(currentStart))?.scrollIntoView({ block: "center" })
+    else if (initialPage) document.getElementById(pageId(initialPage))?.scrollIntoView({ block: "start" })
+  }, [initialPage, currentStart])
 
   const pages = data?.pages ?? []
   const sections = data?.sections ?? []
@@ -49,12 +67,28 @@ export function SourceViewer({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 className="break-words font-heading text-xl font-semibold text-primary sm:text-2xl">{fileName}</h1>
+          {isLoom && segments.length > 0 && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Transcript, {formatLoomTime(segments.at(-1)!.end)} long
+            </p>
+          )}
           {total > 0 && (
             <p className="mt-1 text-sm text-muted-foreground">
               {total} {total === 1 ? "page" : "pages"}
             </p>
           )}
         </div>
+        {isLoom && data.file.source_url && (
+          <a
+            href={data.file.source_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-white px-4 text-sm font-medium text-primary shadow-sm hover:bg-surface"
+          >
+            <ExternalLink className="size-4" aria-hidden="true" />
+            Open in Loom
+          </a>
+        )}
         {total > 1 && (
           <label className="flex items-center gap-2 text-sm text-muted-foreground">
             Go to
@@ -116,6 +150,39 @@ export function SourceViewer({
           </div>
         </section>
       ))}
+
+      {isLoom && segments.length > 0 && (
+        <ol
+          aria-label="Transcript"
+          className="divide-y divide-border rounded-xl border border-border bg-white shadow-sm"
+        >
+          {segments.map((s) => {
+            const at = loomAtUrl(data.file.source_url, s.start)
+            return (
+              <li
+                key={s.start}
+                id={lineId(s.start)}
+                className={`flex scroll-mt-6 gap-4 px-4 py-3 text-sm ${s === current ? "bg-surface" : ""}`}
+              >
+                {at ? (
+                  <a
+                    href={at}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Open the Loom at ${formatLoomTime(s.start)}`}
+                    className="w-16 shrink-0 font-mono text-primary underline-offset-2 hover:underline"
+                  >
+                    {formatLoomTime(s.start)}
+                  </a>
+                ) : (
+                  <span className="w-16 shrink-0 font-mono text-muted-foreground">{formatLoomTime(s.start)}</span>
+                )}
+                <span className="leading-relaxed text-foreground">{s.text}</span>
+              </li>
+            )
+          })}
+        </ol>
+      )}
 
       {sections.map((s, i) => (
         <section key={i} className="rounded-xl border border-border bg-white p-6 shadow-sm">

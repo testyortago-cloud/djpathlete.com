@@ -349,7 +349,7 @@ describe("Reading files", () => {
     )
   })
 
-  it("'Try again' on failed and unreadable rows only, not on Loom; it posts the file and shows Reading…", async () => {
+  it("'Try again' on failed and unreadable rows only; it posts the file and shows Reading…", async () => {
     const calls = stubFetch(() => new Response(JSON.stringify({ status: "processing" }), { status: 200 }))
     render(
       <CourseStructure
@@ -360,7 +360,6 @@ describe("Reading files", () => {
           f("a", "bad.pdf", null, null, { status: "failed", status_reason: "This file is damaged." }),
           f("b", "blank.pdf", null, null, { status: "unreadable" }),
           f("c", "fine.pdf", null, null, { status: "ready" }),
-          f("d", "talk.webloc", null, null, { status: "failed", kind: "loom" }),
           f("e", "new.pdf", null, null, { status: "uploaded" }),
         ]}
       />,
@@ -373,6 +372,116 @@ describe("Reading files", () => {
     )
     await waitFor(() => expect(screen.getByText("Reading…")).toBeTruthy())
     expect(screen.queryByText("This file is damaged.")).toBeNull()
+  })
+
+  describe("a Loom row", () => {
+    const URL1 = "https://www.loom.com/share/abc123"
+    const loomFile = (id: string, extra: Partial<StudyFile> = {}) =>
+      f(id, `Talk ${id}`, null, null, {
+        kind: "loom",
+        storage_path: null,
+        size_bytes: null,
+        source_url: URL1,
+        ...extra,
+      })
+
+    it("waiting: 'Paste the transcript' and Open in Loom, no Try again", () => {
+      stubFetch(() => undefined)
+      render(<CourseStructure courseId={C} modules={[]} lessons={[]} files={[loomFile("a", { status: "uploaded" })]} />)
+      expect(screen.getByRole("button", { name: "Paste the transcript: Talk a" })).toBeTruthy()
+      expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull()
+      const open = screen.getByRole("link", { name: /Open in Loom/ })
+      expect(open.getAttribute("href")).toBe(URL1)
+      expect(open.getAttribute("rel")).toBe("noopener noreferrer")
+    })
+
+    it("pasting saves the text, closes the dialog and shows Reading…", async () => {
+      const calls = stubFetch(() => new Response(JSON.stringify({ status: "processing" }), { status: 200 }))
+      render(<CourseStructure courseId={C} modules={[]} lessons={[]} files={[loomFile("a", { status: "uploaded" })]} />)
+      fireEvent.click(screen.getByRole("button", { name: "Paste the transcript: Talk a" }))
+      const dialog = await screen.findByRole("dialog")
+      expect(dialog.textContent).toContain(
+        "Open the Loom, click Transcript, select all the text and copy it here. Keep the times.",
+      )
+      const save = within(dialog).getByRole("button", { name: "Save and read" })
+      expect((save as HTMLButtonElement).disabled).toBe(true)
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "Transcript" }), {
+        target: { value: "0:00 A made-up line." },
+      })
+      fireEvent.click(save)
+      await waitFor(() =>
+        expect(calls).toEqual([
+          { method: "PUT", url: "/api/admin/study/files/a/transcript", body: { text: "0:00 A made-up line." } },
+        ]),
+      )
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      expect(screen.getByText("Reading…")).toBeTruthy()
+    })
+
+    it("a refused save keeps the dialog open and shows the message", async () => {
+      stubFetch(
+        () =>
+          new Response(
+            JSON.stringify({ error: "That's too long for one Loom. Paste one video's transcript at a time." }),
+            {
+              status: 400,
+            },
+          ),
+      )
+      render(<CourseStructure courseId={C} modules={[]} lessons={[]} files={[loomFile("a", { status: "uploaded" })]} />)
+      fireEvent.click(screen.getByRole("button", { name: "Paste the transcript: Talk a" }))
+      const dialog = await screen.findByRole("dialog")
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "Transcript" }), { target: { value: "x" } })
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save and read" }))
+      await waitFor(() =>
+        expect(toastError).toHaveBeenCalledWith(
+          "That's too long for one Loom. Paste one video's transcript at a time.",
+        ),
+      )
+      expect(screen.getByRole("dialog")).toBeTruthy()
+    })
+
+    it("Cancel and Escape close the dialog without saving", async () => {
+      const calls = stubFetch(() => undefined)
+      render(<CourseStructure courseId={C} modules={[]} lessons={[]} files={[loomFile("a", { status: "uploaded" })]} />)
+      fireEvent.click(screen.getByRole("button", { name: "Paste the transcript: Talk a" }))
+      fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }))
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      fireEvent.click(screen.getByRole("button", { name: "Paste the transcript: Talk a" }))
+      fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" })
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      expect(calls).toEqual([])
+    })
+
+    it("failed or unreadable: its reason, 'Paste again' and 'Try again' (re-reads the saved transcript)", async () => {
+      const calls = stubFetch(() => new Response(JSON.stringify({ status: "processing" }), { status: 200 }))
+      const reason = "We couldn't find any times in this text. Copy it from Loom's transcript panel, with the times."
+      render(
+        <CourseStructure
+          courseId={C}
+          modules={[]}
+          lessons={[]}
+          files={[loomFile("a", { status: "unreadable", status_reason: reason }), loomFile("b", { status: "failed" })]}
+        />,
+      )
+      expect(screen.getByText(reason)).toBeTruthy()
+      expect(screen.getByRole("button", { name: "Paste again: Talk a" })).toBeTruthy()
+      expect(screen.getByRole("button", { name: "Paste again: Talk b" })).toBeTruthy()
+      fireEvent.click(screen.getByRole("button", { name: "Try again: Talk a" }))
+      await waitFor(() =>
+        expect(calls).toEqual([{ method: "POST", url: "/api/admin/study/files/a/process", body: undefined }]),
+      )
+    })
+
+    it("ready: links to its source page, keeps Open in Loom, offers no paste", () => {
+      stubFetch(() => undefined)
+      render(<CourseStructure courseId={C} modules={[]} lessons={[]} files={[loomFile("a", { status: "ready" })]} />)
+      expect(screen.getByRole("link", { name: "Talk a" }).getAttribute("href")).toBe(
+        `/admin/study/courses/${C}/files/a`,
+      )
+      expect(screen.getByRole("link", { name: /Open in Loom/ })).toBeTruthy()
+      expect(screen.queryByRole("button", { name: /Paste/ })).toBeNull()
+    })
   })
 
   it("refreshes every 5 s while a file is being read, and stops when none is", async () => {

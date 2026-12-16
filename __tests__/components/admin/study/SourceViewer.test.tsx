@@ -1,11 +1,18 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { render, screen } from "@testing-library/react"
-import { SourceViewer } from "@/components/admin/study/SourceViewer"
+import { render, screen, within } from "@testing-library/react"
+import { SourceViewer, lineAt } from "@/components/admin/study/SourceViewer"
 import type { StudyFilePages } from "@/lib/study/file-pages"
 
 const C = "00000000-0000-0000-0000-0000000000c1"
-const file = { id: "f1", original_name: "Shoulder.pdf", kind: "pdf" as const, status: "ready" as const, page_count: 2 }
+const file = {
+  id: "f1",
+  original_name: "Shoulder.pdf",
+  kind: "pdf" as const,
+  status: "ready" as const,
+  page_count: 2,
+  source_url: null,
+}
 const pdf: StudyFilePages = {
   file,
   pages: [
@@ -13,6 +20,7 @@ const pdf: StudyFilePages = {
     { n: 2, text: "A diagram of the scapula", imageUrl: "https://signed.example/2.webp", readBy: "vision" },
   ],
   sections: [],
+  segments: [],
 }
 
 const scrolled: string[] = []
@@ -49,11 +57,54 @@ describe("SourceViewer", () => {
       file: { ...file, kind: "document" as const },
       pages: [],
       sections: [{ heading: "Cues", text: "Ribs down" }],
+      segments: [],
     }
     render(<SourceViewer courseId={C} fileName="Notes.docx" data={doc} initialPage={null} />)
     expect(screen.getByRole("heading", { name: "Cues" })).toBeTruthy()
     expect(screen.getByText("Ribs down")).toBeTruthy()
     expect(screen.queryByRole("combobox")).toBeNull()
+  })
+
+  const LOOM = "https://www.loom.com/share/abc123"
+  const loom: StudyFilePages = {
+    file: { ...file, kind: "loom", page_count: null, source_url: `${LOOM}?sid=1` },
+    pages: [],
+    sections: [],
+    segments: [
+      { start: 0, end: 12, text: "A made-up opening line." },
+      { start: 12, end: 250, text: "A made-up middle line." },
+      { start: 250, end: 260, text: "A made-up closing line." },
+    ],
+  }
+
+  it("a Loom shows Open in Loom and each line with its time, linking to that moment in a new tab", () => {
+    render(<SourceViewer courseId={C} fileName="Talk" data={loom} initialPage={null} />)
+    const open = screen.getByRole("link", { name: "Open in Loom" })
+    expect(open.getAttribute("href")).toBe(`${LOOM}?sid=1`)
+    const lines = within(screen.getByRole("list", { name: "Transcript" })).getAllByRole("listitem")
+    expect(lines.map((l) => l.textContent)).toEqual([
+      "0:00A made-up opening line.",
+      "0:12A made-up middle line.",
+      "4:10A made-up closing line.",
+    ])
+    const at = screen.getByRole("link", { name: "Open the Loom at 4:10" })
+    expect(at.getAttribute("href")).toBe(`${LOOM}?t=250`)
+    expect(at.getAttribute("target")).toBe("_blank")
+    expect(at.getAttribute("rel")).toBe("noopener noreferrer")
+    expect(document.querySelector("img, video, iframe")).toBeNull()
+    expect(scrolled).toEqual([])
+  })
+
+  it("?t= scrolls to the line covering that second", () => {
+    render(<SourceViewer courseId={C} fileName="Talk" data={loom} initialPage={null} initialSecond={100} />)
+    expect(scrolled).toEqual(["t-12"])
+  })
+
+  it("lineAt picks the last line starting at or before the second", () => {
+    expect(lineAt(loom.segments, 0)?.start).toBe(0)
+    expect(lineAt(loom.segments, 249)?.start).toBe(12)
+    expect(lineAt(loom.segments, 9999)?.start).toBe(250)
+    expect(lineAt([{ start: 5, end: 9, text: "x" }], 2)).toBeNull()
   })
 
   it("a file not read yet says so", () => {
