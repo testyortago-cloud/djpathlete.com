@@ -106,7 +106,7 @@ try {
   await page.screenshot({ path: `${OUT}/.raw-02.png` })
   await annotate(`${OUT}/.raw-02.png`, `${OUT}/02-course-page.png`, {
     title: "A course: modules, lessons and files",
-    subtitle: "Folder = course, sub-folder = module, file = lesson. Drag to reorder, click a name to rename.",
+    subtitle: "Folder = course, sub-folder = module, files sit in their module. Drag to reorder, click a name to rename.",
     markers: [
       await markerOn(page, page.getByRole("button", { name: "Knee", exact: true }), "Tap a body area to tag the course. It saves at once."),
       await markerOn(page, page.getByText("All courses").first(), "Back to the list."),
@@ -119,7 +119,7 @@ try {
   await page.screenshot({ path: `${OUT}/.raw-03.png`, fullPage: true })
   await annotate(`${OUT}/.raw-03.png`, `${OUT}/03-course-page-full.png`, {
     title: "The whole course, top to bottom",
-    subtitle: "All 24 files landed: 7 PDFs, 11 screenshots, 6 Loom links. Each has a Move to… menu and a delete.",
+    subtitle: "All 24 files landed: 7 PDFs, 11 screenshots, 6 Loom links, each straight in its module. Each has Move to… and delete.",
     markers: [
       await markerOn(page, page.getByText("AI INJURIES / SHOULDER").first(), "The SHOULDER sub-folder became a module."),
       await markerOn(page, page.getByText("Making-Sense-of-Serratus-Anterior.pdf").first(), "A Cressey PDF, 2.9 MB, waiting to be read."),
