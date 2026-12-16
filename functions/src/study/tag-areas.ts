@@ -52,7 +52,9 @@ function parse(content: string): Record<string, unknown> | null {
 
 function clean(value: unknown): StudyBodyArea[] {
   if (!Array.isArray(value)) return []
-  const codes = value.filter((c): c is StudyBodyArea => typeof c === "string" && KNOWN.has(c))
+  const codes = value
+    .map((c) => (typeof c === "string" ? c.trim().toLowerCase() : c))
+    .filter((c): c is StudyBodyArea => typeof c === "string" && KNOWN.has(c))
   return [...new Set(codes)].slice(0, MAX_AREAS_PER_PASSAGE)
 }
 

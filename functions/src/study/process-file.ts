@@ -129,6 +129,11 @@ export async function processStudyFile(
     if (outcome === "ready") {
       outcome = "failed"
       reason = studyFailureReason(err)
+      // A failed file has no passages: not the earlier reading's (embedding or tagging threw before the replace),
+      // and not this one's (saving pages.json threw after the insert).
+      await clearChunks(supabase, { businessId, fileId }).catch((e) =>
+        console.error(`[study] clearing passages of failed file ${fileId} failed`, e),
+      )
     }
   }
 

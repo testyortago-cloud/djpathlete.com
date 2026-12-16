@@ -12,7 +12,7 @@ vi.mock("../ai/openrouter.js", async (importOriginal) => ({
 }))
 vi.mock("../ai/embeddings.js", () => ({ embedTexts: (texts: string[]) => embedMock(texts) }))
 
-import { indexStudyFile, NO_PAGES_JSON } from "../study/index-file.js"
+import { indexStudyFile, NO_PAGES_JSON, WRONG_PAGES_JSON } from "../study/index-file.js"
 import { processStudyFile } from "../study/process-file.js"
 
 const BIZ = "22222222-2222-2222-2222-222222222222"
@@ -121,6 +121,23 @@ describe("indexStudyFile", () => {
     expect(out.costUsd).toBeLessThan(0.001)
   })
 
+  it("a pages.json that names another file is refused with a plain StudyReadError, and nothing is written", async () => {
+    const doc = JSON.parse(pagesJson(["Knee rehab."]).toString("utf8"))
+    bucket = fakeBucket({
+      [`${DIR}/pages.json`]: Buffer.from(JSON.stringify({ ...doc, fileId: "someone-elses-file" })),
+    })
+    const db = fakeDb(row())
+    db.state.chunks.push({ business_id: BIZ, file_id: FILE, position: 0, text: "old" })
+    await expect(indexStudyFile(db.client, { businessId: BIZ, fileId: FILE })).rejects.toMatchObject({
+      name: "StudyReadError",
+      message: WRONG_PAGES_JSON,
+    })
+    expect(db.chunkWrites()).toHaveLength(0)
+    expect(db.state.chunks).toHaveLength(1)
+    expect(bucket.log).toHaveLength(0)
+    expect(embedMock).not.toHaveBeenCalled()
+  })
+
   it("a missing pages.json is a plain StudyReadError", async () => {
     bucket = fakeBucket({})
     const db = fakeDb(row())
@@ -163,6 +180,44 @@ describe("processStudyFile with indexing", () => {
       status: "failed",
       status_reason: "The AI balance is empty. Top it up, then press Try again.",
     })
+  })
+
+  it("a tagging failure ends the file failed and removes the earlier reading's passages", async () => {
+    createMock.mockRejectedValue(new Error("socket hang up"))
+    const db = processing()
+    db.state.chunks.push({ business_id: BIZ, file_id: FILE, position: 0, text: "from last time" })
+    await processStudyFile(db.client, { businessId: BIZ, fileId: FILE }, { pdf: async () => ({ words: 200 }) })
+    expect(db.state.row).toMatchObject({ status: "failed" })
+    expect(db.state.chunks).toHaveLength(0)
+  })
+
+  it("an embedding failure removes the earlier reading's passages", async () => {
+    embedMock.mockRejectedValue(new Error("OpenRouter embeddings failed (500): boom"))
+    const db = processing()
+    db.state.chunks.push({ business_id: BIZ, file_id: FILE, position: 0, text: "from last time" })
+    await processStudyFile(db.client, { businessId: BIZ, fileId: FILE }, { pdf: async () => ({ words: 200 }) })
+    expect(db.state.row).toMatchObject({ status: "failed" })
+    expect(db.state.chunks).toHaveLength(0)
+  })
+
+  it("a pages.json write failing after the insert ends the file failed with no passages", async () => {
+    const file = bucket.bucket.file
+    bucket.bucket.file = (path: string) => ({
+      ...file(path),
+      save: async () => {
+        throw new Error("storage unavailable")
+      },
+    })
+    const db = processing()
+    db.state.chunks.push({ business_id: BIZ, file_id: FILE, position: 0, text: "from last time" })
+    await processStudyFile(db.client, { businessId: BIZ, fileId: FILE }, { pdf: async () => ({ words: 200 }) })
+    // The new passages were inserted before the save threw; they must not survive it.
+    expect(db.chunkWrites().some((c) => c.op === "insert")).toBe(true)
+    expect(db.state.row).toMatchObject({
+      status: "failed",
+      status_reason: "Something went wrong reading this file. Press Try again.",
+    })
+    expect(db.state.chunks).toHaveLength(0)
   })
 
   it("an unreadable file gets no passages, and loses those of an earlier reading", async () => {

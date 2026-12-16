@@ -33,6 +33,11 @@ describe("tagBodyAreas", () => {
     expect((await tagBodyAreas(["a", "b"])).areas).toEqual([["knee"], []])
   })
 
+  it("accepts codes in any case or with spaces, normalised to the stored code", async () => {
+    createMock.mockResolvedValue(answer('{"0":["Knee"," HIP ","knee"],"1":["Shoulder"]}'))
+    expect((await tagBodyAreas(["a", "b"])).areas).toEqual([["knee", "hip"], ["shoulder"]])
+  })
+
   it("trims more than 3 codes to 3", async () => {
     createMock.mockResolvedValue(answer('{"0":["knee","ankle","hip","back","neck"]}'))
     expect((await tagBodyAreas(["a"])).areas).toEqual([["knee", "ankle", "hip"]])

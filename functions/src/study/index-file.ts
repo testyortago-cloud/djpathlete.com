@@ -10,6 +10,7 @@ import type { StudyFileRow } from "./process-file.js"
 import { tagBodyAreas } from "./tag-areas.js"
 
 export const NO_PAGES_JSON = "This file's reading is missing. Press Try again to read it again."
+export const WRONG_PAGES_JSON = "This file's reading belongs to another file. Press Try again to read it again."
 
 /**
  * openai/text-embedding-3-small at $0.02 per million tokens. embedTexts does not report cost, so it is estimated at
@@ -49,6 +50,12 @@ export async function indexStudyFile(
   } catch (err) {
     console.error(`[study] could not load pages.json of file ${fileId}`, err)
     throw new StudyReadError(NO_PAGES_JSON)
+  }
+
+  // A pages.json written for another file (a bad copy, a mixed-up folder) must never be indexed under this one.
+  if (doc.fileId !== file.id) {
+    console.error(`[study] pages.json of file ${fileId} names file ${doc.fileId}`)
+    throw new StudyReadError(WRONG_PAGES_JSON)
   }
 
   const passages = chunkStudyPages(doc, file)
