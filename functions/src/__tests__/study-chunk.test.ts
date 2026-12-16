@@ -31,7 +31,13 @@ function expectWordsIntact(input: string, passages: { text: string }[], strip = 
 
 describe("chunkStudyPages", () => {
   it("keeps a page of 400 words or fewer as one passage, with its page number", () => {
-    const out = chunkStudyPages(pdf([{ n: 1, text: prose(30) }, { n: 2, text: prose(400) }]), file)
+    const out = chunkStudyPages(
+      pdf([
+        { n: 1, text: prose(30) },
+        { n: 2, text: prose(400) },
+      ]),
+      file,
+    )
     expect(out).toHaveLength(2)
     expect(out.map((p) => p.page_number)).toEqual([1, 2])
   })
@@ -63,7 +69,13 @@ describe("chunkStudyPages", () => {
   })
 
   it("skips a blank page and never makes an empty passage", () => {
-    const out = chunkStudyPages(pdf([{ n: 1, text: "   \n\n " }, { n: 2, text: prose(20) }]), file)
+    const out = chunkStudyPages(
+      pdf([
+        { n: 1, text: "   \n\n " },
+        { n: 2, text: prose(20) },
+      ]),
+      file,
+    )
     expect(out.map((p) => p.page_number)).toEqual([2])
     for (const p of out) expect(p.text.trim()).not.toBe("")
   })
@@ -86,7 +98,10 @@ describe("chunkStudyPages", () => {
       expect(countWords(p.text)).toBeLessThanOrEqual(MAX_PASSAGE_WORDS)
       expect(p.page_number).toBeNull()
     }
-    expectWordsIntact(body, knee.map((p) => ({ text: p.text.slice("Knee rehab phases\n".length) })))
+    expectWordsIntact(
+      body,
+      knee.map((p) => ({ text: p.text.slice("Knee rehab phases\n".length) })),
+    )
     expect(out.some((p) => p.text.startsWith("Empty"))).toBe(false)
     expect(out.at(-1)!.text).toBe("Intro text before any heading.")
   })

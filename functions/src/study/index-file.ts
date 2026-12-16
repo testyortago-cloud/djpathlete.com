@@ -38,7 +38,8 @@ export async function indexStudyFile(
     .maybeSingle()
   if (error) throw new Error(`[study] could not read file ${fileId}: ${error.message}`)
   const file = data as StudyFileRow | null
-  if (!file || file.business_id !== businessId) throw new Error(`[study] file ${fileId} not found in business ${businessId}`)
+  if (!file || file.business_id !== businessId)
+    throw new Error(`[study] file ${fileId} not found in business ${businessId}`)
 
   const dir = studyFileDir(file)
   let doc: StudyPagesJson

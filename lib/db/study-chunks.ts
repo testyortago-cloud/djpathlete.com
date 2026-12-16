@@ -1,0 +1,73 @@
+// lib/db/study-chunks.ts — Study passages (migration 00306). Written only by functions/src/study/index-file.ts;
+// read here. Every call carries the business: the RPC filters on it first, and the count filters on it too.
+import type { SupabaseClient } from "@supabase/supabase-js"
+import type { StudyBodyArea } from "@/lib/study/body-areas"
+
+export interface StudyChunkMatch {
+  id: string
+  business_id: string
+  course_id: string
+  file_id: string
+  position: number
+  text: string
+  page_number: number | null
+  start_seconds: number | null
+  end_seconds: number | null
+  snapshot_path: string | null
+  body_areas: StudyBodyArea[]
+  created_at: string
+  /** Reciprocal-rank-fusion score of the vector and full-text ranks. Higher is better; only the order means much. */
+  score: number
+}
+
+export interface StudyChunkSearch {
+  /** The question's 384-dim embedding (openai/text-embedding-3-small via OpenRouter, lib/ai/embeddings.ts). */
+  embedding: number[]
+  /** The question's words, for the full-text arm. Blank skips that arm. */
+  query: string
+  areas?: StudyBodyArea[]
+  courseIds?: string[]
+  limit?: number
+}
+
+export async function matchStudyChunks(
+  supabase: SupabaseClient,
+  businessId: string,
+  { embedding, query, areas, courseIds, limit = 20 }: StudyChunkSearch,
+): Promise<StudyChunkMatch[]> {
+  const { data, error } = await supabase.rpc("match_study_chunks", {
+    p_business_id: businessId,
+    p_embedding: JSON.stringify(embedding),
+    p_query: query,
+    p_areas: areas?.length ? areas : null,
+    p_course_ids: courseIds?.length ? courseIds : null,
+    p_limit: limit,
+  })
+  if (error) throw new Error(`[study] passage search failed: ${error.message}`)
+  return (data ?? []) as StudyChunkMatch[]
+}
+
+/** Passages per file in one course: { fileId: count }. A file with none is absent. */
+export async function countStudyChunksByFile(
+  supabase: SupabaseClient,
+  businessId: string,
+  courseId: string,
+): Promise<Record<string, number>> {
+  // ponytail: counts in JS over one column, a page of PAGE rows at a time (PostgREST caps a response at its max-rows,
+  // so one request would undercount a big course). A course is a few thousand passages; add a grouped RPC if not.
+  const PAGE = 1000
+  const counts: Record<string, number> = {}
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from("study_chunks")
+      .select("file_id")
+      .eq("business_id", businessId)
+      .eq("course_id", courseId)
+      .order("id")
+      .range(from, from + PAGE - 1)
+    if (error) throw new Error(`[study] could not count passages: ${error.message}`)
+    const rows = (data ?? []) as { file_id: string }[]
+    for (const r of rows) counts[r.file_id] = (counts[r.file_id] ?? 0) + 1
+    if (rows.length < PAGE) return counts
+  }
+}

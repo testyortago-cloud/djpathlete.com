@@ -91,7 +91,12 @@ describe("indexStudyFile", () => {
     expect(JSON.parse(db.state.chunks[0].embedding as string)).toHaveLength(384)
     // The delete is scoped to this business AND this file.
     const del = db.chunkWrites().find((c) => c.op === "delete")!
-    expect(del.filters).toEqual(expect.arrayContaining([["eq", "business_id", BIZ], ["eq", "file_id", FILE]]))
+    expect(del.filters).toEqual(
+      expect.arrayContaining([
+        ["eq", "business_id", BIZ],
+        ["eq", "file_id", FILE],
+      ]),
+    )
   })
 
   it("a re-index replaces the old passages instead of adding to them", async () => {
@@ -131,18 +136,18 @@ describe("processStudyFile with indexing", () => {
 
   it("indexes a ready file before marking it ready", async () => {
     const db = processing()
-    expect(await processStudyFile(db.client, { businessId: BIZ, fileId: FILE }, { pdf: async () => ({ words: 200 }) })).toBe(
-      "ready",
-    )
+    expect(
+      await processStudyFile(db.client, { businessId: BIZ, fileId: FILE }, { pdf: async () => ({ words: 200 }) }),
+    ).toBe("ready")
     expect(db.state.chunks).toHaveLength(2)
   })
 
   it("an embedding failure ends the file in failed with the generic reason, and no passages", async () => {
     embedMock.mockRejectedValue(new Error("OpenRouter embeddings failed (500): boom"))
     const db = processing()
-    expect(await processStudyFile(db.client, { businessId: BIZ, fileId: FILE }, { pdf: async () => ({ words: 200 }) })).toBe(
-      "failed",
-    )
+    expect(
+      await processStudyFile(db.client, { businessId: BIZ, fileId: FILE }, { pdf: async () => ({ words: 200 }) }),
+    ).toBe("failed")
     expect(db.state.row).toMatchObject({
       status: "failed",
       status_reason: "Something went wrong reading this file. Press Try again.",
@@ -163,9 +168,9 @@ describe("processStudyFile with indexing", () => {
   it("an unreadable file gets no passages, and loses those of an earlier reading", async () => {
     const db = processing()
     db.state.chunks.push({ business_id: BIZ, file_id: FILE, position: 0, text: "from last time" })
-    expect(await processStudyFile(db.client, { businessId: BIZ, fileId: FILE }, { pdf: async () => ({ words: 3 }) })).toBe(
-      "unreadable",
-    )
+    expect(
+      await processStudyFile(db.client, { businessId: BIZ, fileId: FILE }, { pdf: async () => ({ words: 3 }) }),
+    ).toBe("unreadable")
     expect(db.state.chunks).toHaveLength(0)
     expect(embedMock).not.toHaveBeenCalled()
   })

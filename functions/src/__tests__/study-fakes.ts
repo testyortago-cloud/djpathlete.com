@@ -31,7 +31,8 @@ export function fakeDb(initial: Record<string, unknown> | null) {
         maybeSingle: async () => ({ data: hit() ? { ...hit() } : null, error: null }),
         then: (res: (v: unknown) => unknown) => {
           if (table === "study_chunks") {
-            const match = (c: Record<string, unknown>) => call.filters.every(([op, col, val]) => op === "eq" && c[col] === val)
+            const match = (c: Record<string, unknown>) =>
+              call.filters.every(([op, col, val]) => op === "eq" && c[col] === val)
             if (call.op === "delete") state.chunks = state.chunks.filter((c) => !match(c))
             if (call.op === "insert") state.chunks.push(...(call.payload as Record<string, unknown>[]))
             return Promise.resolve({ data: null, error: null }).then(res)

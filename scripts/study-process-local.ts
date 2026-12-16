@@ -4,11 +4,15 @@
 //
 //   npm run study:process-local                 every processing file on the dev clone
 //   npm run study:process-local -- --file <id>  one file
+//   npm run study:process-local -- --reindex    cut every READY file into passages again from its existing
+//                                               pages.json (no re-reading; spends embeddings + Haiku tags only)
+//   npm run study:process-local -- --reindex --file <id>
 import { config as loadEnv } from "dotenv"
 loadEnv({ path: ".env.local", quiet: true })
 
-import { createClient } from "@supabase/supabase-js"
+import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import { processStudyFile } from "../functions/src/study/process-file"
+import { indexStudyFile } from "../functions/src/study/index-file"
 import { initStudyStorageForScript } from "../functions/src/study/output"
 
 const DEV_HOST = "anjvztjiokcgiyhobknq.supabase.co"
@@ -39,6 +43,7 @@ async function main() {
   initStudyStorageForScript(serviceAccount, bucket)
 
   const db = createClient(url, key)
+  if (process.argv.includes("--reindex")) return reindex(db, fileId)
   let query = db.from("study_files").select("id, business_id, original_name").eq("status", "processing")
   if (fileId) query = query.eq("id", fileId)
   const { data, error } = await query
@@ -55,6 +60,36 @@ async function main() {
     console.log(`  ${outcome.padEnd(10)} ${r.original_name} (${r.id})`)
   }
   console.log("[study:process-local] done", tally)
+}
+
+/** Index ready files from the pages.json they already have. A file that fails is reported and left as it is. */
+async function reindex(db: SupabaseClient, fileId: string | null) {
+  let query = db.from("study_files").select("id, business_id, original_name").eq("status", "ready")
+  if (fileId) query = query.eq("id", fileId)
+  const { data, error } = await query
+  if (error) throw new Error(`could not list ready files: ${error.message}`)
+  const rows = (data ?? []) as { id: string; business_id: string; original_name: string }[]
+  console.log(`[study:process-local] re-indexing ${rows.length} ready file(s)`)
+
+  const client = db as unknown as Parameters<typeof indexStudyFile>[0]
+  let passages = 0
+  let costUsd = 0
+  let failed = 0
+  for (const r of rows) {
+    try {
+      const out = await indexStudyFile(client, { businessId: r.business_id, fileId: r.id })
+      passages += out.passages
+      costUsd += out.costUsd
+      console.log(
+        `  ${String(out.passages).padStart(4)} passage(s)  $${out.costUsd.toFixed(5)}  ${r.original_name} (${r.id})`,
+      )
+    } catch (err) {
+      failed++
+      console.error(`  FAILED  ${r.original_name} (${r.id}):`, err instanceof Error ? err.message : err)
+    }
+  }
+  console.log(`[study:process-local] ${passages} passage(s), total cost $${costUsd.toFixed(5)}, ${failed} failed`)
+  if (failed) process.exitCode = 1
 }
 
 main().catch((err) => {

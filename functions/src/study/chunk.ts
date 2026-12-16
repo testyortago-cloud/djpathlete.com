@@ -77,8 +77,7 @@ export function chunkStudyPages(
   for (const page of doc.pages) {
     const text = page.text.trim()
     if (!countWords(text)) continue
-    const snapshot_path =
-      doc.kind === "image" ? file.storage_path : page.image ? `${dir}/${page.image}` : null
+    const snapshot_path = doc.kind === "image" ? file.storage_path : page.image ? `${dir}/${page.image}` : null
     const pieces = countWords(text) <= MAX_PASSAGE_WORDS ? [text] : split(text, TARGET_PASSAGE_WORDS)
     for (const piece of pieces) out.push({ text: piece, page_number: page.n, snapshot_path })
   }

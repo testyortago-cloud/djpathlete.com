@@ -25,7 +25,9 @@ shoulder: shoulder
 elbow: elbow, wrist and hand
 neck: neck and upper back`
 
-const prompt = (texts: string[]) => `Tag each numbered passage from a sports-rehab course with the body areas it is mainly about.
+const prompt = (
+  texts: string[],
+) => `Tag each numbered passage from a sports-rehab course with the body areas it is mainly about.
 Use only these codes:
 ${AREA_LIST}
 Give 0 to 3 codes per passage. Give none when the passage is not about a body area.
