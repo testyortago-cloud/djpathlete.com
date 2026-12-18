@@ -111,13 +111,15 @@ describe("chunkStudyPages", () => {
     expect(out).toHaveLength(2)
   })
 
-  it("points a PDF page at its picture, an image at the file itself, and a Word passage at nothing", () => {
+  it("points a PDF page and an image at the page's picture, and a Word passage at nothing", () => {
     expect(chunkStudyPages(pdf([{ n: 3, text: "hello there" }]), file)[0].snapshot_path).toBe(`${DIR}/pages/3.webp`)
     const image: ChunkableDoc = {
       kind: "image",
       pages: [{ n: 1, text: "whiteboard notes", image: "pages/1.webp", readBy: "vision" }],
     }
-    expect(chunkStudyPages(image, file)[0].snapshot_path).toBe(file.storage_path)
+    // Not the upload: an iPhone's .heic does not show in most browsers.
+    const heic = { ...file, storage_path: `${DIR}-photo.heic` }
+    expect(chunkStudyPages(image, heic)[0].snapshot_path).toBe(`${DIR}/pages/1.webp`)
     const docx: ChunkableDoc = { kind: "document", pages: [], sections: [{ heading: "", text: "words here" }] }
     expect(chunkStudyPages(docx, file)[0].snapshot_path).toBeNull()
   })

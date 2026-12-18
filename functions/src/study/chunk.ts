@@ -22,7 +22,7 @@ export type ChunkableDoc = Pick<StudyPagesJson, "kind" | "pages" | "sections" | 
 export interface StudyPassage {
   text: string
   page_number: number | null
-  /** A path in the bucket: a PDF page's picture, an image file itself, or a video's frame. Null for a document or a Loom. */
+  /** A path in the bucket: a page's picture (an image file is its own one page), or a video's frame. Null for a document or a Loom. */
   snapshot_path: string | null
   /** Where in the recording the passage is, in seconds. Null for anything that is not a recording. */
   start_seconds: number | null
@@ -80,7 +80,7 @@ function split(text: string, target: number, level = 0): string[] {
 
 export function chunkStudyPages(
   doc: ChunkableDoc,
-  file: Pick<StudyFileRow, "id" | "business_id" | "course_id" | "storage_path">,
+  file: Pick<StudyFileRow, "id" | "business_id" | "course_id">,
 ): StudyPassage[] {
   const out: StudyPassage[] = []
   const dir = studyFileDir(file)
@@ -88,7 +88,8 @@ export function chunkStudyPages(
   for (const page of doc.pages) {
     const text = page.text.trim()
     if (!countWords(text)) continue
-    const snapshot_path = doc.kind === "image" ? file.storage_path : page.image ? `${dir}/${page.image}` : null
+    // Never an image file's original: a browser may not show it (HEIC), and it can be many MB.
+    const snapshot_path = page.image ? `${dir}/${page.image}` : null
     const pieces = countWords(text) <= MAX_PASSAGE_WORDS ? [text] : split(text, TARGET_PASSAGE_WORDS)
     for (const piece of pieces) out.push({ ...NO_TIME, text: piece, page_number: page.n, snapshot_path })
   }

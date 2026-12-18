@@ -6,8 +6,8 @@
 -- READERS: lib/db/study-chunks.ts (matchStudyChunks through match_study_chunks below; countStudyChunksByFile).
 --
 -- start_seconds / end_seconds have no writer yet: they are for video (P2.4) and Loom (P2.5) passages, which are
--- the next two tasks. snapshot_path is relative to the bucket (a PDF page's pages/<n>.webp under the file's folder,
--- or an image file's own storage_path), null for a Word document.
+-- the next two tasks. snapshot_path is relative to the bucket (a page's pages/<n>.webp under the file's folder,
+-- for a PDF and for an image file alike), null for a Word document.
 --
 -- body_areas CHECK: the same eight codes, in the same order, as STUDY_BODY_AREAS in lib/study/body-areas.ts (and
 -- 00304's course CHECK). __tests__/lib/study/body-areas.test.ts reads this file and fails if they drift.
