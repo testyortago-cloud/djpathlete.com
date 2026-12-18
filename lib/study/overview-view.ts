@@ -8,6 +8,8 @@ import type { OverviewContent } from "@/lib/study/overview-plan"
 export interface OverviewSource {
   label: string
   href: string | null
+  /** Our own address for its picture (the slide, the photo, the video moment), never where it is stored. */
+  pictureUrl: string | null
 }
 interface OverviewSectionView {
   key: string
@@ -44,15 +46,16 @@ export function citedIds(content: OverviewContent | null): string[] {
     .flatMap((l) => l.cites)
 }
 
-function toSource(courseId: string, source: StudySource | undefined): OverviewSource {
-  if (!source) return { label: SOURCE_REMOVED, href: null }
+function toSource(courseId: string, id: string, source: StudySource | undefined): OverviewSource {
+  if (!source) return { label: SOURCE_REMOVED, href: null, pictureUrl: null }
   const { fileId, fileName, page, seconds } = source
+  const pictureUrl = source.hasPicture ? `/api/admin/study/passages/${id}/picture` : null
   const href = `/admin/study/courses/${courseId}/files/${fileId}`
-  if (page !== null) return { label: `${fileName}, page ${page}`, href: `${href}?page=${page}` }
+  if (page !== null) return { label: `${fileName}, page ${page}`, href: `${href}?page=${page}`, pictureUrl }
   if (seconds !== null) {
-    return { label: `${fileName}, ${formatLoomTime(seconds)}`, href: `${href}?t=${Math.floor(seconds)}` }
+    return { label: `${fileName}, ${formatLoomTime(seconds)}`, href: `${href}?t=${Math.floor(seconds)}`, pictureUrl }
   }
-  return { label: fileName, href }
+  return { label: fileName, href, pictureUrl }
 }
 
 export function toOverviewView(output: StudyOutput, sources: ReadonlyMap<string, StudySource>): OverviewView {
@@ -62,9 +65,14 @@ export function toOverviewView(output: StudyOutput, sources: ReadonlyMap<string,
       .map((s) => ({
         key: s.key,
         lines: s.lines.map((l) => {
-          // Two passages of one page are one link.
-          const links = l.cites.map((id) => toSource(output.course_id, sources.get(id)))
-          return { text: l.text, sources: [...new Map(links.map((s) => [s.label + s.href, s])).values()] }
+          // Two passages of one page are one link, with the picture of the first that has one.
+          const links = new Map<string, OverviewSource>()
+          for (const id of l.cites) {
+            const link = toSource(output.course_id, id, sources.get(id))
+            const key = link.label + link.href
+            if (!links.get(key)?.pictureUrl) links.set(key, link)
+          }
+          return { text: l.text, sources: [...links.values()] }
         }),
       }))
   const { content } = output

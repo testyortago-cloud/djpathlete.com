@@ -33,18 +33,27 @@ const output = (extra: Partial<StudyOutput> = {}) =>
     generated_at: "2026-12-18T10:00:00Z",
     ...extra,
   }) as StudyOutput
-const source = (fileId: string, fileName: string, page: number | null, seconds: number | null = null): StudySource => ({
+const source = (
+  fileId: string,
+  fileName: string,
+  page: number | null,
+  seconds: number | null = null,
+  hasPicture = false,
+): StudySource => ({
   fileId,
   fileName,
   page,
   seconds,
+  hasPicture,
 })
 const sources = new Map([
   ["p1", source("f1", "a.pdf", 4)],
   ["p2", source("f1", "a.pdf", 4)],
-  ["p3", source("f2", "Lesson 2", null, 250.6)],
+  ["p3", source("f2", "Lesson 2", null, 250.6, true)],
   ["p4", source("f3", "notes.docx", null)],
 ])
+
+const picture = (id: string) => `/api/admin/study/passages/${id}/picture`
 
 describe("toOverviewView", () => {
   it("links each source to its page or second, once, and says when a source is gone", () => {
@@ -57,15 +66,40 @@ describe("toOverviewView", () => {
           {
             text: "One.",
             sources: [
-              { label: "a.pdf, page 4", href: `${base}/f1?page=4` },
-              { label: "Lesson 2, 4:10", href: `${base}/f2?t=250` },
+              { label: "a.pdf, page 4", href: `${base}/f1?page=4`, pictureUrl: null },
+              { label: "Lesson 2, 4:10", href: `${base}/f2?t=250`, pictureUrl: picture("p3") },
             ],
           },
-          { text: "Two.", sources: [{ label: "Source removed", href: null }] },
+          { text: "Two.", sources: [{ label: "Source removed", href: null, pictureUrl: null }] },
         ],
       },
     ])
-    expect(finished!.course[0].lines[0].sources).toEqual([{ label: "notes.docx", href: `${base}/f3` }])
+    expect(finished!.course[0].lines[0].sources).toEqual([
+      { label: "notes.docx", href: `${base}/f3`, pictureUrl: null },
+    ])
+  })
+
+  it("two passages of one page stay one link, with the picture of the first that has one", () => {
+    const page = (hasPicture: boolean) => source("f1", "a.pdf", 4, null, hasPicture)
+    const shown = (p1: boolean, p2: boolean) =>
+      toOverviewView(
+        output(),
+        new Map([
+          ["p1", page(p1)],
+          ["p2", page(p2)],
+        ]),
+      ).finished!.modules[0].sections[0].lines[0].sources.map((s) => s.pictureUrl)
+    // The third citation, p3, is gone here: "Source removed", with no picture.
+    expect(shown(true, true)).toEqual([picture("p1"), null])
+    expect(shown(false, true)).toEqual([picture("p2"), null])
+    expect(shown(false, false)).toEqual([null, null])
+  })
+
+  it("never hands over where a picture is stored, even if a source came with it", () => {
+    const leaky = { ...source("f1", "a.pdf", 4, null, true), snapshot_path: "study/biz/secret.webp" }
+    const sent = JSON.stringify(toOverviewView(output(), new Map([["p1", leaky]])))
+    expect(sent).toContain(picture("p1"))
+    expect(sent).not.toContain("secret.webp")
   })
 
   it("counts the lines left out of the finished overview, not of the run going on now", () => {

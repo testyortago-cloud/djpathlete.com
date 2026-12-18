@@ -104,3 +104,19 @@ export async function listStudyPassageTexts(
     if (rows.length < PAGE) return out
   }
 }
+
+/** Where one passage's picture is in the bucket. Null when it has none, or is not in this business. */
+export async function getStudyPicturePath(
+  supabase: SupabaseClient,
+  businessId: string,
+  id: string,
+): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("study_chunks")
+    .select("snapshot_path")
+    .eq("business_id", businessId)
+    .eq("id", id)
+    .maybeSingle()
+  if (error) throw new Error(`[study] could not find the picture of passage ${id}: ${error.message}`)
+  return (data as { snapshot_path: string | null } | null)?.snapshot_path ?? null
+}

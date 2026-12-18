@@ -165,6 +165,22 @@ describe("service worker — API caching", () => {
   })
 })
 
+describe("service worker — Study pictures", () => {
+  // The route answers a redirect to Storage. For an <img> the worker's fetch follows it and gets an opaque answer
+  // (status 0); for the address opened on its own it gets the redirect itself, also status 0.
+  const PICTURE = `${ORIGIN}/api/admin/study/passages/p1/picture`
+
+  it.each(["opaque", "opaqueredirect"])("hands on the %s answer as it came, and stores nothing", async (type) => {
+    const answer = { type, status: 0, clone: () => ({ json: async () => null }) } as unknown as Response
+    const sw = loadSw({ network: async () => answer })
+    const { response } = await sw.get(PICTURE)
+    expect(response).toBe(answer)
+    expect(sw.networkFetch).toHaveBeenCalledTimes(1)
+    expect(sw.networkFetch.mock.calls[0][0].url).toBe(PICTURE)
+    expect(sw.putCalls).toEqual([])
+  })
+})
+
 describe("service worker — install", () => {
   it("takes over from the previous worker instead of waiting for its tabs to close", async () => {
     // Nothing in the app sends SKIP_WAITING, so without this a corrected worker

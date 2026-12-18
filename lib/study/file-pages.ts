@@ -37,7 +37,7 @@ export interface StudyFilePages {
   framesError?: string
 }
 
-const SIGNED_URL_MS = 60 * 60 * 1000
+export const SIGNED_URL_MS = 60 * 60 * 1000
 /** A player asks for more of the video as it plays, so the address must outlive a 4-hour video and some pauses. */
 const VIDEO_URL_MS = 8 * 60 * 60 * 1000
 

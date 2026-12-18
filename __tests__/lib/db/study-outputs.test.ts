@@ -161,18 +161,27 @@ describe("resolveStudySources", () => {
       file_id: i % 2 ? "f1" : "f2",
       page_number: i % 2 ? i : null,
       start_seconds: i % 2 ? null : 250.5,
+      snapshot_path: i % 2 ? `study/secret/${i}.webp` : null,
     }))
-    chunks.push({ id: "theirs", business_id: "biz-2", file_id: "f1", page_number: 1, start_seconds: null })
+    chunks.push({
+      id: "theirs",
+      business_id: "biz-2",
+      file_id: "f1",
+      page_number: 1,
+      start_seconds: null,
+      snapshot_path: null,
+    })
     files = [
       { id: "f1", business_id: BIZ, original_name: "a.pdf", kind: "pdf" },
       { id: "f2", business_id: BIZ, original_name: "Lesson 2", kind: "loom" },
     ]
     const out = await resolveStudySources(BIZ, [...ids, "p1", "theirs"])
     expect(out.size).toBe(249)
-    expect(out.get("p1")).toEqual({ fileId: "f1", fileName: "a.pdf", page: 1, seconds: null })
-    expect(out.get("p2")).toEqual({ fileId: "f2", fileName: "Lesson 2", page: null, seconds: 250.5 })
+    expect(out.get("p1")).toEqual({ fileId: "f1", fileName: "a.pdf", page: 1, seconds: null, hasPicture: true })
+    expect(out.get("p2")).toEqual({ fileId: "f2", fileName: "Lesson 2", page: null, seconds: 250.5, hasPicture: false })
     expect(out.has("p249")).toBe(false)
     expect(out.has("theirs")).toBe(false)
+    expect(JSON.stringify([...out])).not.toContain("secret")
     const asked = rec.queries
       .filter((q) => q.table === "study_chunks")
       .map((q) => (q.ops.find(([m]) => m === "in")![1][1] as string[]).length)
@@ -187,6 +196,7 @@ describe("resolveStudySources", () => {
       file_id: f,
       page_number: 1,
       start_seconds: null,
+      snapshot_path: null,
     }))
     files = [
       { id: "photo", business_id: BIZ, original_name: "photo.jpg", kind: "image" },

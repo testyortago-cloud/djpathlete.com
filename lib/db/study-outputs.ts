@@ -34,6 +34,8 @@ export interface StudySource {
   fileName: string
   page: number | null
   seconds: number | null
+  /** Only whether there is one: where it is stored stays on the server. */
+  hasPicture: boolean
 }
 
 function getClient() {
@@ -61,8 +63,9 @@ export async function getStudyOutput(
 }
 
 /**
- * Starts a run, or answers null when one is already going (or, for "resume", when there is nothing to carry on). The database decides: the update moves only a row that is
- * not running, and the unique (course_id, kind) lets only one first run in. So two clicks at once start one run.
+ * Starts a run, or answers null when one is already going (or, for "resume", when there is nothing to carry on). The
+ * database decides: the update moves only a row that is not running, and the unique (course_id, kind) lets only one
+ * first run in. So two clicks at once start one run.
  * "new" clears the draft and starts the cost again. "resume" keeps both, and moves only a failed row that has a draft:
  * its price is for what is left, so it must never start a whole run. content is never touched here.
  */
@@ -139,11 +142,17 @@ const inBatches = (ids: string[]) =>
 /** Cited passage ids to where they are. An id that is gone (its file was deleted or read again) is absent. */
 export async function resolveStudySources(businessId: string, passageIds: string[]): Promise<Map<string, StudySource>> {
   const db = getClient()
-  const passages: { id: string; file_id: string; page_number: number | null; start_seconds: number | null }[] = []
+  const passages: {
+    id: string
+    file_id: string
+    page_number: number | null
+    start_seconds: number | null
+    snapshot_path: string | null
+  }[] = []
   for (const ids of inBatches([...new Set(passageIds)])) {
     const { data, error } = await db
       .from("study_chunks")
-      .select("id, file_id, page_number, start_seconds")
+      .select("id, file_id, page_number, start_seconds, snapshot_path")
       .eq("business_id", businessId)
       .in("id", ids)
     if (error) fail("resolveStudySources", error)
@@ -160,12 +169,13 @@ export async function resolveStudySources(businessId: string, passageIds: string
     for (const f of (data ?? []) as { id: string; original_name: string; kind: StudyFileKind }[]) files.set(f.id, f)
   }
   return new Map(
-    passages.flatMap(({ id, file_id, page_number, start_seconds }) => {
+    passages.flatMap(({ id, file_id, page_number, start_seconds, snapshot_path }) => {
       const file = files.get(file_id)
       if (!file) return []
       // A picture is stored as a one-page file; "page 1" of a photo says nothing.
       const page = file.kind === "image" ? null : page_number
-      return [[id, { fileId: file_id, fileName: file.original_name, page, seconds: start_seconds }] as const]
+      const source = { fileId: file_id, fileName: file.original_name, page, seconds: start_seconds }
+      return [[id, { ...source, hasPicture: snapshot_path !== null }] as const]
     }),
   )
 }
