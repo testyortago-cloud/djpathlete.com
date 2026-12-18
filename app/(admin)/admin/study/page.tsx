@@ -6,6 +6,7 @@ import { listStudyCourses } from "@/lib/db/study-courses"
 import { listStudyFileSummaries, type StudyFileStatus } from "@/lib/db/study-files"
 import { bodyAreaLabel } from "@/lib/study/body-areas"
 import { courseStatus } from "@/lib/study/course-status"
+import { StudySwitch } from "@/components/admin/study/StudySwitch"
 import { StudyUploader } from "@/components/admin/study/StudyUploader"
 import {
   DataTable,
@@ -36,10 +37,7 @@ export default async function AdminStudyPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-heading text-xl sm:text-2xl font-semibold text-primary">Study</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Your courses in one place, summed up and easy to find.</p>
-      </div>
+      <StudySwitch open="Courses">Your courses in one place, summed up and easy to find.</StudySwitch>
 
       <DataTableCard>
         <DataTable>

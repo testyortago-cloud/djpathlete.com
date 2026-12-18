@@ -132,12 +132,15 @@ export function ConfirmDelete({
   description,
   onConfirm,
   trigger,
+  action = "Delete",
 }: {
   name: string
   title: string
   description: ReactNode
   onConfirm: () => Promise<void>
   trigger?: ReactNode
+  /** What the button that does it says. */
+  action?: string
 }) {
   const [busy, setBusy] = useState(false)
   return (
@@ -170,7 +173,7 @@ export function ConfirmDelete({
               }
             }}
           >
-            Delete
+            {action}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

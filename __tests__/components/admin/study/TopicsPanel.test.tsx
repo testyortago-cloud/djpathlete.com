@@ -1,0 +1,205 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+
+const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn() }
+vi.mock("sonner", () => ({
+  toast: {
+    success: (m: string) => toast.success(m),
+    error: (m: string) => toast.error(m),
+    info: (m: string) => toast.info(m),
+  },
+}))
+const refresh = vi.fn()
+const router = { refresh }
+vi.mock("next/navigation", () => ({ useRouter: () => router }))
+
+import { StudySwitch } from "@/components/admin/study/StudySwitch"
+import { TopicsPanel } from "@/components/admin/study/TopicsPanel"
+import type { TopicView } from "@/lib/study/topic-view"
+
+const API = "/api/admin/study/topics"
+const base = { typed: false, courses: ["Shoulder rehab"] }
+const SUGGESTED: TopicView = { ...base, id: "t1", title: "ACL tear", area: "knee", kept: false }
+const KEPT: TopicView = { ...base, id: "t2", title: "Loading plan", area: null, kept: true }
+const TYPED: TopicView = { ...KEPT, id: "t3", title: "My topic", typed: true, courses: [] }
+
+function stubFetch(replies: Record<string, () => Response>) {
+  const calls: { method: string; url: string; body: unknown }[] = []
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET"
+    calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+    return (replies[method] ?? (() => new Response("{}")))()
+  })
+  return calls
+}
+const json =
+  (body: object, status = 200) =>
+  () =>
+    new Response(JSON.stringify(body), { status })
+const press = (name: string, where: { getByRole: typeof screen.getByRole } = screen) =>
+  fireEvent.click(where.getByRole("button", { name }))
+const show = (topics: TopicView[], anyRead = true) => render(<TopicsPanel topics={topics} anyRead={anyRead} />)
+
+beforeEach(() => vi.clearAllMocks())
+afterEach(() => vi.unstubAllGlobals())
+
+describe("the list", () => {
+  it("groups by body area and tells a suggestion from a kept topic", () => {
+    show([SUGGESTED, KEPT])
+    const headings = screen.getAllByRole("rowheader").map((h) => h.textContent)
+    expect(headings).toEqual(["Knee", "General"])
+    const row = (name: string) => within(screen.getByText(name).closest("tr")!)
+    expect(row("ACL tear").getByText("Suggested")).toBeTruthy()
+    expect(row("ACL tear").getByRole("button", { name: "Keep ACL tear" })).toBeTruthy()
+    expect(row("Loading plan").getByText("Kept")).toBeTruthy()
+    expect(row("Loading plan").queryByRole("button", { name: /^Keep/ })).toBeNull()
+  })
+
+  it("shows one body area, and says so when it has none", () => {
+    show([SUGGESTED, KEPT])
+    const filter = screen.getByLabelText("Show one body area")
+    fireEvent.change(filter, { target: { value: "general" } })
+    expect(screen.queryByText("ACL tear")).toBeNull()
+    expect(screen.getByText("Loading plan")).toBeTruthy()
+    fireEvent.change(filter, { target: { value: "hip" } })
+    expect(screen.getByText("No topics for this body area yet.")).toBeTruthy()
+  })
+
+  it("with nothing read, the button is off and says why", () => {
+    show([], false)
+    const button = screen.getByRole("button", { name: "Suggest topics" })
+    expect(button).toHaveProperty("disabled", true)
+    expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toMatch(
+      /none have been read/,
+    )
+  })
+
+  it("with courses read and no topics yet, says what to press", () => {
+    show([])
+    expect(screen.getByText(/Press Suggest topics to find them/)).toBeTruthy()
+  })
+})
+
+describe("keep and remove", () => {
+  it("keeps and removes a suggestion at once", async () => {
+    const calls = stubFetch({ DELETE: () => new Response(null, { status: 204 }) })
+    show([SUGGESTED])
+    press("Keep ACL tear")
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Topic kept"))
+    press("Remove ACL tear")
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Topic removed"))
+    expect(calls).toEqual([
+      { method: "PATCH", url: `${API}/t1`, body: { status: "kept" } },
+      { method: "DELETE", url: `${API}/t1`, body: undefined },
+    ])
+    expect(refresh).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    [KEPT, /will not be suggested again/],
+    [TYPED, /You can add it again/],
+  ])("asks before it removes a kept one", async (topic, words) => {
+    const calls = stubFetch({ DELETE: () => new Response(null, { status: 204 }) })
+    show([topic])
+    press(`Remove ${topic.title}`)
+    const box = within(screen.getByRole("alertdialog"))
+    expect(box.getByText(words)).toBeTruthy()
+    expect(calls).toEqual([])
+    press("Remove", box)
+    await waitFor(() => expect(calls).toEqual([{ method: "DELETE", url: `${API}/${topic.id}`, body: undefined }]))
+  })
+})
+
+describe("suggesting", () => {
+  const cost = json({ estimate: { usd: 0.02, label: "about $0.02" } })
+  async function accept() {
+    press("Suggest topics")
+    const box = within(screen.getByRole("dialog"))
+    await box.findByText("This will cost about $0.02.")
+    press("Suggest topics", box)
+  }
+
+  it("shows the cost, and sends nothing until it is accepted", async () => {
+    const calls = stubFetch({ GET: cost, POST: json({ added: 1, problem: null }) })
+    show([])
+    press("Suggest topics")
+    const box = within(screen.getByRole("dialog"))
+    await box.findByText("This will cost about $0.02.")
+    expect(calls).toEqual([{ method: "GET", url: `${API}/suggest`, body: undefined }])
+    press("Suggest topics", box)
+    expect(box.getByText(/Reading your courses/)).toBeTruthy()
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("1 new topic suggested"))
+    expect(calls[1]).toEqual({ method: "POST", url: `${API}/suggest`, body: { confirm: true, shownUsd: 0.02 } })
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(refresh).toHaveBeenCalled()
+  })
+
+  it.each([
+    [
+      "some areas failed",
+      json({ added: 3, problem: "Some areas could not be read: Knee. Press Try again." }),
+      /Some areas/,
+    ],
+    [
+      "all failed",
+      json({ error: "The AI balance is empty. Top it up, then press Try again." }, 502),
+      /balance is empty/,
+    ],
+  ])("when %s, says so on the page, and Try again asks for the cost again", async (_name, POST, words) => {
+    stubFetch({ GET: cost, POST })
+    show([])
+    await accept()
+    expect((await screen.findByRole("alert")).textContent).toMatch(words)
+    press("Try again")
+    expect(await within(screen.getByRole("dialog")).findByText("This will cost about $0.02.")).toBeTruthy()
+  })
+
+  it("says when there was nothing new", async () => {
+    stubFetch({ GET: cost, POST: json({ added: 0, problem: null }) })
+    show([])
+    await accept()
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith("No new topics were found in your courses."))
+  })
+})
+
+describe("adding one", () => {
+  async function add(reply: () => Response) {
+    const calls = stubFetch({ POST: reply })
+    show([])
+    press("Add a topic")
+    const box = within(screen.getByRole("dialog"))
+    expect(box.getByRole("button", { name: "Add topic" })).toHaveProperty("disabled", true)
+    fireEvent.change(box.getByLabelText("Topic"), { target: { value: "Groin strain" } })
+    fireEvent.change(box.getByLabelText("Body area (optional)"), { target: { value: "hip" } })
+    press("Add topic", box)
+    await waitFor(() =>
+      expect(calls).toEqual([{ method: "POST", url: API, body: { title: "Groin strain", body_area: "hip" } }]),
+    )
+    return box
+  }
+
+  it.each([
+    [false, "Topic added"],
+    [true, "You removed this before. It is back in your list."],
+  ])("sends the name and the area; restored %s", async (restored, words) => {
+    await add(json({ restored }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(words))
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("keeps what was typed when it is already there, and says so", async () => {
+    const box = await add(json({ error: `"Groin strain" is already in your list.` }, 409))
+    expect((await box.findByRole("alert")).textContent).toBe(`"Groin strain" is already in your list.`)
+    expect(box.getByLabelText("Topic")).toHaveProperty("value", "Groin strain")
+  })
+})
+
+it("the switch links both pages and marks the open one", () => {
+  render(<StudySwitch open="Topics">x</StudySwitch>)
+  const link = (name: string) => screen.getByRole("link", { name })
+  expect(link("Courses").getAttribute("href")).toBe("/admin/study")
+  expect(link("Topics").getAttribute("href")).toBe("/admin/study/topics")
+  expect(link("Topics").getAttribute("aria-current")).toBe("page")
+  expect(link("Courses").getAttribute("aria-current")).toBeNull()
+})
