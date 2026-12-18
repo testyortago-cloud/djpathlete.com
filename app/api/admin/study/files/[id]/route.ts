@@ -14,7 +14,7 @@ const FILE_DELETED: AuditAction = "study.file_deleted"
 
 type Ctx = { params: Promise<Record<string, string>> }
 
-const confirmSchema = z.object({ status: z.literal("uploaded", "Only \"uploaded\" can be set here.") }).strict()
+const confirmSchema = z.object({ status: z.literal("uploaded", 'Only "uploaded" can be set here.') }).strict()
 const moveSchema = z
   .object({ module_id: z.guid().nullable().optional(), lesson_id: z.guid().nullable().optional() })
   .strict()
@@ -34,6 +34,8 @@ export async function PATCH(request: Request, ctx: Ctx) {
     if (body instanceof Response) return body
     const file = await getStudyFile(businessId, id)
     if (!file) return notFound()
+    // Asked twice: the first answer was lost on the way back. The upload is in, so say so again.
+    if (file.status === "uploaded" && file.storage_path) return NextResponse.json({ file })
     if (file.status !== "uploading" || !file.storage_path) {
       return NextResponse.json({ error: "This file is not waiting for an upload." }, { status: 409 })
     }

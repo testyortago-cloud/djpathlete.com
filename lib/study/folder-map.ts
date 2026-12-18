@@ -1,6 +1,6 @@
 // lib/study/folder-map.ts — turns a dropped folder (or loose files) into a course plan. Pure: no React, no fetch.
 // Folder = course, sub-folder = module, file = a file in that module (lessons are only ever added by hand). The uploader shows this plan before anything is sent.
-import { classifyStudyFile, STUDY_MAX_UPLOAD_BYTES, type StudyUploadKind } from "@/lib/study/file-kinds"
+import { classifyStudyFile, studyLengthRefusal, studySizeRefusal, type StudyUploadKind } from "@/lib/study/file-kinds"
 
 export type PlannedItem =
   | { kind: "file"; path: string; fileKind: StudyUploadKind; size: number }
@@ -8,11 +8,11 @@ export type PlannedItem =
 export type PlannedModule = { title: string; items: PlannedItem[] }
 export type PlannedCourse = { title: string; modules: PlannedModule[]; loose: PlannedItem[] }
 export type Refused = { path: string; reason: string }
-export type StudyEntry = { path: string; size: number; type?: string }
+/** `seconds`: a video's length, when the browser could read it. */
+export type StudyEntry = { path: string; size: number; type?: string; seconds?: number | null }
 
 const SKIPPED_NAMES = new Set(["thumbs.db", "desktop.ini"]) // dotfiles are skipped by their leading "."
 const NOT_LOOM = "Only Loom links can be added this way."
-const TOO_BIG = "This file is over 200 MB. Large videos will be supported soon."
 const natural = new Intl.Collator(undefined, { numeric: true })
 
 // A Mac may save a .webloc as a binary plist; its URL is still plain ASCII inside, so Loom links are found by shape.
@@ -46,7 +46,7 @@ export function planStudyUpload(
   const modules = new Map<string, PlannedModule>()
   const refused: Refused[] = []
 
-  for (const { path, size } of entries) {
+  for (const { path, size, seconds } of entries) {
     const parts = path.split("/").filter(Boolean)
     const name = parts[parts.length - 1] ?? ""
     if (!name || size === 0 || name.startsWith(".") || SKIPPED_NAMES.has(name.toLowerCase())) continue
@@ -65,8 +65,9 @@ export function planStudyUpload(
         refused.push({ path, reason: kind.reason })
         continue
       }
-      if (size > STUDY_MAX_UPLOAD_BYTES) {
-        refused.push({ path, reason: TOO_BIG })
+      const reason = studySizeRefusal(kind.kind, size) ?? (kind.kind === "video" ? studyLengthRefusal(seconds) : null)
+      if (reason) {
+        refused.push({ path, reason })
         continue
       }
       item = { kind: "file", path, fileKind: kind.kind, size }

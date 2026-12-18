@@ -14,6 +14,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { uploadToSignedUrl } from "@/lib/firebase-client-upload"
 import { STUDY_API as BASE, studyApi as api, messageOf } from "@/components/admin/study/study-api"
+import { classifyStudyFile } from "@/lib/study/file-kinds"
+import { readVideoSeconds, retryOffline, uploadResumable } from "@/lib/study/video-upload"
 import { isLoomUrl, parseWebloc, planStudyUpload, type PlannedItem } from "@/lib/study/folder-map"
 
 const AT_A_TIME = 3
@@ -35,7 +37,8 @@ type Ids = { courseId: string; moduleId?: string }
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
@@ -83,6 +86,8 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
   const folderInput = useRef<HTMLInputElement>(null)
   const [files, setFiles] = useState<Map<string, File>>(new Map())
   const [weblocs, setWeblocs] = useState<Map<string, string>>(new Map())
+  const [lengths, setLengths] = useState<Map<string, number | null>>(new Map())
+  const [checking, setChecking] = useState(0)
   const [loomLinks, setLoomLinks] = useState<string[]>([])
   const [loomText, setLoomText] = useState("")
   const [loomError, setLoomError] = useState("")
@@ -99,7 +104,7 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
 
   const plan = useMemo(() => {
     const entries = [
-      ...[...files].map(([path, f]) => ({ path, size: f.size, type: f.type })),
+      ...[...files].map(([path, f]) => ({ path, size: f.size, type: f.type, seconds: lengths.get(path) })),
       // A pasted link goes through the same checks as a .webloc file by taking a made-up file name.
       ...loomLinks.map((_, i) => ({ path: `Loom link ${i + 1}.webloc`, size: 1 })),
     ]
@@ -107,10 +112,11 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
       const m = LOOM_PATH.exec(path)
       return m ? (loomLinks[Number(m[1]) - 1] ?? null) : parseWebloc(weblocs.get(path) ?? "")
     })
-  }, [files, weblocs, loomLinks])
+  }, [files, weblocs, lengths, loomLinks])
 
   const needsName = !courseId && plan.courses.some((c) => c.title === "")
-  const canUpload = allowed && !running && plan.courses.length > 0 && (!needsName || courseName.trim() !== "")
+  const canUpload =
+    allowed && !running && checking === 0 && plan.courses.length > 0 && (!needsName || courseName.trim() !== "")
 
   async function addPicked(picked: Picked[]) {
     const texts = await Promise.all(
@@ -118,6 +124,19 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
         path.toLowerCase().endsWith(".webloc") ? ([path, await file.text()] as const) : null,
       ),
     )
+    // Each video's length is read before it joins the list, so one over 4 hours is refused before anything is sent.
+    const seconds = new Map<string, number | null>()
+    const videos = picked.filter(({ path }) => {
+      const kind = classifyStudyFile(path)
+      return kind.ok && kind.kind === "video"
+    })
+    if (videos.length) {
+      setChecking((n) => n + 1)
+      // One at a time: a browser only allows so many open videos.
+      for (const { path, file } of videos) seconds.set(path, await readVideoSeconds(file).catch(() => null))
+      setChecking((n) => n - 1)
+    }
+    setLengths((prev) => new Map([...prev, ...seconds]))
     setFiles((prev) => new Map([...prev, ...picked.map(({ path, file }) => [path, file] as const)]))
     setWeblocs((prev) => new Map([...prev, ...texts.filter((t) => !!t)]))
   }
@@ -190,20 +209,25 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
     // The signed address only accepts the content type it was made for, and uploadToSignedUrl sends file.type, so
     // a file the browser could not type (.heic, .md) is given one that both sides agree on.
     const typed = original.type ? original : new File([original], original.name, { type: "application/octet-stream" })
-    const started = await api<{ file: { id: string }; uploadUrl: string }>(`${BASE}/files/upload-url`, "POST", {
-      ...where,
-      filename: typed.name,
-      content_type: typed.type,
-      size_bytes: typed.size,
-    })
+    const started = await api<{ file: { id: string }; uploadUrl: string; resumable?: boolean }>(
+      `${BASE}/files/upload-url`,
+      "POST",
+      { ...where, filename: typed.name, content_type: typed.type, size_bytes: typed.size },
+    )
+    const confirm = () => api(`${BASE}/files/${started.file.id}`, "PATCH", { status: "uploaded" })
     try {
       setRow(t.key, { status: "uploading", percent: 0 })
-      try {
-        await uploadToSignedUrl(started.uploadUrl, typed, (e) => setRow(t.key, { percent: e.percent }))
-      } catch {
-        throw new Error("The upload didn't finish. Try again.")
+      if (started.resumable) {
+        await uploadResumable(started.uploadUrl, typed, (e) => setRow(t.key, { percent: e.percent }))
+        await retryOffline(confirm) // gigabytes are in by now; a blip here must not throw them away
+      } else {
+        try {
+          await uploadToSignedUrl(started.uploadUrl, typed, (e) => setRow(t.key, { percent: e.percent }))
+        } catch {
+          throw new Error("The upload didn't finish. Try again.")
+        }
+        await confirm()
       }
-      await api(`${BASE}/files/${started.file.id}`, "PATCH", { status: "uploaded" })
     } catch (err) {
       // Remove the half-made file so a retry does not leave a second, stuck one behind.
       await fetch(`${BASE}/files/${started.file.id}`, { method: "DELETE" }).catch(() => {})
@@ -291,6 +315,7 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
   function startOver() {
     setFiles(new Map())
     setWeblocs(new Map())
+    setLengths(new Map())
     setLoomLinks([])
     setCourseName("")
     setAllowed(false)
@@ -395,6 +420,13 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
         </div>
         {loomError && <p className="mt-1 text-sm text-error">{loomError}</p>}
       </div>
+
+      {checking > 0 && (
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+          Checking how long your videos are…
+        </p>
+      )}
 
       {plan.courses.length > 0 && (
         <div className="space-y-3">

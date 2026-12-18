@@ -147,4 +147,20 @@ describe("GET /files/[id]/pages", () => {
     expect(body.file.source_url).toBe(url)
     expect(signMock).not.toHaveBeenCalled()
   })
+
+  it("a video has its timed lines, why it has no pictures, and a signed address that outlives it", async () => {
+    const before = Date.now()
+    getMock.mockResolvedValue({ ...FILE, kind: "video", page_count: null, storage_path: `${DIR}-talk.mp4` })
+    const segments = [{ start: 0, end: 7, text: "A made-up line." }]
+    const framesError = "No pictures could be taken from this video."
+    downloadMock.mockResolvedValue([
+      Buffer.from(JSON.stringify({ ...PAGES_JSON, kind: "video", pages: [], segments, framesError })),
+    ])
+    const body = await (await get()).json()
+    expect(body).toMatchObject({ segments, framesError, videoUrl: `https://signed.example/${DIR}-talk.mp4` })
+    const [path, opts] = signMock.mock.calls[0]
+    expect(path.startsWith(`study/${BIZ}/`)).toBe(true)
+    expect(opts).toMatchObject({ version: "v4", action: "read" })
+    expect(opts.expires - before).toBeGreaterThan(4 * 60 * 60 * 1000)
+  })
 })

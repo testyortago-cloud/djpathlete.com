@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest"
-import { classifyStudyFile, STUDY_MAX_UPLOAD_BYTES } from "@/lib/study/file-kinds"
+import { classifyStudyFile, STUDY_MAX_UPLOAD_BYTES, studyLengthRefusal, studySizeRefusal } from "@/lib/study/file-kinds"
 
 const SLIDES = "Slides can't be read directly. Save it as a PDF first, then upload the PDF."
 const UNSUPPORTED = "This type of file isn't supported yet."
@@ -44,5 +44,24 @@ describe("classifyStudyFile", () => {
 
   it("limit is 200 MB", () => {
     expect(STUDY_MAX_UPLOAD_BYTES).toBe(209715200)
+  })
+})
+
+describe("limits", () => {
+  const GB = 1024 ** 3
+  it("a video may be 5 GB, anything else 200 MB", () => {
+    expect(studySizeRefusal("video", 5 * GB)).toBeNull()
+    expect(studySizeRefusal("video", 5 * GB + 1)).toBe("This video is over 5 GB. Cut it into parts, then add them.")
+    expect(studySizeRefusal("pdf", STUDY_MAX_UPLOAD_BYTES)).toBeNull()
+    expect(studySizeRefusal("pdf", STUDY_MAX_UPLOAD_BYTES + 1)).toBe(
+      "This file is over 200 MB. Split it into parts, then add them.",
+    )
+  })
+
+  it("a video may be 4 hours long; a length nobody could read is let through", () => {
+    expect(studyLengthRefusal(4 * 3600)).toBeNull()
+    expect(studyLengthRefusal(4 * 3600 + 0.04)).toBeNull()
+    expect(studyLengthRefusal(4 * 3600 + 60)).toBe("This video is over 4 hours. Cut it into parts, then add them.")
+    expect(studyLengthRefusal(null)).toBeNull()
   })
 })

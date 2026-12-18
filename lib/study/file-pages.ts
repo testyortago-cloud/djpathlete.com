@@ -8,8 +8,10 @@ import type { StudyFile } from "@/lib/db/study-files"
 interface PagesJson {
   pages: { n: number; text: string; image: string | null; readBy: "text" | "vision" }[]
   sections?: { heading: string; text: string }[]
-  /** A Loom's timed transcript lines, in seconds (P2.5). */
+  /** The timed transcript lines of a Loom or a video, in seconds. */
   segments?: StudySegment[]
+  /** The plain reason a video has no pictures. */
+  framesError?: string
 }
 
 export interface StudySegment {
@@ -30,9 +32,14 @@ export interface StudyFilePages {
   pages: StudyViewerPage[]
   sections: { heading: string; text: string }[]
   segments: StudySegment[]
+  /** Only for a video: a signed address to play it from. */
+  videoUrl?: string
+  framesError?: string
 }
 
 const SIGNED_URL_MS = 60 * 60 * 1000
+/** A player asks for more of the video as it plays, so the address must outlive a 4-hour video and some pauses. */
+const VIDEO_URL_MS = 8 * 60 * 60 * 1000
 
 /** The file's pages, or null when it has not been read yet (no pages.json). The caller has checked the tenant. */
 export async function loadStudyFilePages(file: StudyFile): Promise<StudyFilePages | null> {
@@ -56,11 +63,21 @@ export async function loadStudyFilePages(file: StudyFile): Promise<StudyFilePage
       readBy: p.readBy,
     })),
   )
+  const videoUrl =
+    file.kind === "video" && file.storage_path
+      ? (
+          await bucket
+            .file(file.storage_path)
+            .getSignedUrl({ version: "v4", action: "read", expires: Date.now() + VIDEO_URL_MS })
+        )[0]
+      : undefined
   const { id, original_name, kind, status, page_count, source_url } = file
   return {
     file: { id, original_name, kind, status, page_count, source_url },
     pages,
     sections: doc.sections ?? [],
     segments: doc.segments ?? [],
+    ...(videoUrl ? { videoUrl } : {}),
+    ...(doc.framesError ? { framesError: doc.framesError } : {}),
   }
 }

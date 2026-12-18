@@ -1,6 +1,16 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { resetStudyRoute, expectGuards, req, params, auditFor, BIZ, COURSE, ID, ID2 } from "@/__tests__/helpers/study-route"
+import {
+  resetStudyRoute,
+  expectGuards,
+  req,
+  params,
+  auditFor,
+  BIZ,
+  COURSE,
+  ID,
+  ID2,
+} from "@/__tests__/helpers/study-route"
 
 const getMock = vi.fn()
 const updateMock = vi.fn()
@@ -25,7 +35,11 @@ vi.mock("@/lib/firebase-admin", () => ({
     bucket: () => ({
       file: (p: string) => {
         fileMock(p)
-        return { exists: () => existsMock(p), getMetadata: () => metadataMock(p), delete: (o: unknown) => storageDeleteMock(p, o) }
+        return {
+          exists: () => existsMock(p),
+          getMetadata: () => metadataMock(p),
+          delete: (o: unknown) => storageDeleteMock(p, o),
+        }
       },
       deleteFiles: (o: unknown) => deleteFilesMock(o),
     }),
@@ -37,7 +51,16 @@ import { PATCH, DELETE } from "@/app/api/admin/study/files/[id]/route"
 const URL = `/files/${ID}`
 const idParams = params({ id: ID })
 const PATH = `study/${BIZ}/${COURSE}/${ID}-a.pdf`
-const FILE = { id: ID, business_id: BIZ, course_id: COURSE, module_id: null, lesson_id: null, status: "uploading", storage_path: PATH, kind: "pdf" }
+const FILE = {
+  id: ID,
+  business_id: BIZ,
+  course_id: COURSE,
+  module_id: null,
+  lesson_id: null,
+  status: "uploading",
+  storage_path: PATH,
+  kind: "pdf",
+}
 const patch = (body: unknown) => PATCH(req("PATCH", URL, body) as never, idParams)
 
 beforeEach(() => {
@@ -68,6 +91,15 @@ describe("PATCH /files/[id], confirm", () => {
     expect((await patch({ status: "uploaded" })).status).toBe(409)
     expect(updateMock).not.toHaveBeenCalled()
     expect(existsMock).not.toHaveBeenCalled()
+  })
+
+  it("says yes again to a file already confirmed (the first answer was lost), writing nothing", async () => {
+    getMock.mockResolvedValue({ ...FILE, status: "uploaded" })
+    const res = await patch({ status: "uploaded" })
+    expect(res.status).toBe(200)
+    expect((await res.json()).file).toMatchObject({ id: ID, status: "uploaded" })
+    expect(updateMock).not.toHaveBeenCalled()
+    expect(auditFor("study.file_uploaded")).toBeUndefined()
   })
 
   it("409s when the object never reached storage", async () => {
@@ -153,8 +185,13 @@ describe("DELETE /files/[id]", () => {
 
   it("deletes the row for the resolved business, then the storage object, 204, and audits", async () => {
     const order: string[] = []
-    deleteMock.mockImplementation(async () => { order.push("row"); return PATH })
-    storageDeleteMock.mockImplementation(async (p: string) => { order.push(p) })
+    deleteMock.mockImplementation(async () => {
+      order.push("row")
+      return PATH
+    })
+    storageDeleteMock.mockImplementation(async (p: string) => {
+      order.push(p)
+    })
     const res = await del()
     expect(res.status).toBe(204)
     expect(deleteMock).toHaveBeenCalledWith(BIZ, ID)
@@ -181,7 +218,11 @@ describe("DELETE /files/[id]", () => {
     deleteFilesMock.mockRejectedValue(new Error("bucket down"))
     expect((await del()).status).toBe(204)
     expect(deleteMock).toHaveBeenCalledWith(BIZ, ID)
-    expect(err).toHaveBeenCalledWith("[study] could not delete the file's read folder", `study/${BIZ}/${COURSE}/${ID}/`, expect.any(Error))
+    expect(err).toHaveBeenCalledWith(
+      "[study] could not delete the file's read folder",
+      `study/${BIZ}/${COURSE}/${ID}/`,
+      expect.any(Error),
+    )
     err.mockRestore()
   })
 
@@ -199,4 +240,3 @@ describe("DELETE /files/[id]", () => {
     err.mockRestore()
   })
 })
-

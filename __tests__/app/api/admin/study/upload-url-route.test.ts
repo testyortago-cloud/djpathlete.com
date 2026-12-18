@@ -1,32 +1,65 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { resetStudyRoute, expectGuards, req, auditFor, recordAuditMock, BIZ, COURSE, ID, ID2 } from "@/__tests__/helpers/study-route"
+import {
+  resetStudyRoute,
+  expectGuards,
+  req,
+  auditFor,
+  recordAuditMock,
+  BIZ,
+  COURSE,
+  ID,
+  ID2,
+} from "@/__tests__/helpers/study-route"
 
 const createFileMock = vi.fn()
 const signedUrlMock = vi.fn()
 const fileMock = vi.fn()
+const resumableMock = vi.fn()
+const deleteFileMock = vi.fn()
 
 vi.mock("@/lib/auth", async () => (await import("@/__tests__/helpers/study-route")).authModule())
 vi.mock("@/lib/permissions/guard", async () => (await import("@/__tests__/helpers/study-route")).guardModule())
 vi.mock("@/lib/audit/record", async () => (await import("@/__tests__/helpers/study-route")).recordModule())
 vi.mock("@/lib/tenancy/resolve", async () => (await import("@/__tests__/helpers/study-route")).tenantModule())
-vi.mock("@/lib/db/study-files", () => ({ createStudyFile: (...a: unknown[]) => createFileMock(...a) }))
+vi.mock("@/lib/db/study-files", () => ({
+  createStudyFile: (...a: unknown[]) => createFileMock(...a),
+  deleteStudyFile: (...a: unknown[]) => deleteFileMock(...a),
+}))
 vi.mock("@/lib/firebase-admin", () => ({
   getAdminStorage: () => ({
-    bucket: () => ({ file: (p: string) => { fileMock(p); return { getSignedUrl: (o: unknown) => signedUrlMock(p, o) } } }),
+    bucket: () => ({
+      file: (p: string) => {
+        fileMock(p)
+        return {
+          getSignedUrl: (o: unknown) => signedUrlMock(p, o),
+          createResumableUpload: (o: unknown) => resumableMock(p, o),
+        }
+      },
+    }),
   }),
 }))
 
 import { POST } from "@/app/api/admin/study/files/upload-url/route"
 
-const FILE_BODY = { course_id: COURSE, filename: "Shoulder Notes (v2).pdf", content_type: "application/pdf", size_bytes: 1000 }
+const FILE_BODY = {
+  course_id: COURSE,
+  filename: "Shoulder Notes (v2).pdf",
+  content_type: "application/pdf",
+  size_bytes: 1000,
+}
 const LOOM_BODY = { course_id: COURSE, kind: "loom", source_url: "https://www.loom.com/share/abc123" }
 const post = (body: unknown) => POST(req("POST", "/files/upload-url", body) as never)
 
 beforeEach(() => {
   resetStudyRoute()
-  createFileMock.mockImplementation(async (_biz: string, input: Record<string, unknown>) => ({ id: input.id ?? "f1", ...input }))
+  createFileMock.mockImplementation(async (_biz: string, input: Record<string, unknown>) => ({
+    id: input.id ?? "f1",
+    ...input,
+  }))
   signedUrlMock.mockResolvedValue(["https://storage.example/signed"])
+  resumableMock.mockResolvedValue(["https://storage.example/session"])
+  deleteFileMock.mockResolvedValue(null)
 })
 
 describe("POST /files/upload-url, guards", () => {
@@ -56,7 +89,11 @@ describe("POST /files/upload-url, a file", () => {
     expect(input.storage_path).toMatch(new RegExp(`^study/${BIZ}/${COURSE}/[0-9a-f-]{36}-Shoulder_Notes_v2_.pdf$`))
     expect(body.storagePath).toBe(input.storage_path)
     expect(fileMock).toHaveBeenCalledWith(input.storage_path)
-    expect(signedUrlMock.mock.calls[0][1]).toMatchObject({ version: "v4", action: "write", contentType: "application/pdf" })
+    expect(signedUrlMock.mock.calls[0][1]).toMatchObject({
+      version: "v4",
+      action: "write",
+      contentType: "application/pdf",
+    })
   })
 
   it("the row id is part of the storage path, so the path never collides", async () => {
@@ -88,7 +125,7 @@ describe("POST /files/upload-url, a file", () => {
     expect((await post({ ...FILE_BODY, size_bytes: 209715200 })).status).toBe(201)
     const res = await post({ ...FILE_BODY, size_bytes: 209715201 })
     expect(res.status).toBe(400)
-    expect((await res.json()).error).toBe("This file is over 200 MB. Large videos will be supported soon.")
+    expect((await res.json()).error).toBe("This file is over 200 MB. Split it into parts, then add them.")
   })
 
   it("400s a 201 MB file", async () => {
@@ -114,6 +151,54 @@ describe("POST /files/upload-url, a file", () => {
     createFileMock.mockRejectedValue(new Error("createStudyFile failed: course not found"))
     await post(FILE_BODY)
     expect(signedUrlMock).not.toHaveBeenCalled()
+  })
+})
+
+describe("POST /files/upload-url, a big file", () => {
+  const MB = 1024 * 1024
+  const VIDEO = { ...FILE_BODY, filename: "talk.mp4", content_type: "video/mp4" }
+
+  it("over 100 MB answers with a resumable session for this site, this type and this size", async () => {
+    const res = await post({ ...VIDEO, size_bytes: 100 * MB + 1 })
+    expect(res.status).toBe(201)
+    const body = await res.json()
+    expect(body).toMatchObject({ uploadUrl: "https://storage.example/session", resumable: true })
+    const [, input] = createFileMock.mock.calls[0]
+    expect(input).toMatchObject({ kind: "video", size_bytes: 100 * MB + 1 })
+    expect(resumableMock).toHaveBeenCalledWith(input.storage_path, {
+      origin: "https://www.darrenjpaul.com",
+      metadata: { contentType: "video/mp4", contentLength: 100 * MB + 1 },
+    })
+    expect(signedUrlMock).not.toHaveBeenCalled()
+  })
+
+  it("opens the session for the origin the browser says it is on", async () => {
+    const r = req("POST", "/files/upload-url", { ...VIDEO, size_bytes: 200 * MB })
+    r.headers.set("origin", "http://localhost:3050")
+    await POST(r as never)
+    expect(resumableMock.mock.calls[0][1]).toMatchObject({ origin: "http://localhost:3050" })
+  })
+
+  it("exactly 100 MB still gets the signed PUT", async () => {
+    const body = await (await post({ ...VIDEO, size_bytes: 100 * MB })).json()
+    expect(body.uploadUrl).toBe("https://storage.example/signed")
+    expect(body.resumable).toBeUndefined()
+    expect(resumableMock).not.toHaveBeenCalled()
+  })
+
+  it("accepts a 5 GB video and refuses one byte more", async () => {
+    expect((await post({ ...VIDEO, size_bytes: 5 * 1024 * MB })).status).toBe(201)
+    createFileMock.mockClear()
+    const res = await post({ ...VIDEO, size_bytes: 5 * 1024 * MB + 1 })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe("This video is over 5 GB. Cut it into parts, then add them.")
+    expect(createFileMock).not.toHaveBeenCalled()
+  })
+
+  it("removes the new row when the session can't be opened", async () => {
+    resumableMock.mockRejectedValue(new Error("storage unavailable"))
+    await expect(post({ ...VIDEO, size_bytes: 200 * MB })).rejects.toThrow("storage unavailable")
+    expect(deleteFileMock).toHaveBeenCalledWith(BIZ, createFileMock.mock.calls[0][1].id)
   })
 })
 

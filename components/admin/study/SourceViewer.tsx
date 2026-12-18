@@ -1,9 +1,9 @@
 "use client"
 
 // components/admin/study/SourceViewer.tsx — one read file, as Darren reads it: each page's picture beside the
-// words found on it, a document's sections, or a Loom's transcript as timed lines. Opens at ?page=N, or for a Loom
-// at ?t=<seconds> (search results will link there).
-import { useEffect } from "react"
+// words found on it, a document's sections, or the timed transcript of a Loom or a video. Opens at ?page=N, or for a
+// Loom or a video at ?t=<seconds> (search results will link there).
+import { useEffect, useRef } from "react"
 import Link from "next/link"
 import { ArrowLeft, ExternalLink, Eye } from "lucide-react"
 import type { StudyFilePages, StudySegment } from "@/lib/study/file-pages"
@@ -39,17 +39,25 @@ export function SourceViewer({
   /** Null when the file has not been read yet. */
   data: StudyFilePages | null
   initialPage: number | null
-  /** A Loom's ?t=: the line covering that second is scrolled to. */
+  /** ?t= of a Loom or a video: the line covering that second is scrolled to. */
   initialSecond?: number | null
 }) {
   const isLoom = data?.file.kind === "loom"
+  const video = useRef<HTMLVideoElement>(null)
   const segments = data?.segments ?? []
-  const current = isLoom && initialSecond !== null ? lineAt(segments, initialSecond) : null
+  const current = initialSecond !== null ? lineAt(segments, initialSecond) : null
   const currentIndex = current ? segments.indexOf(current) : null
   useEffect(() => {
     if (currentIndex !== null) document.getElementById(lineId(currentIndex))?.scrollIntoView({ block: "center" })
     else if (initialPage) document.getElementById(pageId(initialPage))?.scrollIntoView({ block: "start" })
   }, [initialPage, currentIndex])
+
+  function playFrom(second: number) {
+    if (!video.current) return
+    video.current.currentTime = second
+    // Rejected when the video can't be played here; its own controls show that.
+    video.current.play()?.catch(() => {})
+  }
 
   const pages = data?.pages ?? []
   const sections = data?.sections ?? []
@@ -68,7 +76,7 @@ export function SourceViewer({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 className="break-words font-heading text-xl font-semibold text-primary sm:text-2xl">{fileName}</h1>
-          {isLoom && segments.length > 0 && (
+          {segments.length > 0 && (
             <p className="mt-1 text-sm text-muted-foreground">
               Transcript, {formatLoomTime(segments.at(-1)!.end)} long
             </p>
@@ -152,18 +160,35 @@ export function SourceViewer({
         </section>
       ))}
 
-      {isLoom && segments.length > 0 && (
+      {data?.videoUrl && (
+        // Stays in view under the top bar, so a time far down the transcript still plays where it can be seen.
+        <div className="sticky top-16 z-10 -mx-2 bg-background px-2 py-2">
+          <video
+            ref={video}
+            // #t= makes the player open at that second by itself.
+            src={initialSecond !== null ? `${data.videoUrl}#t=${initialSecond}` : data.videoUrl}
+            controls
+            playsInline
+            preload="metadata"
+            aria-label={fileName}
+            className="max-h-[45vh] w-full rounded-xl border border-border bg-black shadow-sm"
+          />
+        </div>
+      )}
+      {data?.framesError && <p className="text-sm text-muted-foreground">{data.framesError}</p>}
+
+      {segments.length > 0 && (
         <ol
           aria-label="Transcript"
           className="divide-y divide-border rounded-xl border border-border bg-white shadow-sm"
         >
           {segments.map((s, i) => {
-            const at = loomAtUrl(data.file.source_url, s.start)
+            const at = isLoom ? loomAtUrl(data.file.source_url, s.start) : null
             return (
               <li
                 key={i}
                 id={lineId(i)}
-                className={`flex scroll-mt-6 gap-4 px-4 py-3 text-sm ${s === current ? "bg-surface" : ""}`}
+                className={`flex ${data?.videoUrl ? "scroll-mt-[55vh]" : "scroll-mt-6"} gap-4 px-4 py-3 text-sm ${s === current ? "bg-surface" : ""}`}
               >
                 {at ? (
                   <a
@@ -175,6 +200,15 @@ export function SourceViewer({
                   >
                     {formatLoomTime(s.start)}
                   </a>
+                ) : data?.videoUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => playFrom(s.start)}
+                    aria-label={`Play from ${formatLoomTime(s.start)}`}
+                    className="w-16 shrink-0 text-left font-mono text-primary underline-offset-2 hover:underline"
+                  >
+                    {formatLoomTime(s.start)}
+                  </button>
                 ) : (
                   <span className="w-16 shrink-0 font-mono text-muted-foreground">{formatLoomTime(s.start)}</span>
                 )}

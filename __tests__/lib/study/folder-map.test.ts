@@ -94,9 +94,24 @@ describe("planStudyUpload", () => {
     ])
   })
 
-  it("refuses a file over 200 MB", () => {
-    const r = planStudyUpload([e("C/m/big.mp4", 201 * MB)], none)
-    expect(r.refused[0].reason).toBe("This file is over 200 MB. Large videos will be supported soon.")
+  it("refuses a file over 200 MB, and a video over 5 GB or 4 hours", () => {
+    const video = (path: string, size: number, seconds: number | null) => ({ ...e(path, size), seconds })
+    const r = planStudyUpload(
+      [
+        e("C/m/big.pdf", 201 * MB),
+        video("C/m/fine.mp4", 4000 * MB, 4 * 3600),
+        video("C/m/unknown.mp4", 201 * MB, null),
+        video("C/m/huge.mp4", 5121 * MB, 60),
+        video("C/m/long.mp4", 10 * MB, 4 * 3600 + 60),
+      ],
+      none,
+    )
+    expect(r.refused).toEqual([
+      { path: "C/m/big.pdf", reason: "This file is over 200 MB. Split it into parts, then add them." },
+      { path: "C/m/huge.mp4", reason: "This video is over 5 GB. Cut it into parts, then add them." },
+      { path: "C/m/long.mp4", reason: "This video is over 4 hours. Cut it into parts, then add them." },
+    ])
+    expect(r.courses[0].modules[0].items.map((i) => i.path)).toEqual(["C/m/fine.mp4", "C/m/unknown.mp4"])
   })
 
   it("sorts names in natural order", () => {

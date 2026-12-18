@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { render, screen, within } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { SourceViewer, lineAt } from "@/components/admin/study/SourceViewer"
 import type { StudyFilePages } from "@/lib/study/file-pages"
 
@@ -113,6 +113,38 @@ describe("SourceViewer", () => {
     expect(lineAt(loom.segments, 249)?.start).toBe(12)
     expect(lineAt(loom.segments, 9999)?.start).toBe(250)
     expect(lineAt([{ start: 5, end: 9, text: "x" }], 2)).toBeNull()
+  })
+
+  const talk: StudyFilePages = {
+    ...loom,
+    file: { ...loom.file, kind: "video", source_url: null },
+    videoUrl: "https://signed.example/talk.mp4?sig=1",
+  }
+
+  it("a video plays above its transcript, and a time plays it from there", () => {
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue()
+    render(<SourceViewer courseId={C} fileName="Talk.mp4" data={talk} initialPage={null} />)
+    const player = screen.getByLabelText<HTMLVideoElement>("Talk.mp4")
+    expect(player.getAttribute("src")).toBe("https://signed.example/talk.mp4?sig=1")
+    expect(player.getAttribute("preload")).toBe("metadata")
+    expect(player.hasAttribute("controls")).toBe(true)
+    fireEvent.click(screen.getByRole("button", { name: "Play from 4:10" }))
+    expect(player.currentTime).toBe(250)
+    expect(play).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole("link", { name: /Loom/ })).toBeNull()
+    expect(screen.queryByText(/No pictures/)).toBeNull()
+  })
+
+  it("?t= opens a video at that second and scrolls to its line", () => {
+    render(<SourceViewer courseId={C} fileName="Talk.mp4" data={talk} initialPage={null} initialSecond={100} />)
+    expect(screen.getByLabelText("Talk.mp4").getAttribute("src")).toBe("https://signed.example/talk.mp4?sig=1#t=100")
+    expect(scrolled).toEqual(["line-1"])
+  })
+
+  it("a video with no pictures says so", () => {
+    const framesError = "No pictures could be taken from this video."
+    render(<SourceViewer courseId={C} fileName="Talk.mp4" data={{ ...talk, framesError }} initialPage={null} />)
+    expect(screen.getByText(framesError)).toBeTruthy()
   })
 
   it("a file not read yet says so", () => {

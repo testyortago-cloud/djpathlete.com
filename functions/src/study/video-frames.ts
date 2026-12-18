@@ -81,10 +81,7 @@ export async function recordNoPictures(supabase: SupabaseClient, t: FramesTask):
   return "failed"
 }
 
-export async function runFramesStage(
-  supabase: SupabaseClient,
-  t: FramesTask,
-): Promise<"saved" | "failed" | "skipped"> {
+export async function runFramesStage(supabase: SupabaseClient, t: FramesTask): Promise<"saved" | "failed" | "skipped"> {
   const file = await currentReading(supabase, t)
   if (!file) {
     console.log(`[study] file ${t.fileId} is not the reading these pictures are for, skipping`)

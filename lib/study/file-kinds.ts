@@ -1,6 +1,11 @@
 // lib/study/file-kinds.ts — which files the Study library accepts. Pure: the browser uploader imports this too,
 // so nothing server-side may be imported here.
 export const STUDY_MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+export const STUDY_MAX_VIDEO_BYTES = 5 * 1024 * 1024 * 1024
+/** Anything bigger is sent in pieces that survive a dropped connection (lib/study/video-upload.ts). */
+export const STUDY_RESUMABLE_OVER_BYTES = 100 * 1024 * 1024
+/** TWIN of MAX_VIDEO_SECONDS in functions/src/study/video-source.ts, which checks again when the video is read. */
+export const STUDY_MAX_VIDEO_SECONDS = 4 * 60 * 60
 
 export type StudyUploadKind = "pdf" | "document" | "image" | "video"
 
@@ -37,4 +42,20 @@ export function classifyStudyFile(
   }
   const kind = BY_EXTENSION[ext]
   return kind ? { ok: true, kind } : { ok: false, reason: "This type of file isn't supported yet." }
+}
+
+/** Why a file of this size can't be added; null when it can. */
+export function studySizeRefusal(kind: StudyUploadKind, bytes: number): string | null {
+  if (kind === "video") {
+    return bytes > STUDY_MAX_VIDEO_BYTES ? "This video is over 5 GB. Cut it into parts, then add them." : null
+  }
+  return bytes > STUDY_MAX_UPLOAD_BYTES ? "This file is over 200 MB. Split it into parts, then add them." : null
+}
+
+/** Why a video of this length can't be added; null when it can, or when the length is not known. */
+export function studyLengthRefusal(seconds: number | null | undefined): string | null {
+  // Whole seconds: a 4-hour video often says 4:00:00.04.
+  return seconds != null && Math.floor(seconds) > STUDY_MAX_VIDEO_SECONDS
+    ? "This video is over 4 hours. Cut it into parts, then add them."
+    : null
 }

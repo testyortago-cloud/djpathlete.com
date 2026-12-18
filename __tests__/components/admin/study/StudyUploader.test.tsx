@@ -6,6 +6,13 @@ const uploadToSignedUrl = vi.fn()
 vi.mock("@/lib/firebase-client-upload", () => ({
   uploadToSignedUrl: (...a: unknown[]) => uploadToSignedUrl(...a),
 }))
+const readVideoSeconds = vi.fn()
+const uploadResumable = vi.fn()
+vi.mock("@/lib/study/video-upload", () => ({
+  readVideoSeconds: (...a: unknown[]) => readVideoSeconds(...a),
+  uploadResumable: (...a: unknown[]) => uploadResumable(...a),
+  retryOffline: (fn: () => unknown) => fn(),
+}))
 const toastSuccess = vi.fn()
 vi.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => toastSuccess(...a), error: vi.fn() } }))
 const refresh = vi.fn()
@@ -20,7 +27,7 @@ function file(path: string, bytes = 10) {
 }
 
 // Answers every study route the way the real one does and records "METHOD url" in order.
-function stubFetch(opts: { failUploadUrlFor?: string; confirmStatus?: number } = {}) {
+function stubFetch(opts: { failUploadUrlFor?: string; confirmStatus?: number; resumable?: boolean } = {}) {
   const calls: string[] = []
   const bodies: Record<string, unknown>[] = []
   let n = 0
@@ -41,7 +48,13 @@ function stubFetch(opts: { failUploadUrlFor?: string; confirmStatus?: number } =
         if (opts.failUploadUrlFor && body.filename === opts.failUploadUrlFor)
           return json({ error: "That file has no name." }, 400)
         return json(
-          { file: { id: `f${n}` }, uploadUrl: "https://signed", storagePath: "p", expiresInSeconds: 900 },
+          {
+            file: { id: `f${n}` },
+            uploadUrl: "https://signed",
+            storagePath: "p",
+            expiresInSeconds: 900,
+            resumable: opts.resumable,
+          },
           201,
         )
       }
@@ -150,6 +163,52 @@ describe("StudyUploader", () => {
     await screen.findByRole("button", { name: "Try again" })
     expect(screen.getByText(/Failed — The upload didn't finish\./)).toBeTruthy()
     expect(calls.filter((c) => /^DELETE \/api\/admin\/study\/files\/f\d+$/.test(c))).toHaveLength(1)
+  })
+
+  it("refuses a video over 4 hours before anything is sent, and keeps the others", async () => {
+    readVideoSeconds.mockImplementation(async (f: File) => (f.name === "long.mp4" ? 4 * 3600 + 60 : 4 * 3600))
+    const calls = stubFetch()
+    render(<StudyUploader />)
+    pick([file("Course/Week 1/long.mp4"), file("Course/Week 1/fine.mp4"), file("Course/Week 1/a.pdf")])
+    expect(await screen.findByText("long.mp4")).toBeTruthy()
+    expect(screen.getByText(/This video is over 4 hours\. Cut it into parts, then add them\./)).toBeTruthy()
+    expect(screen.getByText("1 module · 2 files")).toBeTruthy()
+    expect(readVideoSeconds).toHaveBeenCalledTimes(2) // never the PDF
+    expect(calls).toEqual([])
+  })
+
+  it("a big file goes to its resumable session with progress, then is confirmed", async () => {
+    readVideoSeconds.mockResolvedValue(60)
+    let finish = () => {}
+    uploadResumable.mockImplementation((_url: string, _file: File, onProgress: (e: { percent: number }) => void) => {
+      onProgress({ percent: 42 })
+      return new Promise<void>((r) => (finish = r))
+    })
+    const calls = stubFetch({ resumable: true })
+    render(<StudyUploader />)
+    pick([file("Course/Week 1/talk.mp4")])
+    await screen.findByText("Week 1")
+    tick()
+    fireEvent.click(uploadButton())
+    expect(await screen.findByText("Uploading 42%")).toBeTruthy()
+    expect(calls.at(-1)).not.toMatch(/^PATCH .*files/)
+    finish()
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("1 file added to Course"))
+    expect(uploadResumable.mock.calls[0][0]).toBe("https://signed")
+    expect(uploadToSignedUrl).not.toHaveBeenCalled()
+    expect(calls.at(-1)).toMatch(/^PATCH \/api\/admin\/study\/files\/f\d+$/)
+  })
+
+  it("a big upload that gives up shows its own message", async () => {
+    readVideoSeconds.mockResolvedValue(60)
+    uploadResumable.mockRejectedValue(new Error("The upload stopped. Check your connection, then add the file again."))
+    stubFetch({ resumable: true })
+    render(<StudyUploader />)
+    pick([file("Course/Week 1/talk.mp4")])
+    await screen.findByText("Week 1")
+    tick()
+    fireEvent.click(uploadButton())
+    expect(await screen.findByText(/Failed — The upload stopped\. Check your connection/)).toBeTruthy()
   })
 
   describe("with courseId (adding to a course that exists)", () => {

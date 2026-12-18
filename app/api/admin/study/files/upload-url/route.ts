@@ -2,21 +2,24 @@
 //
 // Two body shapes, told apart by `kind === "loom"`:
 //   file: { course_id, module_id?, lesson_id?, filename, content_type, size_bytes }
-//         -> creates the row (status "uploading") and answers with a signed PUT URL. The row's audit entry is
-//            written when the upload is confirmed (PATCH /files/[id]), not here.
+//         -> creates the row (status "uploading") and answers with a signed PUT URL, or for a file over 100 MB
+//            a resumable session URL (`resumable: true`, sent in pieces by lib/study/video-upload.ts). The row's
+//            audit entry is written when the upload is confirmed (PATCH /files/[id]), not here.
 //   loom: { course_id, module_id?, lesson_id?, kind: "loom", source_url, title? }
 //         -> creates the row already "uploaded" (there is nothing to upload) and audits it.
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { recordAudit } from "@/lib/audit/record"
 import type { AuditAction } from "@/lib/audit/actions"
-import { createStudyFile } from "@/lib/db/study-files"
+import { createStudyFile, deleteStudyFile } from "@/lib/db/study-files"
 import { getAdminStorage } from "@/lib/firebase-admin"
-import { classifyStudyFile, STUDY_MAX_UPLOAD_BYTES } from "@/lib/study/file-kinds"
+import { classifyStudyFile, STUDY_RESUMABLE_OVER_BYTES, studySizeRefusal } from "@/lib/study/file-kinds"
 import { isNotFound, notFound, parseWith, studyGate } from "@/lib/study/route-guard"
 
 const FILE_UPLOADED: AuditAction = "study.file_uploaded"
 const UPLOAD_URL_EXPIRY_MS = 15 * 60 * 1000
+/** How long Storage keeps a resumable session. */
+const SESSION_EXPIRY_SECONDS = 7 * 24 * 60 * 60
 const NOT_LOOM = "That doesn't look like a Loom link."
 
 function sanitizeFilename(name: string): string {
@@ -102,12 +105,8 @@ export async function POST(request: Request) {
 
     const kind = classifyStudyFile(filename, content_type)
     if (!kind.ok) return NextResponse.json({ error: kind.reason }, { status: 400 })
-    if (size_bytes > STUDY_MAX_UPLOAD_BYTES) {
-      return NextResponse.json(
-        { error: "This file is over 200 MB. Large videos will be supported soon." },
-        { status: 400 },
-      )
-    }
+    const tooBig = studySizeRefusal(kind.kind, size_bytes)
+    if (tooBig) return NextResponse.json({ error: tooBig }, { status: 400 })
 
     // The id is chosen here because it is part of the path, and the path goes in the same insert.
     const id = crypto.randomUUID()
@@ -124,15 +123,30 @@ export async function POST(request: Request) {
       storage_path: storagePath,
     })
 
-    const [uploadUrl] = await getAdminStorage()
-      .bucket()
-      .file(storagePath)
-      .getSignedUrl({
-        version: "v4",
-        action: "write",
-        expires: Date.now() + UPLOAD_URL_EXPIRY_MS,
-        contentType: content_type,
-      })
+    const object = getAdminStorage().bucket().file(storagePath)
+    if (size_bytes > STUDY_RESUMABLE_OVER_BYTES) {
+      try {
+        // The session answers only to the site it was opened for, and takes exactly this many bytes.
+        const [uploadUrl] = await object.createResumableUpload({
+          origin: request.headers.get("origin") ?? new URL(request.url).origin,
+          metadata: { contentType: content_type, contentLength: size_bytes },
+        })
+        return NextResponse.json(
+          { file, uploadUrl, storagePath, resumable: true, expiresInSeconds: SESSION_EXPIRY_SECONDS },
+          { status: 201 },
+        )
+      } catch (err) {
+        // Unlike signing, this asks Storage, so it can fail: leave no row waiting for an upload that never starts.
+        await deleteStudyFile(businessId, file.id).catch((e) => console.error("[study] could not remove file", e))
+        throw err
+      }
+    }
+    const [uploadUrl] = await object.getSignedUrl({
+      version: "v4",
+      action: "write",
+      expires: Date.now() + UPLOAD_URL_EXPIRY_MS,
+      contentType: content_type,
+    })
     return NextResponse.json(
       { file, uploadUrl, storagePath, expiresInSeconds: Math.floor(UPLOAD_URL_EXPIRY_MS / 1000) },
       { status: 201 },
