@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { reapStaleStudyFiles } from "../study/reap-stale.js"
+import { reapStaleStudyFiles, reapStaleStudyOutputs } from "../study/reap-stale.js"
 
 type Call = { op: string; payload?: unknown; filters: [string, string, unknown][] }
 
@@ -106,5 +106,34 @@ describe("reapStaleStudyFiles", () => {
     })
     expect(rows[0].status).toBe("processing")
     expect(rows[2].status).toBe("processing")
+  })
+})
+
+describe("reapStaleStudyOutputs", () => {
+  it("fails a write-up nothing has touched for 41 minutes, queued or being written, and no other", async () => {
+    const rows = [
+      { id: "lost", status: "queued", updated_at: minutesAgo(41) },
+      { id: "dead", status: "generating", updated_at: minutesAgo(41) },
+      { id: "working", status: "generating", updated_at: minutesAgo(39) },
+      { id: "done", status: "ready", updated_at: minutesAgo(90) },
+      { id: "already", status: "failed", updated_at: minutesAgo(90), error: "Another reason." },
+    ] as Record<string, unknown>[]
+    const tests: ((r: Record<string, unknown>) => boolean)[] = []
+    let patch = {}
+    const b = {
+      update: (p: object) => ((patch = p), b),
+      in: (c: string, v: unknown[]) => (tests.push((r) => v.includes(r[c])), b),
+      lt: (c: string, v: string) => (tests.push((r) => Date.parse(r[c] as string) < Date.parse(v)), b),
+      select: async () => {
+        const hit = rows.filter((r) => tests.every((t) => t(r)))
+        for (const r of hit) Object.assign(r, patch)
+        return { data: hit, error: null }
+      },
+    }
+    const client = { from: (t: string) => (expect(t).toBe("study_outputs"), b) } as unknown as SupabaseClient
+    expect(await reapStaleStudyOutputs(client, NOW)).toEqual({ reaped: 2, ids: ["lost", "dead"] })
+    expect(rows[0]).toMatchObject({ status: "failed", error: "This took too long. Press Try again to carry on." })
+    expect(rows.map((r) => r.status)).toEqual(["failed", "failed", "generating", "ready", "failed"])
+    expect(rows[4].error).toBe("Another reason.")
   })
 })

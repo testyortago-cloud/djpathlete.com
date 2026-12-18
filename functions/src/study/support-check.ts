@@ -76,6 +76,7 @@ ${line.cites.map((id) => `<source>\n${insideBlock(passagesById.get(id)!.text)}\n
 export async function checkSupport(
   lines: CitedLine[],
   passagesById: ReadonlyMap<string, { text: string }>,
+  signal?: AbortSignal,
 ): Promise<{ kept: CitedLine[]; dropped: DroppedLine[]; costUsd: number }> {
   // A line whose passage is not here cannot be checked, so it is never sent and never kept.
   const checkable = lines.filter((l) => l.cites.length > 0 && l.cites.every((id) => passagesById.has(id)))
@@ -96,7 +97,7 @@ export async function checkSupport(
     }
     let answer: Awaited<ReturnType<typeof askStudyModel>>
     try {
-      answer = await askStudyModel(body, HAIKU_PRICE)
+      answer = await askStudyModel(body, HAIKU_PRICE, signal)
     } catch (err) {
       throw addCost(err, costUsd)
     }

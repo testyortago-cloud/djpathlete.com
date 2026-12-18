@@ -1,7 +1,8 @@
-// functions/src/study/reap-stale.ts — a Study file whose task died (container killed, deadline hit) or was never
+// functions/src/study/reap-stale.ts — a Study file or write-up whose task died (container killed, deadline hit) or was never
 // delivered would say "Reading…" forever. Cross-tenant by nature: it only flips stuck rows to failed and writes no
 // new data.
 import type { SupabaseClient } from "@supabase/supabase-js"
+import { OVERVIEW_TOOK_TOO_LONG } from "./generate-overview.js"
 
 /** A started read older than this is dead: above the task's 30-minute deadline, so a live read is never reaped. */
 export const STUDY_STALE_MS = 40 * 60_000
@@ -35,5 +36,21 @@ export async function reapStaleStudyFiles(
   if (lost.error) throw new Error(`[study] reaping never-started files failed: ${lost.error.message}`)
 
   const ids = [...(dead.data ?? []), ...(lost.data ?? [])].map((r) => (r as { id: string }).id)
+  return { reaped: ids.length, ids }
+}
+
+/** A write-up nothing has touched for 40 minutes: its 25-minute limit has long passed, or the queue lost it. */
+export async function reapStaleStudyOutputs(
+  supabase: SupabaseClient,
+  now: Date = new Date(),
+): Promise<{ reaped: number; ids: string[] }> {
+  const { data, error } = await supabase
+    .from("study_outputs")
+    .update({ status: "failed", error: OVERVIEW_TOOK_TOO_LONG })
+    .in("status", ["queued", "generating"])
+    .lt("updated_at", new Date(now.getTime() - STUDY_STALE_MS).toISOString())
+    .select("id, business_id")
+  if (error) throw new Error(`[study] reaping stale write-ups failed: ${error.message}`)
+  const ids = (data ?? []).map((r) => (r as { id: string }).id)
   return { reaped: ids.length, ids }
 }

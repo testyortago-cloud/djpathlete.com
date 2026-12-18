@@ -160,9 +160,9 @@ describe("functions/src/index.ts — every model-calling function binds OPENROUT
     ).toEqual([])
   })
 
-  it("binds openrouterApiKey on studyProcessFileTask (its readers call the vision model, OpenRouter only)", () => {
-    const study = arrays.filter((a) => a.owner === "studyProcessFileTask")
-    expect(study, "could not find studyProcessFileTask's secrets literal").not.toHaveLength(0)
+  it.each(["studyProcessFileTask", "studyGenerateTask"])("binds openrouterApiKey on %s (OpenRouter only)", (owner) => {
+    const study = arrays.filter((a) => a.owner === owner)
+    expect(study, `could not find ${owner}'s secrets literal`).not.toHaveLength(0)
     expect(study.some((a) => a.tokens.includes("openrouterApiKey"))).toBe(true)
   })
 

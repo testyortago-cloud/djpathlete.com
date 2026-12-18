@@ -92,11 +92,13 @@ export async function writeCitedLines({
   instruction,
   sections,
   maxTokens,
+  signal,
 }: {
   passages: SourcePassage[]
   instruction: string
   sections: SectionSpec[]
   maxTokens: number
+  signal?: AbortSignal
 }): Promise<{
   sections: { key: string; lines: CitedLine[] }[]
   dropped: Record<DropReason, number>
@@ -146,6 +148,7 @@ export async function writeCitedLines({
     const checked = await checkSupport(
       valid.flatMap((v) => v.kept),
       new Map(passages.map((p) => [p.id, p])),
+      signal,
     )
     costUsd += checked.costUsd
     dropped.unsupported += checked.dropped.length
@@ -175,7 +178,7 @@ export async function writeCitedLines({
         effort: "low",
         maxTokens: budget,
       })
-      const answer = await askStudyModel(body, SONNET_PRICE)
+      const answer = await askStudyModel(body, SONNET_PRICE, signal)
       costUsd += answer.costUsd
       // A cut-off answer is never used, even if what arrived can be read: its missing lines would go unnoticed.
       const lines = answer.cutOff ? null : readAnswer(answer.content, sections)

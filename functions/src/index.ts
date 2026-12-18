@@ -540,6 +540,33 @@ export const studyProcessFileTask = onTaskDispatched(
   },
 )
 
+// ─── Study: write a course's overview ──────────────────────────────────────
+// Enqueued by app/api/admin/study/courses/[id]/generate (lib/ai-task-queue.ts enqueueStudyGenerateTask). One attempt:
+// a second would pay for the same writing again. A failed run is recorded on its study_outputs row with what it
+// wrote so far, and Darren presses Try again. The core is study/generate-overview.ts, shared with the dev runner.
+export const studyGenerateTask = onTaskDispatched(
+  {
+    retryConfig: { maxAttempts: 1 },
+    rateLimits: { maxConcurrentDispatches: 2 },
+    timeoutSeconds: TASK_FUNCTION_TIMEOUT_SECONDS,
+    memory: "1GiB",
+    region: "us-central1",
+    secrets: [supabaseUrl, supabaseServiceRoleKey, openrouterApiKey],
+  },
+  async (req) => {
+    const { businessId, outputId, runToken } = (req.data ?? {}) as Record<string, unknown>
+    if (![businessId, outputId, runToken].every((v) => typeof v === "string" && v)) {
+      console.error("[studyGenerateTask] task payload needs businessId, outputId and runToken — dropping")
+      return
+    }
+    const { getSupabase } = await import("./lib/supabase.js")
+    const { generateOverview } = await import("./study/generate-overview.js")
+    const run = { businessId, outputId, runToken } as { businessId: string; outputId: string; runToken: string }
+    const outcome = await generateOverview(getSupabase(), run)
+    console.log(`[studyGenerateTask] ${outputId}: ${outcome}`)
+  },
+)
+
 export const aiCoach = onDocumentCreated(
   {
     document: "ai_jobs/{jobId}",
@@ -2649,10 +2676,12 @@ export const reapStaleAiJobsCron = onSchedule(
     const runId = await logCronStart(supabase, "reapStaleAiJobsCron")
     try {
       const result = await reapStaleAiJobs()
-      // Study files stuck in "processing" (a dead task) ride the same schedule rather than a cron of their own.
-      const { reapStaleStudyFiles } = await import("./study/reap-stale.js")
+      // Study files and write-ups stuck on a dead task ride the same schedule rather than a cron of their own.
+      const { reapStaleStudyFiles, reapStaleStudyOutputs } = await import("./study/reap-stale.js")
       const study = await reapStaleStudyFiles(supabase)
-      await logCronEnd(supabase, runId, "success", { ...result, study } as unknown as Record<string, unknown>)
+      const studyOutputs = await reapStaleStudyOutputs(supabase)
+      const summary = { ...result, study, studyOutputs } as unknown as Record<string, unknown>
+      await logCronEnd(supabase, runId, "success", summary)
       console.log("[reapStaleAiJobsCron]", result)
     } catch (err) {
       await logCronEnd(supabase, runId, "failed", { message: (err as Error).message })

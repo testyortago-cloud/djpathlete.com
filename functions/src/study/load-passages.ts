@@ -6,6 +6,9 @@ import type { SourcePassage } from "./write-cited.js"
 export interface LoadedPassage extends SourcePassage {
   file_id: string
   file_name: string
+  /** Null when the file is in no module. */
+  module_id: string | null
+  module_title: string | null
 }
 
 /** PostgREST's max rows: a single read past this is cut short without an error. */
@@ -26,6 +29,7 @@ async function readAll<T>(what: string, page: (from: number, to: number) => Page
 }
 
 type Placed = { id: string; position: number }
+type ModuleRow = Placed & { title: string }
 type FileRow = { id: string; original_name: string; module_id: string | null; lesson_id: string | null }
 
 /**
@@ -37,10 +41,10 @@ export async function loadPassages(
   supabase: SupabaseClient,
   { businessId, courseId, moduleId }: { businessId: string; courseId: string; moduleId?: string },
 ): Promise<LoadedPassage[]> {
-  const modules = await readAll<Placed>("modules", (from, to) =>
+  const modules = await readAll<ModuleRow>("modules", (from, to) =>
     supabase
       .from("study_modules")
-      .select("id, position")
+      .select("id, title, position")
       .eq("business_id", businessId)
       .eq("course_id", courseId)
       .order("position")
@@ -88,21 +92,28 @@ export async function loadPassages(
   )
 
   const byFile = new Map<string, LoadedPassage[]>(files.map((f) => [f.id, []]))
-  const nameOf = new Map(files.map((f) => [f.id, f.original_name]))
+  const fileById = new Map(files.map((f) => [f.id, f]))
+  const titleOf = new Map(modules.map((m) => [m.id, m.title]))
   for (let i = 0; i < files.length; i += FILES_PER_QUERY) {
     const ids = files.slice(i, i + FILES_PER_QUERY).map((f) => f.id)
-    const rows = await readAll<Omit<LoadedPassage, "file_name">>("passages", (from, to) =>
-      supabase
-        .from("study_chunks")
-        .select("id, business_id, file_id, text, page_number, start_seconds")
-        .eq("business_id", businessId)
-        .eq("course_id", courseId)
-        .in("file_id", ids)
-        .order("file_id")
-        .order("position")
-        .range(from, to),
+    const rows = await readAll<Omit<LoadedPassage, "file_name" | "module_id" | "module_title">>(
+      "passages",
+      (from, to) =>
+        supabase
+          .from("study_chunks")
+          .select("id, business_id, file_id, text, page_number, start_seconds")
+          .eq("business_id", businessId)
+          .eq("course_id", courseId)
+          .in("file_id", ids)
+          .order("file_id")
+          .order("position")
+          .range(from, to),
     )
-    for (const r of rows) byFile.get(r.file_id)!.push({ ...r, file_name: nameOf.get(r.file_id)! })
+    for (const r of rows) {
+      const { original_name, module_id } = fileById.get(r.file_id)!
+      const module_title = (module_id && titleOf.get(module_id)) || null
+      byFile.get(r.file_id)!.push({ ...r, file_name: original_name, module_id, module_title })
+    }
   }
   return [...byFile.values()].flat()
 }

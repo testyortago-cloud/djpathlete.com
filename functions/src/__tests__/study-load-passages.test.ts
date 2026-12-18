@@ -63,8 +63,8 @@ const chunk = (file_id: string, position: number, extra: Row = {}) => ({
 
 const TABLES = {
   study_modules: [
-    { ...course, id: "m-a", position: 1 },
-    { ...course, id: "m-b", position: 0 },
+    { ...course, id: "m-a", title: "Module A", position: 1 },
+    { ...course, id: "m-b", title: "Module B", position: 0 },
   ],
   study_lessons: [
     { business_id: BIZ, id: "l-a", module_id: "m-b", position: 1 },
@@ -100,10 +100,13 @@ describe("loadPassages", () => {
       business_id: BIZ,
       file_id: "f6",
       file_name: "f6.pdf",
+      module_id: "m-b",
+      module_title: "Module B",
       text: "Passage 0 of f6.",
       page_number: 1,
       start_seconds: null,
     })
+    expect(out.at(-1)).toMatchObject({ file_id: "f1", module_id: null, module_title: null })
   })
 
   it("reads one module when asked", async () => {

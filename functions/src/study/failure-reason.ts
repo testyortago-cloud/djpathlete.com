@@ -1,5 +1,5 @@
-// functions/src/study/failure-reason.ts — the plain sentence Darren sees on a file that could not be read.
-// Raw error text never reaches status_reason: it is logged instead.
+// functions/src/study/failure-reason.ts — the plain sentence Darren sees on a file that could not be read, or a write-up that failed.
+// Raw error text never reaches the row: it is logged instead.
 
 /** A reader's own, already-plain explanation ("This file is damaged."). Its message is shown as is. */
 export class StudyReadError extends Error {
@@ -25,8 +25,9 @@ function isPaymentRequired(err: unknown): boolean {
   return false
 }
 
-export function studyFailureReason(err: unknown): string {
+/** `generic` is the sentence for anything unexpected; a write-up passes its own. */
+export function studyFailureReason(err: unknown, generic = GENERIC_FAILURE): string {
   if (err instanceof StudyReadError) return err.message
   if (isPaymentRequired(err)) return AI_BALANCE_EMPTY
-  return GENERIC_FAILURE
+  return generic
 }

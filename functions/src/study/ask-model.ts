@@ -28,8 +28,11 @@ export function costOfError(err: unknown): number {
 export async function askStudyModel(
   body: Record<string, unknown>,
   price: { input: number; output: number },
+  /** Stops a call that is under way, and every later one given the same signal. What a stopped call cost is not known. */
+  signal?: AbortSignal,
 ): Promise<{ content: string; cutOff: boolean; costUsd: number }> {
-  const res = (await getOpenRouterClient().chat.completions.create(body as never)) as {
+  signal?.throwIfAborted()
+  const res = (await getOpenRouterClient().chat.completions.create(body as never, { signal })) as {
     usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number } | null
     choices?: { message?: { content?: string | null }; finish_reason?: string | null; error?: ProviderError }[]
     error?: ProviderError
