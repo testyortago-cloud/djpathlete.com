@@ -2,12 +2,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
-const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn() }
+const toast = { success: vi.fn(), error: vi.fn() }
 vi.mock("sonner", () => ({
   toast: {
     success: (m: string) => toast.success(m),
     error: (m: string) => toast.error(m),
-    info: (m: string) => toast.info(m),
   },
 }))
 const refresh = vi.fn()
@@ -50,6 +49,12 @@ describe("the list", () => {
     const headings = screen.getAllByRole("rowheader").map((h) => h.textContent)
     expect(headings).toEqual(["Knee", "General"])
     const row = (name: string) => within(screen.getByText(name).closest("tr")!)
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
+      "Topic",
+      "Courses",
+      "Keep or remove",
+    ])
+    expect(row("ACL tear").queryByText("Knee")).toBeNull()
     expect(row("ACL tear").getByText("Suggested")).toBeTruthy()
     expect(row("ACL tear").getByRole("button", { name: "Keep ACL tear" })).toBeTruthy()
     expect(row("Loading plan").getByText("Kept")).toBeTruthy()
@@ -159,7 +164,9 @@ describe("suggesting", () => {
     stubFetch({ GET: cost, POST: json({ added: 0, problem: null }) })
     show([])
     await accept()
-    await waitFor(() => expect(toast.info).toHaveBeenCalledWith("No new topics were found in your courses."))
+    expect(await screen.findByText("There is nothing new to suggest from your courses.")).toBeTruthy()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
   })
 })
 

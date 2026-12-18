@@ -51,7 +51,7 @@ describe("saveSuggestedTopics", () => {
 
   it("saves each as a suggestion, and skips one that someone else has just added", async () => {
     respond = (q) => ({ data: null, error: (firstArg(q, "insert") as { title: string }).title === "B" ? TAKEN : null })
-    expect(await saveSuggestedTopics(BIZ, topics, USER)).toBe(2)
+    expect(await saveSuggestedTopics(BIZ, topics, USER)).toEqual({ saved: 2, failed: 0 })
     expectAllScoped(rec.queries, BIZ)
     expect(firstArg(rec.queries[0], "insert")).toEqual({
       ...topics[0],
@@ -61,9 +61,28 @@ describe("saveSuggestedTopics", () => {
     })
   })
 
-  it("throws on any other error", async () => {
-    respond = () => ({ data: null, error: { code: "42P01", message: "nope" } })
-    await expect(saveSuggestedTopics(BIZ, topics, USER)).rejects.toThrow(/nope/)
+  it("counts the ones that failed apart from the ones that were saved, and logs no title", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    respond = (q) => {
+      const { title } = firstArg(q, "insert") as { title: string }
+      if (title === "A") throw new Error("fetch failed")
+      return { data: null, error: title === "B" ? { code: "42P01", message: "nope" } : null }
+    }
+    expect(await saveSuggestedTopics(BIZ, topics, USER)).toEqual({ saved: 1, failed: 2 })
+    expect(log).toHaveBeenCalledTimes(1)
+  })
+
+  it("sends at most 10 at once", async () => {
+    let going = 0
+    let most = 0
+    respond = () => {
+      most = Math.max(most, ++going)
+      queueMicrotask(() => queueMicrotask(() => queueMicrotask(() => going--)))
+      return { data: null, error: null }
+    }
+    const lots = Array.from({ length: 25 }, (_, i) => ({ ...topics[0], title: `T ${i}` }))
+    expect(await saveSuggestedTopics(BIZ, lots, USER)).toEqual({ saved: 25, failed: 0 })
+    expect(most).toBe(10)
   })
 })
 

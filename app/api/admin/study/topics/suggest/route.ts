@@ -5,6 +5,7 @@ import { withAudit } from "@/lib/audit/with-audit"
 import type { AuditAction } from "@/lib/audit/actions"
 import { listStudyTopicPassages } from "@/lib/db/study-chunks"
 import { listStudyTopics, saveSuggestedTopics } from "@/lib/db/study-topics"
+import { COST_CHANGED, costsMore } from "@/lib/study/estimate"
 import { AI_BALANCE_EMPTY } from "@/lib/study/failure-reason"
 import { parseBody, studyGate } from "@/lib/study/route-guard"
 import { estimateTopics, groupForTopics, suggestTopics } from "@/lib/study/suggest-topics"
@@ -12,22 +13,22 @@ import { topicAreaLabel } from "@/lib/study/topic-view"
 import { createServiceRoleClient } from "@/lib/supabase"
 import { studySuggestTopicsSchema } from "@/lib/validators/study"
 
-/** Up to nine model calls, three at once (CALL_MS in lib/study/suggest-topics.ts). */
+/** The model calls take LONGEST_RUN_MS (lib/study/suggest-topics.ts) at most; a test keeps the two in step. */
 export const maxDuration = 300
 
 const TOPICS_SUGGESTED: AuditAction = "study.topics_suggested"
 const NOTHING_READ = "None of your files have been read yet. Read a course's files first."
-const COST_CHANGED = "The cost has changed. Please check it again."
 const NOTHING_FOUND = "Your courses could not be read for topics. Press Try again."
+const NOT_FINISHED = "The topics could not be finished."
+const TRY_AGAIN = "Press Try again."
 const NOT_SAVED = "The topics could not be saved. Press Try again."
 
 async function load(businessId: string) {
-  const [passages, topics] = await Promise.all([
+  const [passages, existing] = await Promise.all([
     listStudyTopicPassages(createServiceRoleClient(), businessId),
     listStudyTopics(businessId),
   ])
   const groups = groupForTopics(passages)
-  const existing = topics.map((t) => t.title)
   return { groups, existing, estimate: estimateTopics(groups, existing) }
 }
 const nothingRead = () => NextResponse.json({ error: NOTHING_READ }, { status: 409 })
@@ -55,31 +56,29 @@ export const POST = withAudit(
     if (body instanceof Response) return body
     const { groups, existing, estimate } = await load(gate.businessId)
     if (!groups.length) return nothingRead()
-    // A cent dearer or more. The tiny step keeps floating point from hiding an exact cent.
-    if (estimate.usd - body.data.shownUsd >= 0.01 - 1e-9) {
+    if (costsMore(estimate, body.data.shownUsd)) {
       return NextResponse.json({ error: COST_CHANGED, estimate }, { status: 409 })
     }
 
     const { topics, failedAreas, balanceEmpty, costUsd } = await suggestTopics(groups, existing)
-    const answer = (status: number, json: object, added: number) =>
-      NextResponse.json(json, {
-        status,
-        headers: {
-          [SPENT]: JSON.stringify({ cost_usd: costUsd, added, areas: groups.length, areas_failed: failedAreas.length }),
-        },
-      })
+    const answer = (status: number, json: object, { saved, failed } = { saved: 0, failed: 0 }) => {
+      const spent = { cost_usd: costUsd, added: saved, not_saved: failed }
+      const areas = { areas: groups.length, areas_failed: failedAreas.length }
+      return NextResponse.json(json, { status, headers: { [SPENT]: JSON.stringify({ ...spent, ...areas }) } })
+    }
+    const whatToDo = balanceEmpty ? AI_BALANCE_EMPTY : TRY_AGAIN
     if (failedAreas.length === groups.length) {
-      return answer(502, { error: balanceEmpty ? AI_BALANCE_EMPTY : NOTHING_FOUND }, 0)
+      return answer(502, { error: balanceEmpty ? AI_BALANCE_EMPTY : NOTHING_FOUND })
     }
-    try {
-      const added = await saveSuggestedTopics(gate.businessId, topics, gate.userId)
-      const problem = failedAreas.length
-        ? `Some areas could not be read: ${failedAreas.map(topicAreaLabel).join("; ")}. ${balanceEmpty ? AI_BALANCE_EMPTY : "Press Try again."}`
-        : null
-      return answer(200, { added, problem }, added)
-    } catch (err) {
-      console.error("[study] could not save suggested topics", err)
-      return answer(500, { error: NOT_SAVED }, 0)
-    }
+    if (!topics) return answer(502, { error: `${NOT_FINISHED} ${whatToDo}` })
+
+    const count = await saveSuggestedTopics(gate.businessId, topics, gate.userId)
+    if (count.failed && !count.saved) return answer(500, { error: NOT_SAVED }, count)
+    const problems = [
+      failedAreas.length && `Some areas could not be read: ${failedAreas.map(topicAreaLabel).join("; ")}.`,
+      count.failed && `${count.failed} ${count.failed === 1 ? "topic" : "topics"} could not be saved.`,
+    ].filter(Boolean)
+    const problem = problems.length ? [...problems, whatToDo].join(" ") : null
+    return answer(200, { added: count.saved, problem }, count)
   },
 )

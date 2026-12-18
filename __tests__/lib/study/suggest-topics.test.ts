@@ -3,10 +3,19 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import type { TopicPassage } from "@/lib/db/study-chunks"
 import type { StudyBodyArea } from "@/lib/study/body-areas"
 
+/** The area calls (Haiku), and the one that tidies what they found (Sonnet). */
 const createMock = vi.fn()
+const tidyMock = vi.fn()
 vi.mock("@/lib/ai/openrouter", async (orig) => ({
   ...(await orig<typeof import("@/lib/ai/openrouter")>()),
-  getOpenRouterClient: () => ({ chat: { completions: { create: (...a: unknown[]) => createMock(...a) } } }),
+  getOpenRouterClient: () => ({
+    chat: {
+      completions: {
+        create: (body: { model: string }, ...a: unknown[]) =>
+          body.model.includes("sonnet") ? tidyMock(body, ...a) : createMock(body, ...a),
+      },
+    },
+  }),
 }))
 
 import { estimateTopics, groupForTopics, suggestTopics, type TopicGroup } from "@/lib/study/suggest-topics"
@@ -42,10 +51,23 @@ const byArea = (replies: Record<string, unknown>) =>
     if (reply instanceof Error) throw reply
     return reply
   })
+const had = (title: string, status: "kept" | "suggested" | "dismissed" = "kept") => ({ title, status })
 const paymentRequired = () => Object.assign(new Error("Insufficient credits"), { status: 402 })
+
+/** What the tidying was given to choose from: "Title (area, n passages)". */
+const candidates = () => [...promptOf(tidyMock.mock.calls[0]).matchAll(/^\[\d+\] (.*)$/gm)].map((m) => m[1])
+const keeps = (topics: object[], cost = 0) => ({
+  ...answer([]),
+  choices: [{ message: { content: JSON.stringify({ topics }) } }],
+  usage: { cost },
+})
+const raw = (content: string) => ({ choices: [{ message: { content } }], usage: { cost: 0.02 } })
 
 beforeEach(() => {
   createMock.mockReset()
+  tidyMock.mockReset()
+  // Unless a test says otherwise, the tidying keeps everything as it is.
+  tidyMock.mockImplementation(async () => keeps(candidates().map((_, i) => ({ candidate: i + 1 }))))
   vi.spyOn(console, "warn").mockImplementation(() => {})
   vi.spyOn(console, "log").mockImplementation(() => {})
 })
@@ -90,16 +112,17 @@ describe("groupForTopics", () => {
 describe("estimateTopics", () => {
   it("grows with the words, the groups and the titles already there", () => {
     const one = estimateTopics([ten()], []).usd
-    expect(one).toBeGreaterThan(0)
-    expect(estimateTopics([ten(), ten("hip")], []).usd).toBeCloseTo(2 * one, 10)
-    expect(estimateTopics([ten()], Array(500).fill("Hamstring strain")).usd).toBeGreaterThan(one)
+    // The tidying alone: up to 12 topics of 35 tokens and 2,000 of thinking, at $10 a million.
+    expect(one).toBeGreaterThan((2_000 + 12 * 35) / 100_000)
+    expect(estimateTopics([ten(), ten("hip")], []).usd - one).toBeGreaterThan((12 * 35) / 100_000)
+    expect(estimateTopics([ten()], Array(500).fill(had("Hamstring strain"))).usd).toBeGreaterThan(one)
   })
 })
 
 describe("suggestTopics", () => {
   it("asks Haiku once a group, with no reasoning, the numbered passages and the titles already there", async () => {
     createMock.mockResolvedValue(answer([]))
-    await suggestTopics([ten()], ["Jumper's knee"])
+    await suggestTopics([ten()], [had("Jumper's knee")])
     expect(createMock).toHaveBeenCalledTimes(1)
     expect(createMock.mock.calls[0][0]).toMatchObject({
       model: "anthropic/claude-haiku-5.5",
@@ -134,12 +157,12 @@ describe("suggestTopics", () => {
         { title: "Solid", passages: [1, 2] },
       ]),
     )
-    expect((await suggestTopics([ten()], [])).topics.map((t) => t.title)).toEqual(["Solid"])
+    expect((await suggestTopics([ten()], [])).topics?.map((t) => t.title)).toEqual(["Solid"])
   })
 
   it.each([
-    [5, ["One"]],
-    [6, []],
+    [9, ["One"]],
+    [10, []],
   ])("in a group of %i passages, one passage keeps %j", async (size, kept) => {
     createMock.mockResolvedValue(
       answer([
@@ -148,7 +171,7 @@ describe("suggestTopics", () => {
       ]),
     )
     const { topics } = await suggestTopics([group("knee", Array(size).fill("c1"))], [])
-    expect(topics.map((t) => t.title)).toEqual(kept)
+    expect(topics?.map((t) => t.title)).toEqual(kept)
   })
 
   it.each([
@@ -158,6 +181,34 @@ describe("suggestTopics", () => {
   ])("drops a title that is %s", async (_name, title) => {
     createMock.mockResolvedValue(answer([{ title, passages: [1, 2] }]))
     expect(await suggestTopics([ten()], [])).toMatchObject({ topics: [], failedAreas: [] })
+  })
+
+  it.each([
+    [1, false],
+    [9, false],
+    [10, true],
+  ])("tells a group of %i what it takes to back up a topic", async (size, two) => {
+    createMock.mockResolvedValue(answer([]))
+    await suggestTopics([group("knee", Array(size).fill("c1"))], [])
+    expect(promptOf(createMock.mock.calls[0]).includes("Leave out a topic that only one passage mentions.")).toBe(two)
+  })
+
+  it("titles the business has, or the group repeats, take none of the 12 places", async () => {
+    const named = (title: string) => ({ title, passages: [1, 2] })
+    const old = Array.from({ length: 8 }, (_, i) => `Old ${i}`)
+    createMock.mockResolvedValue(
+      answer([
+        ...old.map(named),
+        named("New 0"),
+        named("NEW  0"),
+        ...Array.from({ length: 11 }, (_, i) => named(`New ${i + 1}`)),
+      ]),
+    )
+    const { topics } = await suggestTopics(
+      [ten()],
+      old.map((t) => had(t, "dismissed")),
+    )
+    expect(topics?.map((t) => t.title)).toEqual(Array.from({ length: 12 }, (_, i) => `New ${i}`))
   })
 
   it("keeps at most 12 a group", async () => {
@@ -191,9 +242,9 @@ describe("suggestTopics", () => {
             ),
           ),
     )
-    const { topics } = await suggestTopics([ten("knee"), ten("hip")], ["ACL tear"])
+    const { topics } = await suggestTopics([ten("knee"), ten("hip")], [had("ACL tear")])
     // The knee is first in the list, though its answer came last.
-    expect(topics.map((t) => [t.title, t.body_area])).toEqual([
+    expect(topics?.map((t) => [t.title, t.body_area])).toEqual([
       ["Jumper's knee", "knee"],
       ["Groin strain", "hip"],
     ])
@@ -208,7 +259,7 @@ describe("suggestTopics", () => {
   ])("keeps the other groups and counts what was spent after %s", async (_name, reply, cost) => {
     byArea({ Knee: reply, "Hip and groin": answer([{ title: "Groin strain", passages: [1, 2] }]) })
     const out = await suggestTopics([ten("knee"), ten("hip")], [])
-    expect(out.topics.map((t) => t.title)).toEqual(["Groin strain"])
+    expect(out.topics?.map((t) => t.title)).toEqual(["Groin strain"])
     expect(out.failedAreas).toEqual(["knee"])
     expect(out.balanceEmpty).toBe(false)
     expect(out.costUsd).toBeCloseTo(cost, 10)
@@ -230,7 +281,7 @@ describe("suggestTopics", () => {
       areas.map((a) => ten(a)),
       [],
     )
-    expect(out.topics.map((t) => t.title)).toEqual(["Jumper's knee"])
+    expect(out.topics?.map((t) => t.title)).toEqual(["Jumper's knee"])
     expect(out.balanceEmpty).toBe(true)
     expect(out.failedAreas).toContain("ankle")
     expect(out.failedAreas).toContain("neck")
@@ -257,5 +308,118 @@ describe("suggestTopics", () => {
   it("works the cost out from the tokens when the answer carries none", async () => {
     createMock.mockResolvedValue({ ...answer([]), usage: { prompt_tokens: 1_000_000, completion_tokens: 1_000_000 } })
     expect((await suggestTopics([ten()], [])).costUsd).toBeCloseTo(0.6, 10)
+  })
+})
+
+describe("the tidying", () => {
+  const find = (title: string, passages = [1, 2]) => ({ title, passages })
+  /** Knee: 1 ACL tear, 2 Knee. Hip: 3 acl TEARS, 4 Groin strain. */
+  const run = (existing: ReturnType<typeof had>[] = []) => {
+    byArea({
+      Knee: answer([find("ACL tear"), find("Knee", [1, 2, 3])]),
+      "Hip and groin": answer([find("acl TEARS", [6, 7]), find("Groin strain")]),
+    })
+    return suggestTopics([ten("knee"), ten("hip")], existing)
+  }
+
+  it("is one Sonnet call over every candidate, with its area and count, and what the business has", async () => {
+    await run([had("Kept one"), had("Waiting", "suggested"), had("Gone", "dismissed")])
+    expect(tidyMock).toHaveBeenCalledTimes(1)
+    expect(tidyMock.mock.calls[0][0]).toMatchObject({
+      model: "anthropic/claude-sonnet-5.5",
+      reasoning: { effort: "low" },
+    })
+    expect(candidates()).toEqual([
+      "ACL tear (knee, 2 passages)",
+      "Knee (knee, 3 passages)",
+      "acl TEARS (hip, 2 passages)",
+      "Groin strain (hip, 2 passages)",
+    ])
+    const prompt = promptOf(tidyMock.mock.calls[0])
+    for (const line of ["- Kept one (kept)", "- Waiting (suggested)", "- Gone (removed)"])
+      expect(prompt).toContain(line)
+  })
+
+  it("drops what it leaves out, joins the courses of one subject, and takes its area", async () => {
+    tidyMock.mockResolvedValue(
+      keeps([
+        { candidate: 1, same: [3], area: "general", title: "ACL tear" },
+        { candidate: 4, same: [], area: "hamstring", title: "Groin strain" },
+      ]),
+    )
+    expect((await run()).topics).toEqual([
+      { title: "ACL tear", body_area: null, course_ids: ["c1", "c2"] },
+      { title: "Groin strain", body_area: "hamstring", course_ids: ["c1"] },
+    ])
+  })
+
+  it("lets it change a title's capitals and nothing else", async () => {
+    tidyMock.mockResolvedValue(
+      keeps([
+        { candidate: 3, title: "ACL tears" },
+        { candidate: 4, title: "Adductor strain" },
+        { candidate: 2, title: 7 },
+      ]),
+    )
+    expect((await run()).topics?.map((t) => t.title)).toEqual(["ACL tears", "Groin strain", "Knee"])
+  })
+
+  it("ignores numbers that name no candidate, or one already used, and an area that is not one", async () => {
+    tidyMock.mockResolvedValue(
+      keeps([
+        { candidate: 1, same: [3, 3, 1, 99, "4", null], area: "calf" },
+        { candidate: 3 },
+        { candidate: 1 },
+        { candidate: 99 },
+        { candidate: 0 },
+        { candidate: "4" },
+        null as never,
+        { candidate: 4, same: "2" },
+      ]),
+    )
+    expect((await run()).topics).toEqual([
+      { title: "ACL tear", body_area: "knee", course_ids: ["c1", "c2"] },
+      { title: "Groin strain", body_area: "hip", course_ids: ["c1"] },
+    ])
+  })
+
+  it("still checks the titles after it: two kept candidates of one name are one topic", async () => {
+    byArea({ Knee: answer([find("ACL tear")]), "Hip and groin": answer([find("ACL  Tear")]) })
+    expect((await suggestTopics([ten("knee"), ten("hip")], [])).topics).toHaveLength(1)
+  })
+
+  it("takes nothing new for an answer", async () => {
+    tidyMock.mockResolvedValue(raw('{"topics":[],"nothing_new":true}'))
+    expect(await run()).toMatchObject({ topics: [], balanceEmpty: false })
+  })
+
+  it("is not asked when there is nothing to tidy", async () => {
+    createMock.mockResolvedValue(answer([]))
+    expect((await suggestTopics([ten()], [])).topics).toEqual([])
+    expect(tidyMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["is not JSON", raw("Sorry"), false],
+    ["keeps nothing and does not say so", raw('{"topics":[]}'), false],
+    ["names no candidate", raw('{"topics":[{"candidate":99}]}'), false],
+    ["is a failure inside a 200", { error: { code: 503 }, usage: { cost: 0.02 } }, false],
+    ["is a 402 inside a 200", { error: { code: 402 }, usage: { cost: 0.02 } }, true],
+  ])("gives no list at all when the answer %s, and counts all that was spent", async (_name, reply, balanceEmpty) => {
+    tidyMock.mockResolvedValue(reply)
+    const out = await run()
+    expect(out).toMatchObject({ topics: null, balanceEmpty, failedAreas: [] })
+    expect(out.costUsd).toBeCloseTo(0.022, 10)
+  })
+
+  it("gives no list when the call throws a 402", async () => {
+    tidyMock.mockRejectedValue(paymentRequired())
+    expect(await run()).toMatchObject({ topics: null, balanceEmpty: true, costUsd: 0.002 })
+  })
+
+  it("logs no titles", async () => {
+    await run()
+    const logged = JSON.stringify([...vi.mocked(console.warn).mock.calls, ...vi.mocked(console.log).mock.calls])
+    expect(logged).not.toMatch(/ACL|Groin/)
   })
 })

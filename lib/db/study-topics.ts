@@ -50,24 +50,37 @@ export async function listStudyTopics(businessId: string): Promise<StudyTopic[]>
   }
 }
 
-/** Answers how many were added. One that is there by now (two runs at once) is left as it is. */
+/**
+ * Answers how many were saved and how many could not be: one that fails does not lose the others. One that is there by
+ * now (two runs at once) is left as it is, and is in neither number.
+ */
 export async function saveSuggestedTopics(
   businessId: string,
   topics: SuggestedTopic[],
   createdBy: string,
-): Promise<number> {
+): Promise<{ saved: number; failed: number }> {
   const db = getClient()
-  // One insert each: in a single insert, one title that is already there would refuse them all.
-  const saved = await Promise.all(
-    topics.map(async (topic) => {
-      const { error } = await db
-        .from("study_topics")
-        .insert({ ...topic, business_id: businessId, status: "suggested", created_by: createdBy })
-      if (error && error.code !== TITLE_TAKEN) fail("saveSuggestedTopics", error)
-      return !error
-    }),
-  )
-  return saved.filter(Boolean).length
+  const AT_ONCE = 10
+  let saved = 0
+  const errors: unknown[] = []
+  for (let from = 0; from < topics.length; from += AT_ONCE) {
+    // One insert each: in a single insert, one title that is already there would refuse them all.
+    const results = await Promise.allSettled(
+      topics.slice(from, from + AT_ONCE).map(async (topic) => {
+        const { error } = await db
+          .from("study_topics")
+          .insert({ ...topic, business_id: businessId, status: "suggested", created_by: createdBy })
+        if (error && error.code !== TITLE_TAKEN) fail("saveSuggestedTopics", error)
+        return !error
+      }),
+    )
+    for (const r of results) {
+      if (r.status === "rejected") errors.push(r.reason)
+      else if (r.value) saved++
+    }
+  }
+  if (errors.length) console.error(`[study] ${errors.length} suggested topics not saved, the first because:`, errors[0])
+  return { saved, failed: errors.length }
 }
 
 /** Adds a typed topic as kept. A removed topic of that title comes back; one that is already there is left alone. */

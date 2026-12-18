@@ -19,6 +19,7 @@ const listMock = vi.fn()
 const saveMock = vi.fn()
 const passagesMock = vi.fn()
 const createMock = vi.fn()
+const tidyMock = vi.fn()
 
 vi.mock("@/lib/auth", async () => (await import("@/__tests__/helpers/study-route")).authModule())
 vi.mock("@/lib/permissions/guard", async () => (await import("@/__tests__/helpers/study-route")).guardModule())
@@ -38,12 +39,19 @@ vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => ({}) }))
 // Only the model is faked: the groups, the cost and the checks are the real ones.
 vi.mock("@/lib/ai/openrouter", async (orig) => ({
   ...(await orig<typeof import("@/lib/ai/openrouter")>()),
-  getOpenRouterClient: () => ({ chat: { completions: { create: (...a: unknown[]) => createMock(...a) } } }),
+  getOpenRouterClient: () => ({
+    chat: {
+      completions: {
+        create: (body: { model: string }) => (body.model.includes("sonnet") ? tidyMock(body) : createMock(body)),
+      },
+    },
+  }),
 }))
 
 import { POST as ADD } from "@/app/api/admin/study/topics/route"
 import { DELETE, PATCH } from "@/app/api/admin/study/topics/[id]/route"
-import { GET as COST, POST as SUGGEST } from "@/app/api/admin/study/topics/suggest/route"
+import { GET as COST, maxDuration, POST as SUGGEST } from "@/app/api/admin/study/topics/suggest/route"
+import { LONGEST_RUN_MS } from "@/lib/study/suggest-topics"
 
 const topic = { id: ID, title: "Hamstring strain", body_area: "hamstring", status: "kept", course_ids: [] }
 const errorOf = async (res: Response) => (await res.json()).error
@@ -149,6 +157,10 @@ describe("/topics/suggest", () => {
     choices: [{ message: { content: JSON.stringify({ topics: [{ title, passages: [1] }] }) } }],
     usage: { cost: 0.002 },
   })
+  const tidied = (topics: object[], more = {}) => ({
+    choices: [{ message: { content: JSON.stringify({ topics, ...more }) } }],
+    usage: { cost: 0.01 },
+  })
   /** The knee group answers; the hip group does what it is told. */
   const hip = (reply: () => unknown) =>
     createMock.mockImplementation(async (body: { messages: { content: string }[] }) =>
@@ -160,7 +172,8 @@ describe("/topics/suggest", () => {
   beforeEach(() => {
     passagesMock.mockResolvedValue([passage(1, "knee"), passage(2, "hip")])
     listMock.mockResolvedValue([{ ...topic, status: "dismissed" }])
-    saveMock.mockImplementation(async (_b, topics: unknown[]) => topics.length)
+    saveMock.mockImplementation(async (_b, topics: unknown[]) => ({ saved: topics.length, failed: 0 }))
+    tidyMock.mockImplementation(async () => tidied([{ candidate: 1 }, { candidate: 2 }]))
     hip(() => found("Groin strain"))
   })
   expectGuards(() => cost(), [passagesMock, listMock])
@@ -168,7 +181,9 @@ describe("/topics/suggest", () => {
 
   it("GET answers the cost, and asks the model nothing", async () => {
     const res = await cost()
-    expect(await res.json()).toEqual({ estimate: { usd: expect.any(Number), label: "less than $0.01" } })
+    expect(await res.json()).toEqual({
+      estimate: { usd: expect.any(Number), label: expect.stringMatching(/^about \$0\.0\d$/) },
+    })
     expect(passagesMock).toHaveBeenCalledWith(BIZ)
     expect(listMock).toHaveBeenCalledWith(BIZ)
     expect(createMock).not.toHaveBeenCalled()
@@ -189,7 +204,7 @@ describe("/topics/suggest", () => {
     )
     expect(auditFor("study.topics_suggested")).toMatchObject({
       outcome: "success",
-      metadata: { cost_usd: 0.004, added: 2, areas: 2, areas_failed: 0 },
+      metadata: { cost_usd: 0.014, added: 2, not_saved: 0, areas: 2, areas_failed: 0 },
     })
   })
 
@@ -207,7 +222,7 @@ describe("/topics/suggest", () => {
     const res = await suggest()
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ added: 1, problem })
-    expect(auditFor("study.topics_suggested")).toMatchObject({ metadata: { cost_usd: 0.002, areas_failed: 1 } })
+    expect(auditFor("study.topics_suggested")).toMatchObject({ metadata: { cost_usd: 0.012, areas_failed: 1 } })
   })
 
   it.each([
@@ -221,12 +236,46 @@ describe("/topics/suggest", () => {
     expect(saveMock).not.toHaveBeenCalled()
   })
 
-  it("records what was spent when the saving fails", async () => {
-    saveMock.mockRejectedValue(new Error("down"))
+  it("says when there is nothing new, which is not a problem", async () => {
+    tidyMock.mockImplementation(async () => tidied([], { nothing_new: true }))
+    const res = await suggest()
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ added: 0, problem: null })
+  })
+
+  it.each([
+    [500, "The topics could not be finished. Press Try again."],
+    [402, "The topics could not be finished. The AI balance is empty. Top it up, then press Try again."],
+  ])("saves nothing when the tidying fails with a %i, says so, and records what was spent", async (status, error) => {
+    tidyMock.mockImplementation(async () => fails(status)())
+    const res = await suggest()
+    expect(res.status).toBe(502)
+    expect(await errorOf(res)).toBe(error)
+    expect(saveMock).not.toHaveBeenCalled()
+    expect(auditFor("study.topics_suggested")).toMatchObject({ outcome: "failure", metadata: { cost_usd: 0.004 } })
+  })
+
+  it("records what was spent when none could be saved", async () => {
+    saveMock.mockResolvedValue({ saved: 0, failed: 2 })
     const res = await suggest()
     expect(res.status).toBe(500)
     expect(await errorOf(res)).toBe("The topics could not be saved. Press Try again.")
-    expect(auditFor("study.topics_suggested")).toMatchObject({ outcome: "failure", metadata: { cost_usd: 0.004 } })
+    expect(auditFor("study.topics_suggested")).toMatchObject({
+      outcome: "failure",
+      metadata: { cost_usd: 0.014, added: 0, not_saved: 2 },
+    })
+  })
+
+  it("says how many were saved and how many were not", async () => {
+    saveMock.mockResolvedValue({ saved: 1, failed: 1 })
+    const res = await suggest()
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ added: 1, problem: "1 topic could not be saved. Press Try again." })
+    expect(auditFor("study.topics_suggested")).toMatchObject({ metadata: { added: 1, not_saved: 1 } })
+  })
+
+  it("the calls at their slowest leave the route 20 s to read and save", () => {
+    expect(LONGEST_RUN_MS / 1000).toBeLessThanOrEqual(maxDuration - 20)
   })
 
   it("409s with nothing read, for the cost and for the run", async () => {

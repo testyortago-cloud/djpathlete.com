@@ -56,6 +56,7 @@ export function TopicsPanel({
   const [asking, setAsking] = useState(false)
   const [adding, setAdding] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  const [nothingNew, setNothingNew] = useState(false)
 
   const groups = TOPIC_AREAS.filter((area) => !filter || filter === (area ?? GENERAL))
     .map((area) => ({ area, own: topics.filter((t) => t.area === area) }))
@@ -65,7 +66,7 @@ export function TopicsPanel({
     setAsking(false)
     setProblem(refused ?? answer?.problem ?? null)
     if (answer?.added) toast.success(`${answer.added} new ${answer.added === 1 ? "topic" : "topics"} suggested`)
-    else if (answer && !answer.problem) toast.info("No new topics were found in your courses.")
+    setNothingNew(answer !== null && !answer.added && !answer.problem)
     router.refresh()
   }
 
@@ -78,6 +79,12 @@ export function TopicsPanel({
             <RotateCcw /> Try again
           </Button>
         </div>
+      )}
+
+      {nothingNew && (
+        <p role="status" className="rounded-lg bg-white px-4 py-3 text-sm shadow-sm ring-1 ring-border">
+          There is nothing new to suggest from your courses.
+        </p>
       )}
 
       <DataTableCard>
@@ -118,7 +125,6 @@ export function TopicsPanel({
         <DataTable>
           <DataTableHeader>
             <DataTableHead>Topic</DataTableHead>
-            <DataTableHead className="hidden md:table-cell">Body area</DataTableHead>
             <DataTableHead className="hidden md:table-cell">Courses</DataTableHead>
             <DataTableHead align="right">
               <span className="sr-only">Keep or remove</span>
@@ -127,7 +133,7 @@ export function TopicsPanel({
           {groups.map(({ area, own }) => (
             <tbody key={area ?? GENERAL} className="border-b border-border last:border-b-0">
               <tr className="border-b border-border bg-surface">
-                <th scope="rowgroup" colSpan={4} className="px-4 py-2 text-left font-semibold text-primary">
+                <th scope="rowgroup" colSpan={3} className="px-4 py-2 text-left font-semibold text-primary">
                   {topicAreaLabel(area)}
                 </th>
               </tr>
@@ -138,7 +144,7 @@ export function TopicsPanel({
           ))}
           {groups.length === 0 && (
             <tbody>
-              <DataTableEmpty colSpan={4}>
+              <DataTableEmpty colSpan={3}>
                 {topics.length > 0
                   ? "No topics for this body area yet."
                   : anyRead
@@ -194,12 +200,9 @@ function TopicRow({ topic }: { topic: TopicView }) {
       <DataTableCell className="wrap-anywhere">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className={cn(topic.kept ? "font-semibold text-primary" : "text-foreground")}>{topic.title}</span>
-          <DataTableBadge tone={topic.kept ? "success" : "warning"}>{topic.kept ? "Kept" : "Suggested"}</DataTableBadge>
+          <DataTableBadge tone={topic.kept ? "success" : "info"}>{topic.kept ? "Kept" : "Suggested"}</DataTableBadge>
         </div>
         <p className="mt-1 text-xs text-muted-foreground md:hidden">{courses}</p>
-      </DataTableCell>
-      <DataTableCell muted className="hidden md:table-cell">
-        {topicAreaLabel(topic.area)}
       </DataTableCell>
       <DataTableCell muted className="hidden wrap-anywhere md:table-cell">
         {courses}
