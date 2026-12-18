@@ -270,9 +270,10 @@ describe("generateWriteUp", () => {
 
   it("writes the kind the row says, and leaves the course's other write-up alone", async () => {
     model()
-    const { client, row, overview } = both()
+    const { client, row, overview, queries } = both()
     const before = structuredClone(overview)
     expect(await generateWriteUp(client, RUN)).toBe("ready")
+    for (const q of queries) expect(q.eq.business_id, q.table).toBe(BIZ)
     expect(contentOf(row).modules[0].chapters).toHaveLength(1)
     expect(overview).toEqual(before)
 
@@ -280,6 +281,14 @@ describe("generateWriteUp", () => {
     expect(await generateWriteUp(client, { ...RUN, outputId: "out-2", runToken: "run-o" })).toBe("ready")
     expect(overview.content).toHaveProperty("course")
     expect(row).toEqual(report)
+  })
+
+  it("the report's writer never claims an overview's row", async () => {
+    model()
+    const { client, overview } = both()
+    expect(await generateReport(client, { ...RUN, outputId: "out-2", runToken: "run-o" })).toBe("skipped")
+    expect(overview.status).toBe("queued")
+    expect(createMock).not.toHaveBeenCalled()
   })
 
   it("both at once: each finishes in its own row", async () => {
