@@ -136,7 +136,11 @@ export function CourseAudio({ courseTitle, audio }: { courseTitle: string; audio
             ))}
           </div>
           <Button asChild variant="outline" className={BIG}>
-            <a href={`${url}&download=1`} download>
+            <a
+              href={`${url}&download=1`}
+              download
+              onClick={() => void whyFailed(url).then((why) => why === MADE_AGAIN && setProblem(why))}
+            >
               <Download aria-hidden="true" /> Download
             </a>
           </Button>

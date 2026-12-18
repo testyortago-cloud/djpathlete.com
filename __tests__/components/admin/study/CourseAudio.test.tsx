@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import { fireEvent, render, screen, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import { CourseAudio } from "@/components/admin/study/CourseAudio"
 import type { AudioBody } from "@/lib/study/audio-view"
 
@@ -160,6 +160,20 @@ describe("CourseAudio", () => {
     )
     // Not through the service worker, and without following the address to the file.
     expect(fetched).toHaveBeenCalledWith("/audio?made=1", { method: "HEAD", redirect: "manual" })
+  })
+
+  it.each([
+    [409, "This audio was made again. Refresh the page to hear the new one."],
+    [0, undefined], // the address leads on to the file
+  ])("Download on a page whose audio answers %i says: %s", async (status, said) => {
+    const fetched = vi.fn().mockResolvedValue({ status })
+    vi.stubGlobal("fetch", fetched)
+    show()
+    const link = screen.getByRole("link", { name: "Download" })
+    link.addEventListener("click", (e) => e.preventDefault()) // jsdom cannot follow it
+    await act(async () => void fireEvent.click(link))
+    expect(fetched).toHaveBeenCalledWith("/audio?made=1", { method: "HEAD", redirect: "manual" })
+    expect(screen.queryByRole("alert")?.textContent).toBe(said)
   })
 
   it("tells the lock screen the chapter, when the browser can", () => {
