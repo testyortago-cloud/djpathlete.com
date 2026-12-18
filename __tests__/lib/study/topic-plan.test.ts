@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, expectTypeOf, vi, beforeEach } from "vitest"
 
 type Row = Record<string, unknown>
 const BIZ = "biz-1"
@@ -14,7 +14,7 @@ vi.mock("@/lib/db/study-chunks", () => ({
 vi.mock("@/lib/db/study-files", () => ({ listStudyFileSummaries: (businessId: string) => filesMock(businessId) }))
 
 import * as theirs from "@/functions/src/study/find-topic-passages"
-import { LINE_LIMITS } from "@/functions/src/study/generate-topic"
+import { LINE_LIMITS, type TopicContent as TheirContent } from "@/functions/src/study/generate-topic"
 import * as ours from "@/lib/study/topic-plan"
 import { estimateTopic, loadTopicPlan, type TopicPlan } from "@/lib/study/topic-plan"
 
@@ -39,6 +39,11 @@ beforeEach(() => {
   files = []
   passagesMock.mockImplementation(async () => passages)
   filesMock.mockImplementation(async () => files)
+})
+
+// tsc fails here, not this test, when the two sides stop being the same.
+it("a finished page has the same shape on both sides", () => {
+  expectTypeOf<ours.TopicContent>().toEqualTypeOf<TheirContent>()
 })
 
 describe("the limits are the writer's own", () => {

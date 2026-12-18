@@ -1,5 +1,15 @@
 // @vitest-environment node
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, vi } from "vitest"
+
+const createMock = vi.hoisted(() => vi.fn())
+vi.mock("@/functions/src/ai/openrouter", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/functions/src/ai/openrouter")>()),
+  getOpenRouterClient: () => ({ chat: { completions: { create: createMock } } }),
+}))
+vi.mock("@/functions/src/ai/embeddings", () => ({ embedTexts: async (texts: string[]) => texts.map(() => [0]) }))
+
+import { course, fakeModel, RUN } from "@/functions/src/__tests__/study-write-up-fakes"
+import { generateTopic } from "@/functions/src/study/generate-topic"
 import type { StudyTopicOutput } from "@/lib/db/study-outputs"
 import type { TopicContent } from "@/lib/study/topic-plan"
 import { citedIds } from "@/lib/study/overview-view"
@@ -95,6 +105,15 @@ describe("toTopicPageView", () => {
     expect(show(check).finished!.checked).toEqual({ on: "18 December 2026", by: null })
   })
 
+  it("numbers the removed courses when there is more than one, the same in every section", () => {
+    const { says, agree, differ, courses: own } = toTopicPageView(output(), courses.slice(1), sources, null).finished!
+    const [first, second] = ["A course you removed (1)", "A course you removed (2)"]
+    expect(own.map((c) => c.title)).toEqual([first, "Neck", second])
+    expect(says.map((s) => s.course.title)).toEqual([first, second])
+    expect(agree[0].courses).toEqual([first, second])
+    expect(differ[0].sides.map((s) => s.course.title)).toEqual(["Neck", second])
+  })
+
   it("never hands over the run's key, and has nothing before the first run ends", () => {
     expect(JSON.stringify(show())).not.toContain("secret-key")
     expect(show({ status: "queued", content: null })).toEqual({ state: "writing", reason: null, finished: null })
@@ -134,6 +153,7 @@ describe("isTopicOutOfDate", () => {
   })
   it("when a passage it does not cite is gone, it is not", () => {
     expect(check({ passages: [...cited, passage("unused", "old", "shoulder")] })).toBe(false)
+    expect(check({ passages: cited })).toBe(false)
   })
   it("when a file read since has something about its body area: a new course, or one read while it was written", () => {
     expect(check(withNew(passage("n", "new", "neck", "shoulder"), file("new", AFTER)))).toBe(true)
@@ -162,4 +182,31 @@ describe("isTopicOutOfDate", () => {
     expect(isTopicOutOfDate("shoulder", none, library)).toBe(true)
     expect(isTopicOutOfDate("knee", none, library)).toBe(false)
   })
+})
+
+// What is above is written by hand. This is from the writer itself, so a field that only one side renames is caught.
+it("reads a page that generateTopic wrote", async () => {
+  const db = course(1, { kind: "topic", topic_id: "t1", course_id: null })
+  Object.assign(db.tables, {
+    study_topics: [{ business_id: RUN.businessId, id: "t1", title: "Serratus" }],
+    study_courses: [{ business_id: RUN.businessId, id: "c1", title: "Shoulder", created_at: "1" }],
+  })
+  vi.spyOn(console, "log").mockImplementation(() => {})
+  fakeModel(createMock as never).model() // functions/ has its own vitest, with its own Mock type
+  const start = Date.now()
+  expect(await generateTopic(db.client, RUN)).toBe("ready")
+  const row = db.row as unknown as StudyTopicOutput
+
+  const page = toTopicPageView(row, courses, sources, null).finished!
+  expect(page).toMatchObject({ covered: true, droppedLines: 1, courses: [{ id: "c1", title: "Shoulder", here: true }] })
+  expect(page.says[0].lines.map((l) => l.text)).toEqual(["Line from call 1."])
+
+  const passages = db.tables.study_chunks.map((p) => ({ id: String(p.id), file_id: "f1", body_areas: [] }))
+  const readAt = (ms: number) => {
+    const files = [{ id: "f1", status: "ready" as const, processed_at: new Date(ms).toISOString() }]
+    return isTopicOutOfDate(null, row.content!, { passages, files })
+  }
+  expect(readAt(start - 1000)).toBe(false)
+  expect(readAt(Date.now() + 1000)).toBe(true)
+  expect(isTopicOutOfDate(null, row.content!, { passages: [], files: [] })).toBe(true)
 })

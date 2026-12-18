@@ -55,9 +55,12 @@ export function toTopicPageView(
   sources: ReadonlyMap<string, StudySource>,
   checkedBy: string | null,
 ): TopicPageView {
+  const titles = new Map(courses.map((c) => [c.id, c.title]))
+  // More than one is numbered, so that two sides of a difference never have the same name.
+  const removed = (output.content?.courses ?? []).map((c) => c.course_id).filter((id) => !titles.has(id))
   const courseOf = (id: string): TopicCourse => {
-    const title = courses.find((c) => c.id === id)?.title
-    return { id, title: title ?? COURSE_REMOVED, here: title !== undefined }
+    const gone = removed.length > 1 ? `${COURSE_REMOVED} (${removed.indexOf(id) + 1})` : COURSE_REMOVED
+    return { id, title: titles.get(id) ?? gone, here: titles.has(id) }
   }
   const points = (lines: TopicLine[]): TopicPoint[] =>
     toLineViews(lines, sources).map((l, i) => ({ ...l, courses: lines[i].course_ids.map((id) => courseOf(id).title) }))
