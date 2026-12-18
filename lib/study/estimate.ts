@@ -15,7 +15,8 @@ export const PRICES_PER_MILLION = {
 /**
  * Sonnet reads the passages once and writes `outputTokens`, which must include its thinking as well as the lines.
  * The support check sends every line back with the passages it cites: counted as the passages twice over plus the
- * lines, answered with about a quarter as many tokens as the lines. It is a small part of the total either way.
+ * lines, answered with about a quarter as many tokens as the lines. That also covers the checker's instructions, sent
+ * again with every 5 lines. It is a small part of the total either way.
  */
 export function estimateGenerationCost({
   passageWords,

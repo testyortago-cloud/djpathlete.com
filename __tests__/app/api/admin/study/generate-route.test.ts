@@ -52,8 +52,8 @@ const PLAN = {
   unreadFiles: 6,
 }
 /** What PLAN costs from nothing, and with module 1 already written. */
-const FULL = 0.2824
-const LEFT = 0.19135
+const FULL = 0.333525
+const LEFT = 0.222025
 const GO = { kind: "overview", confirm: true, mode: "new", shownUsd: FULL }
 const DRAFT = { modules: [{ module_id: "m1", source_hash: "h1" }], course: null, unread_files: 0 }
 const RESUME = { ...GO, mode: "resume", shownUsd: LEFT }
@@ -88,7 +88,7 @@ describe("GET /courses/[id]/generate", () => {
     const res = await get()
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({
-      estimate: { usd: expect.closeTo(FULL, 10), label: "about $0.29" },
+      estimate: { usd: expect.closeTo(FULL, 10), label: "about $0.34" },
       unreadFiles: 6,
       resumes: false,
     })
