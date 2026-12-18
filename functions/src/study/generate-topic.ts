@@ -56,13 +56,14 @@ const MAX_TOKENS = 20_000
 /** The most lines each call may write; a difference counts as three. lib/study/topic-plan.ts has their sums. */
 export const LINE_LIMITS = { summary: 30, hands_on: 16, refer: 8, agree: 10, differ: 6 }
 
-const about = (title: string) => `The topic: ${JSON.stringify(title)}.
+const topicRules = (title: string) => `The topic: ${JSON.stringify(title)}.
 Every passage has a "course" code. Passages with the same code are from the same course.
 The passages were found by a search, so some are about something else. Use only those that are about the topic, or that a course itself connects to the topic. When none is, return empty lists.
-Any line may be read alone, so name the muscle, test, exercise or problem in every line that is about it. Never write a course's code, and never write "the course" or "one course".`
+Any line may be read alone, so name the muscle, test, exercise or problem in every line that is about it. Never write a course's code, and never write "the course" or "one course".
+A passage that only names something, such as a slide's title or a label in a picture, says nothing about it: write no line from it, and never a line saying that something is listed, named or shown.`
 
 const firstInstruction = (title: string) =>
-  `Write down what a coach's courses say about one topic, so that he can see them side by side. ${about(title)}
+  `Write down what a coach's courses say about one topic, so that he can see them side by side. ${topicRules(title)}
 Each line is about what one course says, and cites passages of that one course only. When two courses say the same thing, write a line for each.
 Do not give the same fact in two sections.`
 
@@ -73,7 +74,7 @@ const FIRST_SECTIONS: SectionSpec[] = [
   },
   {
     key: "hands_on",
-    about: `Hands-on options for the topic: massage, trigger point release, stretches and movements, only as the passages describe them, such as how one is done, its dose or when to use it. One thing per line, and every line names the option. Up to ${LINE_LIMITS.hands_on} lines.`,
+    about: `Hands-on options for the topic: massage, trigger point release, stretches and movements, only as the passages describe them, such as how one is done, its dose or when to use it. One thing per line, and every line names the option. Leave out an option when no passage says any of that about it. Up to ${LINE_LIMITS.hands_on} lines.`,
   },
   {
     key: "refer",
@@ -81,12 +82,12 @@ const FIRST_SECTIONS: SectionSpec[] = [
   },
 ]
 
-const secondInstruction = (title: string) => `Compare what a coach's courses say about one topic. ${about(title)}`
+const secondInstruction = (title: string) => `Compare what a coach's courses say about one topic. ${topicRules(title)}`
 
 const SECOND_SECTIONS: SectionSpec[] = [
   {
     key: "agree",
-    about: `What at least two courses each say about the topic. From every course that says it, cite the passage that says it. Each of those courses must say the whole line by itself: leave out any detail that only one of them gives, and never join a point of one course to a point of another. Up to ${LINE_LIMITS.agree} lines.`,
+    about: `What at least two courses each say about the topic. From every course that says it, cite the passage that says it; a line with passages of one course only is thrown away. Each of those courses must say the whole line by itself: leave out any detail that only one of them gives, and never join a point of one course to a point of another. Up to ${LINE_LIMITS.agree} lines.`,
   },
   {
     key: "differ",

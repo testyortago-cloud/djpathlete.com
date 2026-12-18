@@ -39,7 +39,7 @@ import { GET, POST } from "@/app/api/admin/study/topics/[id]/generate/route"
 import { estimateTopic, topicSourceHash, type TopicPlan } from "@/lib/study/topic-plan"
 
 const courses = ["a", "b"].map((id) => ({ id, source_hash: `h-${id}` }))
-const PLAN: TopicPlan = { courses, passages: 80, words: 10_000, unreadFiles: 3 }
+const PLAN: TopicPlan = { courses, passages: 80, chars: 63_000, unreadFiles: 3 }
 const DRAFT = { source_hash: topicSourceHash(courses), passage_ids: ["p"], sections: [], dropped: 0 }
 const FULL = estimateTopic(PLAN, null).usd
 const LEFT = estimateTopic(PLAN, DRAFT).usd

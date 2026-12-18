@@ -66,7 +66,7 @@ describe("loadTopicPlan", () => {
     add("c2", 9, 400, "processing")
     add("c3", 4, 400, "failed")
     const plan = await loadTopicPlan(BIZ)
-    expect(plan).toMatchObject({ passages: 5, words: 400, unreadFiles: 2 })
+    expect(plan).toMatchObject({ passages: 5, chars: 2_000, unreadFiles: 2 })
     expect(plan.courses).toEqual([
       { id: "c1", source_hash: ours.topicCourseHash(["f-c1-ready-0", "f-c1-ready-1", "f-c1-ready-2"]) },
       { id: "c2", source_hash: ours.topicCourseHash(["f-c2-ready-0", "f-c2-ready-1"]) },
@@ -83,7 +83,7 @@ describe("loadTopicPlan", () => {
   it.each([1, 2, 5, 12, 30])("is never under what the search can choose, with %i courses", async (n) => {
     for (let c = 0; c < n; c++) add(`c${c}`, 50, 100 + c)
     const plan = await loadTopicPlan(BIZ)
-    const words = new Map(passages.map((p) => [p.id as string, (p.text as string).trim().split(" ").length]))
+    const chars = new Map(passages.map((p) => [p.id as string, (p.text as string).length]))
     // The worst a search can do: each of the three finds other passages, and the longest ones.
     const found = Array.from({ length: n }, (_, c) => {
       const ids = passages.filter((p) => p.course_id === `c${c}`).map((p) => p.id as string)
@@ -92,25 +92,25 @@ describe("loadTopicPlan", () => {
     })
     const chosen = theirs.choosePassages(found)
     expect(chosen.size).toBeLessThanOrEqual(plan.passages)
-    expect([...chosen].reduce((sum, id) => sum + words.get(id)!, 0)).toBeLessThanOrEqual(plan.words)
+    expect([...chosen].reduce((sum, id) => sum + chars.get(id)!, 0)).toBeLessThanOrEqual(plan.chars)
   })
 })
 
 describe("estimateTopic", () => {
   const courses = ["a", "b"].map((id) => ({ id, source_hash: `h-${id}` }))
-  const plan: TopicPlan = { courses, passages: 80, words: 10_000, unreadFiles: 0 }
+  const plan: TopicPlan = { courses, passages: 80, chars: 63_000, unreadFiles: 0 }
   const draft = { source_hash: ours.topicSourceHash(courses), passage_ids: [], sections: [], dropped: 0 }
 
-  // Each call reads 1,500 + 16,000 + 2,000 tokens at $2 a million, and writes 3,000 and 75 a line at $10.
-  const FIRST = 0.039 + 0.0705
-  const SECOND = 0.039 + 0.051
+  // Each call reads 2,000 + 30,000 + 2,000 tokens at $2 a million, and writes 3,000 and 75 a line at $10.
+  const FIRST = 0.068 + 0.0705
+  const SECOND = 0.068 + 0.051
   // 82 lines, each 2,000 tokens at $0.10 and 50 at $0.50.
   const CHECKS = 0.01845
 
   it("counts both calls and the checks", () => {
     expect(estimateTopic(plan, null)).toEqual({
       usd: expect.closeTo(FIRST + SECOND + CHECKS, 10),
-      label: "about $0.22",
+      label: "about $0.28",
     })
   })
   it("one course has no second call", () => {

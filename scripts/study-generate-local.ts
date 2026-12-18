@@ -58,7 +58,7 @@ async function topicJob(businessId: string, topicId: string) {
     before,
     resumes: draft !== null,
     estimate: estimateTopic(plan, draft),
-    size: `${plan.courses.length} course(s), up to ${plan.passages} passages and ${plan.words} words, ${plan.unreadFiles} unread file(s)`,
+    size: `${plan.courses.length} course(s), up to ${plan.passages} passages and ${plan.chars} characters, ${plan.unreadFiles} unread file(s)`,
     nothing: plan.courses.length ? null : "none of this business's files have been read yet",
     claim: (mode: "new" | "resume") => claimStudyOutput(businessId, { topicId, kind: "topic", mode, userId: null }),
   }

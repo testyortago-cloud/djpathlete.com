@@ -2,7 +2,7 @@
 import { listStudyTopicPassages } from "@/lib/db/study-chunks"
 import { listStudyFileSummaries } from "@/lib/db/study-files"
 import { costLabel, PRICES_PER_MILLION } from "@/lib/study/estimate"
-import { countWords, sourceHash, type WrittenSection } from "@/lib/study/overview-plan"
+import { sourceHash, type WrittenSection } from "@/lib/study/overview-plan"
 import { createServiceRoleClient } from "@/lib/supabase"
 
 /** TWIN of the same types in functions/src/study/generate-topic.ts (functions/ cannot import lib/). */
@@ -53,10 +53,14 @@ export const ALWAYS_KEPT = 3
 export const FIRST_LINES = 54
 export const SECOND_LINES = 28
 
-/** All set high: the cost shown must never be under the real one. Sonnet always thinks before it writes. */
-const TOKENS_PER_WORD = 1.6
+/**
+ * All set high: the cost shown must never be under the real one. Going by what the model counted (18 December 2026), a
+ * token was 2.3 to 2.5 characters of slides, the instructions 1,500 tokens, and a line about 50.
+ * In characters, not words: slides are full of short lines, numbers and bullets, and took 2.7 tokens a word.
+ */
+const CHARS_PER_TOKEN = 2.1
 const TOKENS_PER_PASSAGE_TAG = 25
-const PROMPT_TOKENS = 1_500
+const PROMPT_TOKENS = 2_000
 const THINKING_TOKENS = 3_000
 const TOKENS_PER_LINE = 75
 /** Haiku, for a line: its passages, its share of the instructions, and a second look when it names two courses. */
@@ -66,9 +70,9 @@ const VERDICT_TOKENS_PER_LINE = 50
 export interface TopicPlan {
   /** The courses with something read. None: there is nothing to write from. */
   courses: { id: string; source_hash: string }[]
-  /** The most passages the writer can be given, and the most words those can have. */
+  /** The most passages the writer can be given, and the most characters those can have. */
   passages: number
-  words: number
+  chars: number
   unreadFiles: number
 }
 
@@ -78,19 +82,19 @@ export async function loadTopicPlan(businessId: string): Promise<TopicPlan> {
     listStudyTopicPassages(createServiceRoleClient(), businessId),
   ])
   const ready = new Set(files.filter((f) => f.status === "ready").map((f) => f.id))
-  const byCourse = new Map<string, { id: string; words: number }[]>()
+  const byCourse = new Map<string, { id: string; chars: number }[]>()
   for (const p of all) {
     if (!ready.has(p.file_id)) continue
-    byCourse.set(p.course_id, [...(byCourse.get(p.course_id) ?? []), { id: p.id, words: countWords([p]) }])
+    byCourse.set(p.course_id, [...(byCourse.get(p.course_id) ?? []), { id: p.id, chars: p.text.length }])
   }
 
   // Which passages the search will find is not known, so the longest it could find are counted.
-  const longest = (words: number[], n: number) => [...words].sort((a, b) => b - a).slice(0, n)
+  const longest = (lengths: number[], n: number) => [...lengths].sort((a, b) => b - a).slice(0, n)
   const share = titleShare(byCourse.size) + 2 * EXTRA_SHARE
   const limit = Math.max(MAX_TOPIC_PASSAGES, ALWAYS_KEPT * byCourse.size)
   const found = [...byCourse.values()].flatMap((own) =>
     longest(
-      own.map((p) => p.words),
+      own.map((p) => p.chars),
       share,
     ),
   )
@@ -98,7 +102,7 @@ export async function loadTopicPlan(businessId: string): Promise<TopicPlan> {
   return {
     courses: [...byCourse].map(([id, own]) => ({ id, source_hash: topicCourseHash(own.map((p) => p.id)) })),
     passages: counted.length,
-    words: counted.reduce((a, b) => a + b, 0),
+    chars: counted.reduce((a, b) => a + b, 0),
     unreadFiles: files.length - ready.size,
   }
 }
@@ -111,7 +115,7 @@ export function estimateTopic(plan: TopicPlan, draft: TopicDraft | null): { usd:
   const carriesOn = draft?.source_hash === topicSourceHash(plan.courses)
   const calls = [...(carriesOn ? [] : [FIRST_LINES]), ...(plan.courses.length > 1 ? [SECOND_LINES] : [])]
   const { sonnet, haiku } = PRICES_PER_MILLION
-  const read = PROMPT_TOKENS + plan.words * TOKENS_PER_WORD + plan.passages * TOKENS_PER_PASSAGE_TAG
+  const read = PROMPT_TOKENS + plan.chars / CHARS_PER_TOKEN + plan.passages * TOKENS_PER_PASSAGE_TAG
   // The check of the draft's lines that name two courses is not saved, so every line is counted.
   const checked = FIRST_LINES + SECOND_LINES
   const usd =
