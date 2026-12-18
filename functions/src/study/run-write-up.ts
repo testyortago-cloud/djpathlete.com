@@ -1,0 +1,202 @@
+// functions/src/study/run-write-up.ts — one run of one write-up (an overview or a report): the claim, the time limit, the
+// saves and how it ends. What is written, and from which passages, is up to the write-up itself (generate-overview.ts,
+// generate-report.ts). One study_outputs row holds it all (migration 00307): `draft` is saved after every part, so a run
+// that stops is carried on and not paid for twice; `content` changes only when the whole run is done.
+import { createHash } from "node:crypto"
+import type { SupabaseClient } from "@supabase/supabase-js"
+import { costOfError } from "./ask-model.js"
+import { studyFailureReason, StudyReadError } from "./failure-reason.js"
+import { loadPassages, type LoadedPassage } from "./load-passages.js"
+import { writeCitedLines, type Section, type SectionSpec } from "./write-cited.js"
+
+export type WriteUpKind = "overview" | "report"
+export type WriteUpOutcome = "ready" | "failed" | "skipped"
+
+/** Which row to write, and the run's own key. */
+export interface StudyRun {
+  businessId: string
+  outputId: string
+  runToken: string
+}
+
+/** Inside the task's 30 minutes, with room to record how it ended. */
+export const WRITING_LIMIT_MS = 25 * 60_000
+
+export const WRITING_TOOK_TOO_LONG = "This took too long. Press Try again to carry on."
+export const NOTHING_BACKED_UP = "Nothing could be written that your course files back up."
+
+/** The same sentence as the generate route's, for files deleted or being read again by the time the task starts. */
+export const NOTHING_READ = "None of this course's files have been read yet."
+
+/** TWIN of sourceHash in lib/study/overview-plan.ts: the cost shown for Try again must agree on what is left. */
+export const sourceHash = (passageIds: string[]) => createHash("sha256").update(passageIds.join("\n")).digest("hex")
+
+export const linesIn = (part: { sections: Section[] }) => part.sections.flatMap((s) => s.lines)
+const sum = (counts: Record<string, number>) => Object.values(counts).reduce((a, b) => a + b, 0)
+
+export interface ModulePart {
+  /** Null for the files in no module. */
+  module_id: string | null
+  title: string
+  source_hash: string
+  passages: LoadedPassage[]
+}
+
+/** Passages arrive in reading order, modules in order and "in no module" last; a Map keeps that order. */
+function byModule(passages: LoadedPassage[]): ModulePart[] {
+  const groups = new Map<string | null, LoadedPassage[]>()
+  for (const p of passages) groups.set(p.module_id, [...(groups.get(p.module_id) ?? []), p])
+  return [...groups].map(([module_id, own]) => ({
+    module_id,
+    title: own[0].module_title ?? "Other files",
+    source_hash: sourceHash(own.map((p) => p.id)),
+    passages: own,
+  }))
+}
+
+/** What a write-up is given to work with. */
+export interface WriteUpRun<C> {
+  /** What an earlier run saved, for this one to carry on from. */
+  earlier: C | null
+  passages: LoadedPassage[]
+  modules: ModulePart[]
+  unread_files: number
+  /** One model call and its check. `name` is for the log, so no words of the course in it. */
+  write: (
+    name: string,
+    from: { passages: LoadedPassage[]; instruction: string; sections: SectionSpec[]; maxTokens: number },
+  ) => Promise<{ sections: Section[]; dropped: number }>
+  saveDraft: (draft: C, dropped: number) => Promise<void>
+}
+
+export interface WriteUp<C> {
+  kind: WriteUpKind
+  /** Shown when a run fails for a reason that has no plain words of its own. */
+  failed: string
+  /** The finished write-up, or null when not one line survived. */
+  compose: (run: WriteUpRun<C>) => Promise<{ content: C; dropped: number } | null>
+}
+
+/** This run is no longer the row's run (replaced, or failed by the reaper): stop, and write nothing. */
+class Replaced extends Error {}
+
+/** The course's files that are not ready, so are not in the write-up. */
+async function countUnreadFiles(supabase: SupabaseClient, businessId: string, courseId: string): Promise<number> {
+  const { count, error } = await supabase
+    .from("study_files")
+    .select("id", { count: "exact", head: true })
+    .eq("business_id", businessId)
+    .eq("course_id", courseId)
+    .neq("status", "ready")
+  if (error) throw new Error(`[study] could not count unread files: ${error.message}`)
+  return count ?? 0
+}
+
+export async function runWriteUp<C>(
+  supabase: SupabaseClient,
+  { businessId, outputId, runToken }: StudyRun,
+  { kind, failed, compose }: WriteUp<C>,
+  limitMs = WRITING_LIMIT_MS,
+): Promise<WriteUpOutcome> {
+  // The claim: only a row still queued under this run's token moves, so a second delivery of the task stops here.
+  const claim = await supabase
+    .from("study_outputs")
+    .update({ status: "generating" })
+    .eq("business_id", businessId)
+    .eq("id", outputId)
+    .eq("kind", kind)
+    .eq("status", "queued")
+    .eq("run_token", runToken)
+    .select("course_id, draft, cost_usd")
+  if (claim.error) throw new Error(`[study] could not start ${kind} ${outputId}: ${claim.error.message}`)
+  const row = claim.data?.[0] as { course_id: string; draft: C | null; cost_usd: number } | undefined
+  if (!row) {
+    console.log(`[study] ${kind} ${outputId} already started by another run or replaced, skipping`)
+    return "skipped"
+  }
+
+  const stop = new AbortController()
+  const timer = setTimeout(() => stop.abort(), limitMs)
+  // A run that carries on adds to what the earlier one spent.
+  let costUsd = Number(row.cost_usd)
+  let savedUsd = costUsd
+  let draft = row.draft
+  let model: string | undefined
+
+  async function save(patch: Record<string, unknown>): Promise<void> {
+    const { data, error } = await supabase
+      .from("study_outputs")
+      .update({ ...patch, cost_usd: costUsd })
+      .eq("business_id", businessId)
+      .eq("id", outputId)
+      .eq("status", "generating")
+      .eq("run_token", runToken)
+      .select("id")
+    if (error) throw new Error(`[study] could not save ${kind} ${outputId}: ${error.message}`)
+    if (data?.length) {
+      savedUsd = costUsd
+      return
+    }
+    console.log(`[study] ${kind} ${outputId} was replaced while being written; stopping ($${costUsd.toFixed(4)} spent)`)
+    throw new Replaced()
+  }
+
+  const write: WriteUpRun<C>["write"] = async (name, from) => {
+    stop.signal.throwIfAborted()
+    const out = await writeCitedLines({ ...from, signal: stop.signal })
+    costUsd += out.costUsd
+    model = out.model
+    // Counts only: the words of a course never go in the log.
+    const counts = Object.entries(out.dropped).map(([reason, n]) => `${reason} ${n}`)
+    console.log(`[study] ${kind} ${outputId}, ${name}: kept ${linesIn(out).length}, left out: ${counts.join(", ")}`)
+    return { sections: out.sections, dropped: sum(out.dropped) }
+  }
+
+  try {
+    const unread_files = await countUnreadFiles(supabase, businessId, row.course_id)
+    const passages = await loadPassages(supabase, { businessId, courseId: row.course_id })
+    if (!passages.length) throw new StudyReadError(NOTHING_READ)
+    const done = await compose({
+      earlier: row.draft,
+      passages,
+      modules: byModule(passages),
+      unread_files,
+      write,
+      saveDraft: async (next, dropped) => {
+        draft = next
+        await save({ draft, dropped_lines: dropped, model })
+      },
+    })
+    if (!done) {
+      // The draft goes too: keeping it would make Try again "carry on" from nothing and fail at once, for ever.
+      draft = null
+      throw new StudyReadError(NOTHING_BACKED_UP)
+    }
+    await save({
+      status: "ready",
+      content: done.content,
+      draft: null,
+      error: null,
+      dropped_lines: done.dropped,
+      generated_at: new Date().toISOString(),
+    })
+    return "ready"
+  } catch (err) {
+    if (err instanceof Replaced) return "skipped"
+    console.error(`[study] writing ${kind} ${outputId} failed`, err)
+    costUsd += costOfError(err)
+    const error = stop.signal.aborted ? WRITING_TOOK_TOO_LONG : studyFailureReason(err, failed)
+    try {
+      await save({ status: "failed", error, draft })
+      return "failed"
+    } catch (saveErr) {
+      if (saveErr instanceof Replaced) return "skipped"
+      // The reaper will fail the row, but this is the only place left that knows what was spent.
+      const lost = (costUsd - savedUsd).toFixed(5)
+      console.error(`[study] ${kind} ${outputId} could not be marked failed; $${lost} spent is not on its row`)
+      throw saveErr
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}

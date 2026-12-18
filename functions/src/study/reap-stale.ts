@@ -2,7 +2,7 @@
 // delivered would say "Reading…" forever. Cross-tenant by nature: it only flips stuck rows to failed and writes no
 // new data.
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { OVERVIEW_TOOK_TOO_LONG } from "./generate-overview.js"
+import { WRITING_TOOK_TOO_LONG } from "./run-write-up.js"
 
 /** A started read older than this is dead: above the task's 30-minute deadline, so a live read is never reaped. */
 export const STUDY_STALE_MS = 40 * 60_000
@@ -46,7 +46,7 @@ export async function reapStaleStudyOutputs(
 ): Promise<{ reaped: number; ids: string[] }> {
   const { data, error } = await supabase
     .from("study_outputs")
-    .update({ status: "failed", error: OVERVIEW_TOOK_TOO_LONG })
+    .update({ status: "failed", error: WRITING_TOOK_TOO_LONG })
     .in("status", ["queued", "generating"])
     .lt("updated_at", new Date(now.getTime() - STUDY_STALE_MS).toISOString())
     .select("id, business_id")
