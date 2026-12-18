@@ -10,7 +10,7 @@ export const TARGET_PASSAGE_WORDS = 250
 /** A section heading is put in front of each of its passages; a heading longer than this is cut short. */
 const MAX_HEADING_WORDS = 50
 
-/** A Loom's timed lines are grouped into passages of about this long, cut only between lines. */
+/** The timed lines of a Loom or a video are grouped into passages of about this long, cut only between lines. */
 export const MAX_WINDOW_SECONDS = 90
 
 /** A video has a picture every this many seconds, named by its second: frames/0.webp, frames/15.webp, … */

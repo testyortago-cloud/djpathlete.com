@@ -23,7 +23,7 @@ vi.mock("../study/video-source.js", async (original) => ({
 }))
 
 import { processStudyFile } from "../study/process-file.js"
-import { parseSpeech, speechCost, SPEECH } from "../study/read-video.js"
+import { parseSpeech, readVideo, speechCost, SPEECH } from "../study/read-video.js"
 import { isTooLong } from "../study/video-source.js"
 
 const BIZ = "22222222-2222-2222-2222-222222222222"
@@ -142,17 +142,16 @@ describe("reading a video", () => {
     })
   })
 
-  it("deletes each piece once it is sent", async () => {
-    const there: boolean[][] = []
+  it("deletes each piece once it is answered", async () => {
+    pieces(4, 2400)
+    let gone: boolean[] = []
     fetchMock.mockImplementation(async () => {
-      there.push(written.map((p) => existsSync(p)))
+      gone = written.map((p) => !existsSync(p)) // ends as the fourth request, sent when one of the first three is done
       return answer([{ start: 0, end: 30, text: said("alpha") }])
     })
     await run()
-    expect(there).toEqual([
-      [true, true],
-      [false, true],
-    ])
+    expect(gone.filter(Boolean).length).toBeGreaterThan(0)
+    expect(gone[3]).toBe(false)
   })
 
   it("over 4 hours: unreadable with the reason, before any sound is taken or sent", async () => {
@@ -213,5 +212,75 @@ describe("reading a video", () => {
     expect(outcome).toBe("failed")
     expect(final).toMatchObject({ status_reason: "Something went wrong reading this file. Press Try again." })
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  describe("several pieces at once, inside the time limit", () => {
+    const pieceOf = (init: { body: string }) =>
+      Number(Buffer.from(JSON.parse(init.body).input_audio.data, "base64").toString().split(" ")[1])
+    const sentPieces = () => fetchMock.mock.calls.map(([, init]) => pieceOf(init))
+    /** Never answers; rejects when it is dropped, as the real fetch does. */
+    const hang = (init: { signal: AbortSignal }) =>
+      new Promise<Response>((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason)))
+
+    it("sends 3 at a time and keeps the lines in the order of the video", async () => {
+      probeMock.mockResolvedValue({ seconds: 4200, hasAudio: true })
+      pieces(7, 4200)
+      let open = 0
+      let most = 0
+      fetchMock.mockImplementation(async (_url: string, init: { body: string }) => {
+        most = Math.max(most, ++open)
+        const i = pieceOf(init)
+        await new Promise((r) => setTimeout(r, i % 3 === 0 ? 30 : 5)) // later pieces answer first
+        open--
+        return answer([{ start: 1, end: 5, text: said(`p${i}w`, 10) }])
+      })
+      expect((await run()).outcome).toBe("ready")
+      expect(most).toBe(3)
+      const starts = bucket.json(`${DIR}/pages.json`).segments.map((s: { start: number }) => s.start)
+      expect(starts).toEqual([1, 601, 1201, 1801, 2401, 3001, 3601])
+    })
+
+    it("after one piece fails, starts no more, drops the others, and logs what was paid", async () => {
+      probeMock.mockResolvedValue({ seconds: 6000, hasAudio: true })
+      pieces(10, 6000)
+      fetchMock.mockImplementation(async (_url: string, init: { body: string; signal: AbortSignal }) => {
+        const i = pieceOf(init)
+        if (i === 0) return answer([{ start: 0, end: 5, text: "Made up." }])
+        if (i === 1) {
+          await new Promise((r) => setTimeout(r, 20))
+          return new Response("Insufficient credits", { status: 402 })
+        }
+        return hang(init)
+      })
+      const { outcome, final } = await run()
+      expect(outcome).toBe("failed")
+      expect(final).toMatchObject({ status_reason: "The AI balance is empty. Top it up, then press Try again." })
+      expect(sentPieces().sort()).toEqual([0, 1, 2, 3])
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining("1 of 10 piece(s) paid for, $0.00450; 3 more"))
+    })
+
+    const MINUTES_25 = 25 * 60_000
+    const late = (left: number) =>
+      readVideo({ supabase: {} as never, file: row() as never, startedAt: Date.now() - MINUTES_25 + left })
+    const REASON = "This video took too long to read. Cut it into shorter parts, then add them."
+
+    it("at the time limit, counted from the task's start, drops what is in flight and says why", async () => {
+      bucket = fakeBucket()
+      pieces(2, 900)
+      fetchMock.mockImplementation((_url: string, init: { signal: AbortSignal }) => hang(init))
+      await expect(late(150)).rejects.toThrow(REASON)
+      expect(fetchMock).toHaveBeenCalledTimes(2) // not tried again
+      expect(bucket.log).toEqual([])
+    })
+
+    it("time spent on the sound counts: none is left, so no speech is paid for", async () => {
+      bucket = fakeBucket()
+      audioMock.mockImplementation(async (_url: string, _dir: string, { signal }: { signal: AbortSignal }) => {
+        await new Promise((r) => signal.addEventListener("abort", r))
+        throw signal.reason
+      })
+      await expect(late(50)).rejects.toThrow(REASON)
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
   })
 })

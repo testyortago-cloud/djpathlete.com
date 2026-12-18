@@ -1,7 +1,7 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest"
+import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from "vitest"
 import { execFileSync } from "node:child_process"
 import { createReadStream, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs"
-import { createServer, type Server } from "node:http"
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
@@ -31,6 +31,9 @@ describe("ffmpeg, for real", () => {
   let dir: string
   let server: Server
   let base: string
+  /** Answers one request itself (true), or lets the file be sent whole. Set per test. */
+  let trouble: ((req: IncomingMessage, res: ServerResponse, from: number, size: number) => boolean) | null = null
+  afterEach(() => void (trouble = null))
   const make = (name: string, args: string[]) =>
     execFileSync(ffmpegPath as unknown as string, ["-v", "error", "-y", ...args, join(dir, name)])
   const out = (name: string) => {
@@ -53,6 +56,7 @@ describe("ffmpeg, for real", () => {
       const path = join(dir, basename(req.url!))
       const size = statSync(path).size
       const from = Number(/bytes=(\d+)-/.exec(req.headers.range ?? "")?.[1] ?? 0)
+      if (trouble?.(req, res, from, size)) return
       res.writeHead(206, {
         "content-length": size - from,
         "content-range": `bytes ${from}-${size - 1}/${size}`,
@@ -103,6 +107,118 @@ describe("ffmpeg, for real", () => {
     })
     await withLocalUrl(`${base}/short.mp4`, async (url) => {
       expect(await probeVideo(url)).toMatchObject({ hasAudio: false })
+    })
+  })
+
+  describe("when Storage stops answering partway", () => {
+    /** A long enough clip that ffmpeg is still reading when it breaks; a key frame every 5 s. */
+    beforeAll(() => {
+      make("talk.mp4", [
+        ...["-f", "lavfi", "-i", "testsrc2=s=160x90:r=2:d=1500", "-f", "lavfi", "-i", "sine=440:r=16000:d=1500"],
+        ...["-c:v", "libx264", "-preset", "ultrafast", "-g", "10", "-c:a", "aac", "-movflags", "+faststart"],
+      ])
+    }, 60_000)
+
+    const sendUpTo = (res: ServerResponse, from: number, end: number, size: number) => {
+      res.writeHead(206, {
+        "content-length": size - from,
+        "content-range": `bytes ${from}-${size - 1}/${size}`,
+        "accept-ranges": "bytes",
+      })
+      createReadStream(join(dir, "talk.mp4"), { start: from, end: end - 1 })
+        .on("end", () => setTimeout(() => res.destroy(), 50))
+        .pipe(res, { end: false })
+    }
+    /** Everything up to 40% arrives; after that, `after` answers, for as many requests as `times`. */
+    const breakAt40 = (after: "503" | "dropped", times = Infinity) => {
+      let broke = 0
+      trouble = (_req, res, from, size) => {
+        const cut = Math.floor(size * 0.4)
+        if (from < cut && broke === 0) {
+          broke++
+          sendUpTo(res, from, cut, size)
+          return true
+        }
+        if (broke > times) return false
+        broke++
+        if (after === "503") res.writeHead(503).end()
+        else res.destroy()
+        return true
+      }
+    }
+    const jobs = {
+      sound: (url: string, name: string) => extractAudio(url, out(name), { reconnectSeconds: 1 }).then((a) => a.pieces),
+      pictures: (url: string, name: string) => extractFrames(url, out(name), { reconnectSeconds: 1 }),
+    }
+
+    it.each([
+      ["sound", "503"],
+      ["sound", "dropped"],
+      ["pictures", "503"],
+      ["pictures", "dropped"],
+    ] as const)(
+      "%s cut short for good (%s) is an error, never a shorter result",
+      async (job, after) => {
+        vi.spyOn(console, "warn").mockImplementation(() => {})
+        breakAt40(after)
+        let ffmpegAnswered: number | null = null
+        const run = withLocalUrl(`${base}/talk.mp4`, async (url) => {
+          const files = await jobs[job](url, `${job}-${after}`)
+          ffmpegAnswered = files.length
+        })
+        await expect(run).rejects.toThrow("could not be read to its end")
+        // ffmpeg itself called it a success, with part of the video: that is what must not get through.
+        expect(ffmpegAnswered).toBeGreaterThan(0)
+      },
+      30_000,
+    )
+
+    it.each([
+      ["sound", 3],
+      ["pictures", 100],
+    ] as const)(
+      "%s that broke once and carried on is whole",
+      async (job, files) => {
+        vi.spyOn(console, "warn").mockImplementation(() => {})
+        breakAt40("dropped", 0)
+        const got = await withLocalUrl(`${base}/talk.mp4`, (url) => jobs[job](url, `${job}-once`))
+        expect(got).toHaveLength(files)
+      },
+      30_000,
+    )
+
+    it("a 503 in the middle that goes away is recovered from too", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      breakAt40("503", 1)
+      const got = await withLocalUrl(`${base}/talk.mp4`, (url) =>
+        extractAudio(url, out("sound-503-once"), { reconnectSeconds: 7 }),
+      )
+      expect(got.pieces).toHaveLength(3)
+      expect(got.seconds).toBeCloseTo(1500, 0)
+    }, 30_000)
+
+    it("a reader that closes its own connection partway is not a break", async () => {
+      const ok = await withLocalUrl(`${base}/talk.mp4`, async (url) => {
+        const stop = new AbortController()
+        const res = await fetch(url, { signal: stop.signal })
+        await res.body!.getReader().read()
+        stop.abort()
+        await new Promise((r) => setTimeout(r, 100))
+        return "ok"
+      })
+      expect(ok).toBe("ok")
+    })
+
+    it("stops ffmpeg when its time is up, with the time limit as the reason", async () => {
+      trouble = (_req, res, from, size) => {
+        res.writeHead(206, { "content-length": size - from }) // and then nothing
+        res.flushHeaders()
+        return true
+      }
+      const run = withLocalUrl(`${base}/talk.mp4`, (url) =>
+        extractAudio(url, out("late"), { signal: AbortSignal.timeout(300) }),
+      )
+      await expect(run).rejects.toMatchObject({ name: "TimeoutError" })
     })
   })
 })

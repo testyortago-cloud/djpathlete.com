@@ -22,8 +22,9 @@ export interface StudyFileRow {
 /**
  * A reader writes its own outputs (study/<biz>/<course>/<file>/pages.json and pages/<n>.webp) and answers how many
  * words it found, and how many pages the file has (null when pages do not apply, e.g. a Word document).
+ * `startedAt` (ms) is when this run began, for a reader that must stop before the task's 30 minutes are up.
  */
-export type StudyReader = (ctx: { supabase: SupabaseClient; file: StudyFileRow }) => Promise<{
+export type StudyReader = (ctx: { supabase: SupabaseClient; file: StudyFileRow; startedAt?: number }) => Promise<{
   words: number
   pageCount?: number | null
   /** How long the recording is, for a Loom or a video. Written beside page_count. */
@@ -69,6 +70,7 @@ export async function processStudyFile(
   readers: Partial<Record<StudyFileKind, StudyReader>> = STUDY_READERS,
   indexer: StudyIndexer = STUDY_INDEXER,
 ): Promise<StudyOutcome> {
+  const startedAt = Date.now()
   const { data, error } = await supabase
     .from("study_files")
     .select("id, business_id, course_id, kind, status, storage_path, source_url, original_name, mime")
@@ -111,7 +113,7 @@ export async function processStudyFile(
     reason = NO_READER
   } else {
     try {
-      const result = await reader({ supabase, file })
+      const result = await reader({ supabase, file, startedAt })
       pageCount = result.pageCount
       durationSeconds = result.durationSeconds
       const min = file.kind === "image" ? MIN_READABLE_IMAGE_WORDS : MIN_READABLE_WORDS

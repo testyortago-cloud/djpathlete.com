@@ -39,6 +39,8 @@ const FRAMES_TIMEOUT_MS = 22 * 60_000
  * Why not give ffmpeg the signed URL itself: the Linux ffmpeg that ffmpeg-static installs is statically linked and
  * cannot look up host names. Given https://storage.googleapis.com/… it crashes (checked in an Ubuntu container,
  * 2026-12-18); the Mac build works, so it would only ever fail once deployed. Node fetches the same ranges instead.
+ *
+ * Do only ffmpeg's work inside `use`: whether the whole video could be read is known when it returns (withLocalUrl).
  */
 export async function withStudyVideo<T>(storagePath: string, use: (url: string) => Promise<T>): Promise<T> {
   const [signedUrl] = await studyBucket()
@@ -47,7 +49,13 @@ export async function withStudyVideo<T>(storagePath: string, use: (url: string) 
   return withLocalUrl(signedUrl, use)
 }
 
+/**
+ * Throws if reading the video broke off for good, even though `use` succeeded: ffmpeg takes a connection it could not
+ * get back for the end of the video and exits 0, which would pass off part of a video as all of it. A break that is
+ * followed by more of the video was recovered, and ffmpeg closing a connection itself (it does, to seek) is no break.
+ */
 export async function withLocalUrl<T>(remoteUrl: string, use: (url: string) => Promise<T>): Promise<T> {
+  let broken: Error | null = null
   const path = `/${randomUUID()}`
   const server = createServer(async (req, res) => {
     const abort = new AbortController()
@@ -60,7 +68,12 @@ export async function withLocalUrl<T>(remoteUrl: string, use: (url: string) => P
       const upstream = await fetch(remoteUrl, {
         headers: req.headers.range ? { range: req.headers.range } : {},
         signal: abort.signal,
+      }).catch((err: Error) => {
+        if (!abort.signal.aborted) broken = err
+        throw err
       })
+      // 416 is ffmpeg asking for what comes after the last byte: nothing is missing.
+      if (!upstream.ok && upstream.status !== 416) broken = new Error(`Storage answered ${upstream.status}`)
       const headers: Record<string, string> = {}
       for (const name of ["content-type", "content-length", "content-range", "accept-ranges"]) {
         const value = upstream.headers.get(name)
@@ -71,9 +84,24 @@ export async function withLocalUrl<T>(remoteUrl: string, use: (url: string) => P
         res.end()
         return
       }
-      await pipeline(Readable.fromWeb(upstream.body as WebStream), res)
-    } catch (err) {
-      if (!abort.signal.aborted) console.warn("[study] reading the video was interrupted", (err as Error).message)
+      const body = Readable.fromWeb(upstream.body as WebStream)
+      // Judged here, where the bytes arrive: by the time the pipeline rejects, both ends are closed either way.
+      const watched = async function* () {
+        try {
+          for await (const bytes of body) {
+            if (upstream.ok) broken = null
+            yield bytes
+          }
+        } catch (err) {
+          if (!abort.signal.aborted) {
+            broken = err as Error
+            console.warn("[study] reading the video was interrupted", broken.message)
+          }
+          throw err
+        }
+      }
+      await pipeline(watched, res)
+    } catch {
       res.destroy() // ffmpeg asks again from where it was (-reconnect)
     }
   })
@@ -82,7 +110,9 @@ export async function withLocalUrl<T>(remoteUrl: string, use: (url: string) => P
     server.listen(0, "127.0.0.1", resolve)
   })
   try {
-    return await use(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`)
+    const result = await use(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`)
+    if (broken) throw new Error("[study] the video could not be read to its end", { cause: broken })
+    return result
   } finally {
     server.closeAllConnections()
     server.close()
@@ -101,29 +131,46 @@ export async function withWorkDir<T>(use: (dir: string) => Promise<T>): Promise<
 
 const STDERR_KEEP = 64 * 1024
 
-function runFfmpeg(args: string[], timeout: number): Promise<{ code: number | null; stderr: string }> {
+interface RunOptions {
+  /** Kills ffmpeg when it fires; the call then rejects with the signal's reason. */
+  signal?: AbortSignal
+  /** ffmpeg waits 1, 3, 7, … seconds between tries and gives up when the next wait would be longer than this. */
+  reconnectSeconds?: number
+}
+
+function runFfmpeg(
+  args: string[],
+  timeout: number,
+  signal?: AbortSignal,
+): Promise<{ code: number | null; stderr: string }> {
+  signal?.throwIfAborted()
   return new Promise((resolve, reject) => {
     const child = spawn(ffmpegPath as unknown as string, ["-nostdin", "-hide_banner", "-nostats", ...args], {
       stdio: ["ignore", "ignore", "pipe"],
       timeout,
+      signal,
       killSignal: "SIGKILL",
     })
     let stderr = ""
     child.stderr.on("data", (c: Buffer) => (stderr = (stderr + c.toString("utf8")).slice(-STDERR_KEEP)))
-    child.on("error", reject)
-    child.on("close", (code) => resolve({ code, stderr }))
+    // Stopped by the signal: wait for "close", so ffmpeg is gone before its folder is removed.
+    child.on("error", (err) => signal?.aborted || reject(err))
+    child.on("close", (code) => (signal?.aborted ? reject(signal.reason) : resolve({ code, stderr })))
   })
 }
 
-async function mustRun(what: string, args: string[], timeout: number): Promise<string> {
-  const { code, stderr } = await runFfmpeg(args, timeout)
+async function mustRun(what: string, args: string[], timeout: number, signal?: AbortSignal): Promise<string> {
+  const { code, stderr } = await runFfmpeg(args, timeout, signal)
   if (code !== 0) throw new Error(`[study] ffmpeg could not ${what} (exit ${code}): ${stderr.slice(-1000)}`)
   return stderr
 }
 
-const READ = (url: string) =>
+const READ = (url: string, { reconnectSeconds = 30 }: RunOptions) =>
   /^https?:/.test(url)
-    ? ["-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "30", "-i", url]
+    ? [
+        ...["-reconnect", "1", "-reconnect_on_network_error", "1"],
+        ...["-reconnect_delay_max", String(reconnectSeconds), "-i", url],
+      ]
     : ["-i", url]
 
 function clock(match: RegExpMatchArray | undefined): number | null {
@@ -139,9 +186,12 @@ export function parseProbe(stderr: string): { seconds: number | null; hasAudio: 
   }
 }
 
-export async function probeVideo(url: string): Promise<{ seconds: number | null; hasAudio: boolean }> {
+export async function probeVideo(
+  url: string,
+  options: RunOptions = {},
+): Promise<{ seconds: number | null; hasAudio: boolean }> {
   // With no output named, ffmpeg prints what the file is and exits 1.
-  const { stderr } = await runFfmpeg(READ(url), PROBE_TIMEOUT_MS)
+  const { stderr } = await runFfmpeg(READ(url, options), PROBE_TIMEOUT_MS, options.signal)
   const probe = parseProbe(stderr)
   if (!probe) throw new Error(`[study] ffmpeg could not open the video: ${stderr.slice(-1000)}`)
   return probe
@@ -151,16 +201,20 @@ export async function probeVideo(url: string): Promise<{ seconds: number | null;
  * The sound as 10-minute mono 32 kbps mp3 pieces, in order, and how many seconds were written. Silence fills any gap
  * at the start or inside the sound, so a second in the pieces is the same second in the video.
  */
-export async function extractAudio(url: string, dir: string): Promise<{ pieces: string[]; seconds: number | null }> {
+export async function extractAudio(
+  url: string,
+  dir: string,
+  options: RunOptions = {},
+): Promise<{ pieces: string[]; seconds: number | null }> {
   const args = [
-    ...READ(url),
+    ...READ(url, options),
     ...["-map", "0:a:0", "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", "16000"],
     ...["-c:a", "libmp3lame", "-b:a", "32k"],
     // A video that does not say how long it is cannot be refused first, so it is never read far past the limit.
     ...["-t", String(MAX_VIDEO_SECONDS + 5)],
     ...["-f", "segment", "-segment_time", String(PIECE_SECONDS), "-reset_timestamps", "1", join(dir, "%03d.mp3")],
   ]
-  const stderr = await mustRun("take the sound", args, AUDIO_TIMEOUT_MS)
+  const stderr = await mustRun("take the sound", args, AUDIO_TIMEOUT_MS, options.signal)
   const pieces = await outputs(dir, ".mp3")
   const tail = pieces.at(-1)
   if (tail && (await stat(tail)).size < MIN_PIECE_BYTES) pieces.pop()
@@ -171,15 +225,15 @@ export async function extractAudio(url: string, dir: string): Promise<{ pieces: 
 }
 
 /** One picture every 15 seconds, 640 px wide, in order: the first is second 0, the next second 15. */
-export async function extractFrames(url: string, dir: string): Promise<string[]> {
+export async function extractFrames(url: string, dir: string, options: RunOptions = {}): Promise<string[]> {
   const args = [
     // Key frames only: decoding every frame of a long video would not fit in the task's time.
-    ...["-skip_frame", "nokey", ...READ(url), "-map", "0:v:0"],
+    ...["-skip_frame", "nokey", ...READ(url, options), "-map", "0:v:0"],
     // round=up: picture n is the last key frame at or before its second, never one from later in the video.
     ...["-vf", `fps=fps=1/${FRAME_SECONDS}:start_time=0:round=up,scale=640:-2`],
     ...["-c:v", "libwebp", "-quality", "75", "-f", "image2", join(dir, "%06d.webp")],
   ]
-  await mustRun("take the pictures", args, FRAMES_TIMEOUT_MS)
+  await mustRun("take the pictures", args, FRAMES_TIMEOUT_MS, options.signal)
   return outputs(dir, ".webp")
 }
 

@@ -110,6 +110,28 @@ describe("taking a video's pictures", () => {
     ])
   })
 
+  it("a second copy of the same task leaves the first one's pictures alone", async () => {
+    pictures(3)
+    await runFramesStage(db.client, TASK)
+    const before = { paths: bucket.paths(), passages: structuredClone(db.state.chunks) }
+    framesMock.mockReset().mockRejectedValue(new Error("ffmpeg exit 1"))
+    expect(await runFramesStage(db.client, TASK)).toBe("skipped")
+    expect(framesMock).not.toHaveBeenCalled()
+    expect({ paths: bucket.paths(), passages: db.state.chunks }).toEqual(before)
+  })
+
+  it("a second copy that fails after the first one finished does not undo it", async () => {
+    framesMock.mockImplementationOnce(async () => {
+      pictures(3)
+      await runFramesStage(db.client, TASK) // the other copy finishes meanwhile
+      throw new Error("ffmpeg exit 1")
+    })
+    expect(await runFramesStage(db.client, TASK)).toBe("skipped")
+    expect(framePaths()).toHaveLength(3)
+    expect(bucket.json(`${DIR}/pages.json`).framesError).toBeUndefined()
+    expect(db.state.chunks[0].snapshot_path).toBe(`${DIR}/frames/0.webp`)
+  })
+
   it("a run for an older reading does nothing", async () => {
     db.state.row = row({ processing_started_at: NEWER })
     expect(await runFramesStage(db.client, TASK)).toBe("skipped")

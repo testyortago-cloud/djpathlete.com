@@ -79,6 +79,12 @@ export async function savePagesJson(dir: string, doc: StudyPagesJson): Promise<v
     .save(JSON.stringify(doc), { contentType: "application/json", resumable: false })
 }
 
+/** True when this reading's pictures are saved. A new reading rewrites pages.json without `frames`. */
+export async function hasFrames(dir: string): Promise<boolean> {
+  const [bytes] = await studyBucket().file(`${dir}/pages.json`).download()
+  return !!(JSON.parse(bytes.toString("utf8")) as StudyPagesJson).frames
+}
+
 /**
  * Adds to a pages.json that is already there, only if nobody else has written or deleted it since it was read here:
  * the save is tied to the object's generation. False when it is gone or was replaced, and nothing was written.

@@ -93,7 +93,11 @@ describe("processStudyFile", () => {
     const db = fakeDb(row())
     const reader = vi.fn(async () => ({ words: 200 }))
     expect(await run(db, { pdf: reader })).toBe("ready")
-    expect(reader).toHaveBeenCalledWith({ supabase: db.client, file: expect.objectContaining({ id: FILE }) })
+    expect(reader).toHaveBeenCalledWith({
+      supabase: db.client,
+      file: expect.objectContaining({ id: FILE }),
+      startedAt: expect.any(Number),
+    })
     const p = db.final().payload as Record<string, unknown>
     expect(p).toMatchObject({ status: "ready", status_reason: null })
     expect(Number.isNaN(Date.parse(p.processed_at as string))).toBe(false)

@@ -4,7 +4,7 @@
 import { readFile } from "node:fs/promises"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { FRAME_SECONDS } from "./chunk.js"
-import { patchPagesJson, sourcePath, studyBucket, studyFileDir } from "./output.js"
+import { hasFrames, patchPagesJson, sourcePath, studyBucket, studyFileDir } from "./output.js"
 import { processStudyFile, type StudyFileRow, type StudyOutcome } from "./process-file.js"
 import { extractFrames, withStudyVideo, withWorkDir } from "./video-source.js"
 
@@ -70,6 +70,8 @@ export async function recordNoPictures(supabase: SupabaseClient, t: FramesTask):
   const file = await currentReading(supabase, t)
   if (!file) return "skipped"
   const dir = studyFileDir(file)
+  // A second copy of the same task: the first one's pictures are good. If that can't be read, take it as the usual case.
+  if (await hasFrames(dir).catch(() => false)) return "skipped"
   const steps: [string, () => Promise<unknown>][] = [
     ["clear the picture of each passage", () => setSnapshots(supabase, t, null)],
     ["write why there are no pictures", () => patchPagesJson(dir, { framesError: NO_PICTURES, frames: undefined })],
@@ -89,12 +91,16 @@ export async function runFramesStage(supabase: SupabaseClient, t: FramesTask): P
   }
   const dir = studyFileDir(file)
   try {
+    if (await hasFrames(dir)) {
+      console.log(`[study] file ${t.fileId} already has its pictures, skipping`)
+      return "skipped"
+    }
     return await withWorkDir(async (work) => {
       const pictures = await withStudyVideo(sourcePath(file), (url) => extractFrames(url, work))
       if (!pictures.length) throw new Error("[study] ffmpeg wrote no pictures")
 
       if (!(await currentReading(supabase, t))) return standDown(supabase, t, dir)
-      await studyBucket().deleteFiles({ prefix: `${dir}/frames/` })
+      // Nothing is cleared first: the same video gives the same names, and a second copy of this task may be saving.
       for (let i = 0; i < pictures.length; i += BATCH) {
         await Promise.all(
           pictures.slice(i, i + BATCH).map(async (path, j) =>
@@ -107,14 +113,15 @@ export async function runFramesStage(supabase: SupabaseClient, t: FramesTask): P
       }
 
       const count = pictures.length
+      // A video's last key frame can be well before its end: passages after it show the last picture there is.
+      const last = `${dir}/frames/${(count - 1) * FRAME_SECONDS}.webp`
+      await setSnapshots(supabase, t, last, count * FRAME_SECONDS)
+      // Last of all: `frames` in pages.json means this stage is finished, and a second copy of the task stops there.
       const saved = await patchPagesJson(dir, {
         frames: { count, everySeconds: FRAME_SECONDS },
         framesError: undefined,
       })
       if (!saved) return standDown(supabase, t, dir)
-      // A video's last key frame can be well before its end: passages after it show the last picture there is.
-      const last = `${dir}/frames/${(count - 1) * FRAME_SECONDS}.webp`
-      await setSnapshots(supabase, t, last, count * FRAME_SECONDS)
       return "saved"
     })
   } catch (err) {
