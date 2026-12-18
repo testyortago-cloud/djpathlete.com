@@ -87,7 +87,7 @@ describe("estimateReport", () => {
         words.map((w, i) => ({ file_ids: [`f${i}`], source_hash: `h${i}`, words: w })),
         null,
       ).usd
-    // 18 December 2026: the dev course's 8 chapters cost $0.27114.
+    // 18 December 2026: the dev course's 8 chapters cost $0.27114 on the first run and $0.25596 on the second.
     expect(course([4148, 1936, 3039, 1447, 3468, 793, 777, 351])).toBeGreaterThan(0.27114 * 1.5)
     // One overview module of 23 lines used about 5,000 tokens: the shortest chapter may have 28 lines.
     expect(course([0])).toBeGreaterThan((5_000 * 10) / 1_000_000)

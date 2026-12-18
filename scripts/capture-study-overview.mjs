@@ -434,14 +434,22 @@ async function reportShots(page, block) {
     .locator("section section")
     .filter({ has: page.getByText("What it teaches") })
     .nth(1)
+  // The second paragraph: the first can be one line, and then its marker and its source's marker overlap.
   await toTop(heading(3, 1), 100)
   await shoot(page, "02-chapter.png", {
     title: "One chapter",
     subtitle: "Facts from the same page are joined into a paragraph.",
     markers: [
       [chapter.getByRole("heading", { level: 4 }), "The chapter is named after its file.", before],
-      [chapter.locator("p").first(), "A paragraph.", before],
-      [chapter.getByRole("link").first(), "Where it came from. Opens the file at that page.", before],
+      [
+        chapter
+          .locator("p")
+          .filter({ hasNot: page.getByRole("link") })
+          .nth(1),
+        "A paragraph.",
+        before,
+      ],
+      [chapter.getByRole("link").nth(1), "Where it came from. Opens the file at that page.", before],
     ],
   })
 
