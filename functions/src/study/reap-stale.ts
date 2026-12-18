@@ -6,10 +6,15 @@ import { WRITING_TOOK_TOO_LONG } from "./run-write-up.js"
 
 /** A started read older than this is dead: above the task's 30-minute deadline, so a live read is never reaped. */
 export const STUDY_STALE_MS = 40 * 60_000
-/** A file queued this long ago that no task ever started: the queue lost it. Long, because the queue runs two at a time. */
+/**
+ * A file or write-up queued this long ago that no task ever started: the queue lost it. Long, because each queue runs
+ * two at a time.
+ */
 export const STUDY_NEVER_STARTED_MS = 6 * 60 * 60_000
 export const TOOK_TOO_LONG = "This took too long. Press Try again."
 export const NEVER_STARTED = "We couldn't start reading this file. Press Try again."
+/** The same sentence as GENERATE_START_FAILED in lib/study/start-generating.ts. */
+export const WRITING_NEVER_STARTED = "We couldn't start writing this. Press Try again."
 
 export async function reapStaleStudyFiles(
   supabase: SupabaseClient,
@@ -39,18 +44,28 @@ export async function reapStaleStudyFiles(
   return { reaped: ids.length, ids }
 }
 
-/** A write-up nothing has touched for 40 minutes: its 25-minute limit has long passed, or the queue lost it. */
+/**
+ * A write-up being written that nothing has saved to for 40 minutes: its 25-minute limit has long passed. One still
+ * waiting gets as long as a file does, because others may be ahead of it in the queue. Its updated_at is when it was
+ * started, since nothing touches it while it waits.
+ */
 export async function reapStaleStudyOutputs(
   supabase: SupabaseClient,
   now: Date = new Date(),
 ): Promise<{ reaped: number; ids: string[] }> {
-  const { data, error } = await supabase
-    .from("study_outputs")
-    .update({ status: "failed", error: WRITING_TOOK_TOO_LONG })
-    .in("status", ["queued", "generating"])
-    .lt("updated_at", new Date(now.getTime() - STUDY_STALE_MS).toISOString())
-    .select("id, business_id")
-  if (error) throw new Error(`[study] reaping stale write-ups failed: ${error.message}`)
-  const ids = (data ?? []).map((r) => (r as { id: string }).id)
+  const ids: string[] = []
+  for (const { status, olderThanMs, reason } of [
+    { status: "generating", olderThanMs: STUDY_STALE_MS, reason: WRITING_TOOK_TOO_LONG },
+    { status: "queued", olderThanMs: STUDY_NEVER_STARTED_MS, reason: WRITING_NEVER_STARTED },
+  ]) {
+    const { data, error } = await supabase
+      .from("study_outputs")
+      .update({ status: "failed", error: reason })
+      .eq("status", status)
+      .lt("updated_at", new Date(now.getTime() - olderThanMs).toISOString())
+      .select("id, business_id")
+    if (error) throw new Error(`[study] reaping stale write-ups failed: ${error.message}`)
+    ids.push(...(data ?? []).map((r) => (r as { id: string }).id))
+  }
   return { reaped: ids.length, ids }
 }

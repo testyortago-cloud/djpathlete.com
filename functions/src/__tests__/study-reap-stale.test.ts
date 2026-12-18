@@ -110,19 +110,20 @@ describe("reapStaleStudyFiles", () => {
 })
 
 describe("reapStaleStudyOutputs", () => {
-  it("fails a write-up nothing has touched for 41 minutes, queued or being written, and no other", async () => {
+  it("fails one being written that nothing has touched for 41 minutes, one still waiting only after 6 hours, and no other", async () => {
     const rows = [
-      { id: "lost", status: "queued", updated_at: minutesAgo(41) },
+      { id: "lost", status: "queued", updated_at: minutesAgo(7 * 60) },
+      { id: "waiting", status: "queued", updated_at: minutesAgo(2 * 60) },
       { id: "dead", status: "generating", updated_at: minutesAgo(41) },
       { id: "working", status: "generating", updated_at: minutesAgo(39) },
       { id: "done", status: "ready", updated_at: minutesAgo(90) },
       { id: "already", status: "failed", updated_at: minutesAgo(90), error: "Another reason." },
     ] as Record<string, unknown>[]
-    const tests: ((r: Record<string, unknown>) => boolean)[] = []
+    let tests: ((r: Record<string, unknown>) => boolean)[] = []
     let patch = {}
     const b = {
-      update: (p: object) => ((patch = p), b),
-      in: (c: string, v: unknown[]) => (tests.push((r) => v.includes(r[c])), b),
+      update: (p: object) => ((patch = p), (tests = []), b),
+      eq: (c: string, v: unknown) => (tests.push((r) => r[c] === v), b),
       lt: (c: string, v: string) => (tests.push((r) => Date.parse(r[c] as string) < Date.parse(v)), b),
       select: async () => {
         const hit = rows.filter((r) => tests.every((t) => t(r)))
@@ -131,9 +132,10 @@ describe("reapStaleStudyOutputs", () => {
       },
     }
     const client = { from: (t: string) => (expect(t).toBe("study_outputs"), b) } as unknown as SupabaseClient
-    expect(await reapStaleStudyOutputs(client, NOW)).toEqual({ reaped: 2, ids: ["lost", "dead"] })
-    expect(rows[0]).toMatchObject({ status: "failed", error: "This took too long. Press Try again to carry on." })
-    expect(rows.map((r) => r.status)).toEqual(["failed", "failed", "generating", "ready", "failed"])
-    expect(rows[4].error).toBe("Another reason.")
+    expect(await reapStaleStudyOutputs(client, NOW)).toEqual({ reaped: 2, ids: ["dead", "lost"] })
+    expect(rows[0]).toMatchObject({ status: "failed", error: "We couldn't start writing this. Press Try again." })
+    expect(rows[2]).toMatchObject({ status: "failed", error: "This took too long. Press Try again to carry on." })
+    expect(rows.map((r) => r.status)).toEqual(["failed", "queued", "failed", "generating", "ready", "failed"])
+    expect(rows[5].error).toBe("Another reason.")
   })
 })

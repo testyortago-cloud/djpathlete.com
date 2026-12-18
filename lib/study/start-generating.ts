@@ -19,7 +19,7 @@ export async function sendStudyOutput(
     return null
   } catch (err) {
     console.error(`[study] could not enqueue write-up ${run.id}`, err)
-    // If this fails too, the row stays queued and the reaper fails it after 40 minutes.
+    // If this fails too, the row stays queued and the reaper fails it after 6 hours.
     await failStudyOutput(businessId, run.id, run.runToken, GENERATE_START_FAILED).catch((e) =>
       console.error(`[study] could not mark write-up ${run.id} failed`, e),
     )
