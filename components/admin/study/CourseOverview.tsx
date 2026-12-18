@@ -1,12 +1,13 @@
 "use client"
 
-// components/admin/study/CourseOverview.tsx — the overview at the top of a course page: making one (the cost is shown
-// first, and nothing is sent before it is accepted), how the run is going, and the last finished one with its sources.
+// components/admin/study/CourseOverview.tsx — the ways to study a course, at the top of its page. Only the overview
+// exists so far: making one (the cost is shown first, and nothing is sent before it is accepted), how the run is going,
+// and the last finished one, with the picture and the sources of each point.
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { RotateCcw, ScrollText } from "lucide-react"
+import { FileText, GraduationCap, Headphones, Presentation, RotateCcw, ScrollText } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -15,18 +16,49 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
 import type { OverviewView } from "@/lib/study/overview-view"
 
 type Finished = NonNullable<OverviewView["finished"]>
 type Sections = Finished["course"]
+type Point = Sections[number]["lines"][number]
 
 const HEADINGS: Record<string, string> = {
   key_ideas: "Key ideas",
   tests_and_exercises: "Tests and exercises",
   rules_of_thumb: "Rules of thumb",
 }
+
+const SOON = [
+  {
+    value: "report",
+    name: "Report",
+    icon: FileText,
+    text: "Coming soon: a longer write-up to read from start to finish.",
+  },
+  {
+    value: "listen",
+    name: "Listen",
+    icon: Headphones,
+    text: "Coming soon: the course read aloud, to listen to in the car.",
+  },
+  {
+    value: "slides",
+    name: "Slides",
+    icon: Presentation,
+    text: "Coming soon: a short deck made of the course's own slides.",
+  },
+]
+const TABS = [{ value: "overview", name: "Overview", icon: ScrollText }, ...SOON]
+
+// Two by two on a phone, one row above that. The colours are spelled out so the open tab never takes the default look.
+const SWITCH =
+  "grid w-full grid-cols-2 gap-1 rounded-lg bg-white p-1 shadow-sm ring-1 ring-border group-data-[orientation=horizontal]/tabs:h-auto sm:inline-flex sm:w-fit"
+const TAB =
+  "h-10 gap-2 px-4 font-semibold text-muted-foreground hover:bg-primary/10 hover:text-primary data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-sm data-[state=active]:hover:bg-primary data-[state=active]:hover:text-white"
 
 export function CourseOverview({ courseId, overview }: { courseId: string; overview: OverviewView | null }) {
   const router = useRouter()
@@ -42,46 +74,63 @@ export function CourseOverview({ courseId, overview }: { courseId: string; overv
 
   const finished = overview?.finished ?? null
   return (
-    <section aria-labelledby="study-overview" className="rounded-xl border border-border bg-white shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4">
-        <h2 id="study-overview" className="flex items-center gap-2 text-base font-semibold text-primary">
-          <ScrollText className="size-5 text-muted-foreground" aria-hidden="true" />
-          Overview
-        </h2>
-        {!overview && (
-          <Button size="sm" onClick={() => setAsking(true)}>
-            Make overview
-          </Button>
-        )}
-        {overview?.state === "ready" && (
-          <Button variant="outline" size="sm" onClick={() => setAsking(true)}>
-            Make again
-          </Button>
-        )}
-      </div>
+    <section aria-labelledby="study-ways" className="rounded-xl border border-border bg-white shadow-sm">
+      <Tabs defaultValue="overview" className="gap-0">
+        <div className="space-y-3 border-b border-border px-6 py-4">
+          <h2 id="study-ways" className="flex items-center gap-2 text-base font-semibold text-primary">
+            <GraduationCap className="size-5 text-muted-foreground" aria-hidden="true" />
+            Study this course
+          </h2>
+          <TabsList aria-labelledby="study-ways" className={SWITCH}>
+            {TABS.map(({ value, name, icon: Icon }) => (
+              <TabsTrigger key={value} value={value} className={TAB}>
+                <Icon aria-hidden="true" />
+                {name}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
 
-      <div className="space-y-6 px-6 py-4 text-sm">
-        {!overview && (
-          <p className="text-muted-foreground">
-            A short summary of each module and of the whole course. Every point links to the page or moment it came
-            from.
-          </p>
-        )}
-        {writing && (
-          <p role="status" className="rounded-lg bg-surface px-4 py-3">
-            Writing the overview. This takes a few minutes.
-          </p>
-        )}
-        {overview?.state === "failed" && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-error/10 px-4 py-3">
-            <p role="alert">{overview.reason}</p>
-            <Button variant="outline" size="sm" onClick={() => setAsking(true)}>
-              <RotateCcw className="size-4" /> Try again
-            </Button>
-          </div>
-        )}
-        {finished && <FinishedOverview overview={finished} />}
-      </div>
+        <TabsContent value="overview" className="space-y-6 px-6 py-4 text-sm">
+          {!overview && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="max-w-2xl text-muted-foreground">
+                A short summary of each module and of the whole course. Every point links to the page or moment it came
+                from.
+              </p>
+              <Button size="sm" onClick={() => setAsking(true)}>
+                Make overview
+              </Button>
+            </div>
+          )}
+          {overview?.state === "ready" && (
+            <div className="flex justify-end">
+              <Button variant="outline" size="sm" onClick={() => setAsking(true)}>
+                Make again
+              </Button>
+            </div>
+          )}
+          {writing && (
+            <p role="status" className="rounded-lg bg-surface px-4 py-3">
+              Writing the overview. This takes a few minutes.
+            </p>
+          )}
+          {overview?.state === "failed" && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-error/10 px-4 py-3">
+              <p role="alert">{overview.reason}</p>
+              <Button variant="outline" size="sm" onClick={() => setAsking(true)}>
+                <RotateCcw className="size-4" /> Try again
+              </Button>
+            </div>
+          )}
+          {finished && <FinishedOverview overview={finished} />}
+        </TabsContent>
+        {SOON.map(({ value, text }) => (
+          <TabsContent key={value} value={value} className="px-6 py-4 text-sm text-muted-foreground">
+            {text}
+          </TabsContent>
+        ))}
+      </Tabs>
 
       {asking && (
         <CostDialog
@@ -207,28 +256,88 @@ function SectionList({ sections }: { sections: Sections }) {
   return sections.map((s) => (
     <div key={s.key}>
       <h4 className="font-medium text-primary">{HEADINGS[s.key] ?? s.key}</h4>
-      <ul className="mt-1 list-disc space-y-1.5 pl-5">
+      <ul className="mt-2 space-y-4">
         {s.lines.map((l, i) => (
-          <li key={i}>
-            {l.text}{" "}
-            <span className="inline-flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-              {l.sources.map((src) =>
-                src.href ? (
-                  <Link
-                    key={src.label + src.href}
-                    href={src.href}
-                    className="underline underline-offset-2 hover:text-primary"
-                  >
-                    {src.label}
-                  </Link>
-                ) : (
-                  <span key={src.label}>{src.label}</span>
-                ),
-              )}
-            </span>
-          </li>
+          <PointRow key={i} point={l} />
         ))}
       </ul>
     </div>
   ))
+}
+
+/** One point: its picture on the left (above, on a phone), its words and sources beside it. */
+function PointRow({ point }: { point: Point }) {
+  const source = point.sources.find((s) => s.pictureUrl)
+  return (
+    <li className="flex flex-col gap-3 sm:flex-row sm:gap-4">
+      {source?.pictureUrl && <PointPicture source={source} url={source.pictureUrl} text={point.text} />}
+      <div className="min-w-0 flex-1 space-y-1">
+        <p>{point.text}</p>
+        <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          {point.sources.map((src) =>
+            src.href ? (
+              <Link
+                key={src.label + src.href}
+                href={src.href}
+                className="underline underline-offset-2 hover:text-primary"
+              >
+                {src.label}
+              </Link>
+            ) : (
+              <span key={src.label}>{src.label}</span>
+            ),
+          )}
+        </p>
+      </div>
+    </li>
+  )
+}
+
+/** A point's picture, and the same one large in a dialog. Nothing at all when it cannot be loaded. */
+function PointPicture({ source, url, text }: { source: Point["sources"][number]; url: string; text: string }) {
+  // By address, so a new overview's picture in the same place gets its own chance to load.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  if (url === failedUrl) return null
+  return (
+    <Dialog>
+      <DialogTrigger
+        aria-label={`Enlarge: ${source.label}`}
+        // The size of a slide, fixed, so nothing moves when it loads. A photo of another shape fits inside it, uncropped.
+        className="flex h-30 w-40 shrink-0 cursor-zoom-in items-center self-start sm:justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- our route redirects to a signed address; next/image would cache it */}
+        <img
+          src={url}
+          alt=""
+          loading="lazy"
+          // It can fail before React is listening, so look once on mount too.
+          ref={(img) => {
+            if (img?.complete && img.naturalWidth === 0) setFailedUrl(url)
+          }}
+          onError={() => setFailedUrl(url)}
+          className="max-h-full max-w-full rounded-md border border-border"
+        />
+      </DialogTrigger>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
+        <DialogHeader className="text-left">
+          <DialogTitle className="pr-6 leading-snug break-words">{source.label}</DialogTitle>
+          <DialogDescription className="text-foreground">{text}</DialogDescription>
+        </DialogHeader>
+        {/* eslint-disable-next-line @next/next/no-img-element -- as above */}
+        <img
+          src={url}
+          alt=""
+          onError={(e) => (e.currentTarget.hidden = true)}
+          className="mx-auto max-h-[60dvh] max-w-full rounded-md border border-border"
+        />
+        {source.href && (
+          <DialogFooter>
+            <Button asChild variant="outline">
+              <Link href={source.href}>Open the source</Link>
+            </Button>
+          </DialogFooter>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
 }

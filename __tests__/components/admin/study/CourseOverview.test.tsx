@@ -14,7 +14,7 @@ import type { OverviewView } from "@/lib/study/overview-view"
 const URL = "/api/admin/study/courses/c1/generate"
 const line = (text: string, label = "a.pdf, page 4", href: string | null = "/files/f1?page=4") => ({
   text,
-  sources: [{ label, href }],
+  sources: [{ label, href, pictureUrl: null as string | null }],
 })
 const finished: NonNullable<OverviewView["finished"]> = {
   madeOn: "18 Dec 2026",
@@ -196,5 +196,119 @@ describe("CourseOverview", () => {
     const text = document.body.textContent ?? ""
     expect(text.indexOf(status)).toBeGreaterThan(-1)
     expect(text.indexOf("Course point.")).toBeGreaterThan(text.indexOf(status))
+  })
+})
+
+describe("the picture beside a point", () => {
+  const PICTURE = "/api/admin/study/passages/p1/picture"
+  const sources = [
+    { label: "Source removed", href: null, pictureUrl: null },
+    { label: "notes.docx", href: "/files/f0", pictureUrl: null },
+    { label: "Serratus.pdf, page 4", href: "/files/f1?page=4", pictureUrl: PICTURE },
+    { label: "Other.pdf, page 1", href: "/files/f2?page=1", pictureUrl: "/api/admin/study/passages/p2/picture" },
+  ]
+  const showPoint = (from = sources) => {
+    const course = [{ key: "key_ideas", lines: [{ text: "Reach, then round.", sources: from }] }]
+    return show(view({ finished: { ...finished, course, modules: [] } }))
+  }
+  const pictureButton = () => screen.queryByRole("button", { name: /^Enlarge/ })
+
+  it("is that of the first source that has one, loaded when it is near, and named by its button", () => {
+    showPoint()
+    const buttons = screen.getAllByRole("button", { name: /^Enlarge/ })
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Enlarge: Serratus.pdf, page 4"])
+    const img = buttons[0].querySelector("img")!
+    expect(img.getAttribute("src")).toBe(PICTURE)
+    expect(img.getAttribute("alt")).toBe("")
+    expect(img.getAttribute("loading")).toBe("lazy")
+    // Every source keeps its place in the words.
+    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual([
+      "notes.docx",
+      "Serratus.pdf, page 4",
+      "Other.pdf, page 1",
+    ])
+    expect(screen.getByText("Source removed").closest("a")).toBeNull()
+  })
+
+  it("with none, the words are all there is in the row", () => {
+    showPoint(sources.slice(0, 2))
+    expect(pictureButton()).toBeNull()
+    expect(document.querySelector("img")).toBeNull()
+    expect(screen.getByText("Reach, then round.").closest("li")!.children).toHaveLength(1)
+  })
+
+  it("one that fails to load goes, and the point stays", () => {
+    showPoint()
+    fireEvent.error(pictureButton()!.querySelector("img")!)
+    expect(pictureButton()).toBeNull()
+    const row = screen.getByText("Reach, then round.").closest("li")!
+    expect(row.children).toHaveLength(1)
+    expect(within(row).getByRole("link", { name: "Serratus.pdf, page 4" })).toBeTruthy()
+  })
+
+  it("one that had already failed before the page was ready goes too", () => {
+    const complete = vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true)
+    showPoint()
+    expect(pictureButton()).toBeNull()
+    expect(screen.getByText("Reach, then round.")).toBeTruthy()
+    complete.mockRestore()
+  })
+
+  it("opens large, with the point, its source and the way there, and closes", () => {
+    showPoint()
+    fireEvent.click(pictureButton()!)
+    const dialog = screen.getByRole("dialog", { name: "Serratus.pdf, page 4" })
+    expect(within(dialog).getByText("Reach, then round.")).toBeTruthy()
+    expect(dialog.querySelector("img")!.getAttribute("src")).toBe(PICTURE)
+    expect(within(dialog).getByRole("link", { name: "Open the source" }).getAttribute("href")).toBe("/files/f1?page=4")
+    // The primitive caps no height, so this one must.
+    expect(dialog.className).toMatch(/max-h-.*overflow-y-auto/)
+    press("Close", within(dialog))
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+})
+
+describe("the switch", () => {
+  // Radix opens a tab on mouse down.
+  const open = (name: string) => fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0 })
+  const SOON = {
+    Report: "Coming soon: a longer write-up to read from start to finish.",
+    Listen: "Coming soon: the course read aloud, to listen to in the car.",
+    Slides: "Coming soon: a short deck made of the course's own slides.",
+  }
+
+  it("opens on Overview, and each other tab shows its own line", () => {
+    show(view())
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Report", "Listen", "Slides"])
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Overview")
+    expect(screen.queryByText(/Coming soon/)).toBeNull()
+    for (const [name, text] of Object.entries(SOON)) {
+      open(name)
+      expect(screen.getByRole("tab", { selected: true }).textContent).toBe(name)
+      expect(screen.getByRole("tabpanel").textContent).toBe(text)
+    }
+    open("Overview")
+    expect(screen.getByRole("tabpanel").textContent).toContain("Course point.")
+  })
+
+  it.each([
+    ["none yet", null],
+    ["ready", view()],
+    ["failed", view({ state: "failed", reason: "It broke." })],
+    ["writing", view({ state: "writing" })],
+  ])("the overview's buttons and lines stay on its own tab: %s", (_name, overview) => {
+    show(overview)
+    open("Listen")
+    expect(screen.queryByRole("button")).toBeNull()
+    expect(screen.queryByRole("status")).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("keeps refreshing while it is being written, whichever tab is open", () => {
+    vi.useFakeTimers()
+    show(view({ state: "writing", finished: null }))
+    open("Slides")
+    act(() => void vi.advanceTimersByTime(5_000))
+    expect(refresh).toHaveBeenCalledTimes(1)
   })
 })
