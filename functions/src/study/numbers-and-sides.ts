@@ -7,13 +7,19 @@ export const UNITS =
     " ",
   )
 export const TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ")
-const ORDINALS = "first second third fourth fifth sixth seventh eighth ninth tenth".split(" ")
+const ORDINALS = "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth".split(" ")
 const HALVES: Record<string, number> = { "½": 0.5, "¼": 0.25, "¾": 0.75 }
 
 const WORD = [...UNITS, ...TENS, "hundred", "thousand"].join("|")
 const NUMBER_WORDS = new RegExp(String.raw`\b(?:${WORD})(?:(?:\s+and\s+|[\s-]+)(?:${WORD}))*\b`, "g")
-/** Not the "seconds" of "30 seconds". */
-const ORDINAL = new RegExp(String.raw`(?<!\d[\s-]*(?=second))\b(?:(${ORDINALS.join("|")})s?|quarters?)\b`, "g")
+/** A place in a row, never the unit: not "seconds", nor the "second" of "30 second", "per second" or "a second". */
+const ORDINAL = new RegExp(
+  String.raw`(?<!(?:\d|\/|\b(?:per|an?|each|every))[\s-]*(?=second))\b(?:(${ORDINALS.join("|")})(?<!second(?=s))s?|quarters?)\b`,
+  "g",
+)
+/** What is numbered: "phase II", "phase 2" and "the second phase" are the same. */
+const NUMBERED = /\b(?:phase|grade|type|stage|level|tier|step|week|day|rib)s?\s*$/i
+const ROMAN = ["I", "II", "III", "IV", "V"]
 
 /** "one hundred and twenty" is 120; "two three" is 2 and 3. */
 function valuesOf(words: string): number[] {
@@ -52,18 +58,25 @@ function valuesOf(words: string): number[] {
 }
 
 /**
- * The text with every number in digits: "#2" was a word ("two", "twice"), "@2" a place in a row ("second"), and a
- * vertebra keeps its letter ("c5-6" is "c5-c6").
+ * The text with every number in digits: "#2" was a word ("two", "twice"), "@2" a place in a row ("second"), "^2" that
+ * place in digits ("2nd"), "~2" is below zero, and a vertebra keeps its letter ("c5/6" is "c5/c6").
  */
 function inDigits(text: string): string {
   return text
+    .replace(/[#@~^]/g, " ")
+    .replace(/(?<=\d)[⁰¹²³⁴-⁹]+/g, " ") // a footnote mark
     .replace(/(\d*)\s?([½¼¾])/g, (_, whole: string, part: string) => ` ${Number(whole) + HALVES[part]} `)
     .normalize("NFKC")
     .replace(/\b([CTLS]) (?=\d{1,2}\b)/g, "$1")
+    .replace(/\b(?:I{1,3}|IV|V)\b/g, (n, at: number, all: string) =>
+      n.length > 1 || NUMBERED.test(all.slice(0, at)) ? String(ROMAN.indexOf(n) + 1) : n,
+    )
     .toLowerCase()
     .replace(/(\d),(?=\d{3}(?!\d))/g, "$1")
     .replace(/\b(\d+(?:\.\d+)?)k\b/g, (_, n: string) => String(Number(n) * 1000))
-    .replace(/\b([ctls])(\d{1,2})(\s*(?:[-–—]|to|through)\s*)(?=\d{1,2}\b)/g, "$1$2$3$1")
+    .replace(/\b([ctls])(\d{1,2})(\s*(?:[-–—/]|to|through)\s*)(?=\d{1,2}\b)/g, "$1$2$3$1")
+    .replace(/(?<![a-z])x(?=\d)/g, "x ")
+    .replace(/(\d)(?:st|nd|rd|th)\b/g, "$1^")
     .replace(NUMBER_WORDS, (words) =>
       valuesOf(words)
         .map((n) => `#${n}`)
@@ -72,51 +85,66 @@ function inDigits(text: string): string {
     .replace(/\b(once|twice|thrice)\b/g, (word) => `#${["once", "twice", "thrice"].indexOf(word) + 1}`)
     .replace(/(\d+) and a half\b/g, "$1.5")
     .replace(ORDINAL, (_, place?: string) => `@${place ? ORDINALS.indexOf(place) + 1 : 4}`)
+    .replace(/(?<=^|[\s(])(?<![\d°%]\s*)(?:[-–−]|(?<!\bor )(?:minus|negative) )(?=[\d#.])/g, "~")
 }
 
-/** A vertebra ("c5") and a plain number are never the same. */
-const TOKEN = /(?<![a-z\d])([ctls])(\d{1,2})(?![a-z\d]|\.\d)|([#@]?)(\d+(?:\.\d+)?|(?<!\w)\.\d+)/g
+/** Digits at the end of a word are no plain number: "c5", "co2". */
+const TOKEN = /([a-z]+)(\d+(?:\.\d+)?)|(~?)([#@]?)(\d+(?:\.\d+)?|(?<!\w)\.\d+)(\^?)/g
 
 /** Right after a number: what makes even a small one a dose. */
 const DOSE =
-  /^\s*(?:(?:to|or|[-–—])\s*#?\d+(?:\.\d+)?)?[\s-]*(?:(?:slow|full|more|hard|easy|working)\s+)?(?:sets?|reps?|repetitions?|rounds?|times|sessions?|sec(?:ond)?s?|min(?:ute)?s?|hours?|days?|weeks?|months?|years?|percent|degrees?|(?:kilo|centi|milli)?met(?:re|er)s?|kilo(?:gram)?s?|pounds?|inch(?:es)?|(?:a|per|each|every)\s+(?:day|week|month|session)|daily|weekly)\b/
+  /^\s*(?:(?:to|or|[-–—])\s*#?\d+(?:\.\d+)?)?[\s-]*(?:or more\s+)?(?:(?:slow|full|more|hard|easy|heavy|light|working)\s+)?(?:sets?|reps?|repetitions?|rounds?|times|sessions?|sec(?:ond)?s?|min(?:ute)?s?|hours?|days?|weeks?|months?|years?|percent|degrees?|(?:kilo|centi|milli)?met(?:re|er)s?|kilo(?:gram)?s?|[kcm]?m|kgs?|lbs?|breaths?|pounds?|inch(?:es)?|(?:a|per|each|every)\s+(?:day|week|month|session|side|arm|leg)|daily|weekly)\b/
+
+/** "1-2 min" and "60 to 120 seconds" are the same: the unit counts for both ends. */
+const TIME = /^(?:\s*(?:to|or|[-–—])\s*#?\d+(?:\.\d+)?)?[\s-]*(?:(min(?:ute)?s?)|s(?:ec(?:ond)?s?)?)\b/
 
 const numbersIn = (text: string) => {
   const plain = inDigits(text)
-  return [...plain.matchAll(TOKEN)].map((m) => ({
-    key: m[1] ? m[1] + Number(m[2]) : String(Number(m[4])),
-    value: Number(m[2] ?? m[4]),
-    /** "#" for a word, "@" for a place in a row, "" for digits. */
-    as: m[3] ?? "",
-    dose: DOSE.test(plain.slice(m.index + m[0].length)),
-  }))
+  return [...plain.matchAll(TOKEN)].map((m) => {
+    const [all, word, end, below, mark, digits, place] = m
+    const value = Number(end ?? digits)
+    const after = plain.slice(m.index + all.length)
+    const before = plain.slice(0, m.index)
+    const time = !word && mark !== "@" && TIME.exec(after)
+    const seconds = time ? [`${time[1] ? value * 60 : value} s`] : []
+    const own = word ? `${word}${value}` : place || mark === "@" ? `@${value}` : `${value}`
+    // "1^" may also be written "1", and the 2 of "phase 2" or the 3 of "2/3" as "second" and "third".
+    const alsoPlain = place || (word && !/^[ctls]$/.test(word)) ? [`${value}`] : []
+    const alsoPlace = !word && !mark && (NUMBERED.test(before) || before.endsWith("/")) ? [`@${value}`] : []
+    return {
+      /** In a line: any one of these must be in a passage. */
+      needs: below ? [`-${value}`] : [own, ...alsoPlain, ...alsoPlace, ...seconds],
+      /** In a passage: what it backs. "-3 sets" may be a list's dash. */
+      backs: below ? [`-${value}`, own] : [own, ...seconds],
+      value,
+      /** Written as a word or as digits. "@" is a place in words. */
+      mark,
+      dose: DOSE.test(after),
+    }
+  })
 }
 
 /**
  * Digits must always be in a passage. A small number in words may be the writer's own count of what a passage lists
  * ("four questions"), so it must be there only when it is a dose; "one" and "first" are ordinary words.
  */
-const mustBeThere = ({ as, value, dose }: ReturnType<typeof numbersIn>[number]) =>
-  as === "" || (as === "#" && value !== 1 && (value > 10 || dose))
+const mustBeThere = ({ mark, value, dose }: ReturnType<typeof numbersIn>[number]) =>
+  !mark || (mark === "#" && value !== 1 && (value > 10 || dose))
 
-const BODY = String.raw`(?:(?:gh|glenohumeral|ac|sc|si|sacroiliac|hip|knee|elbow|ankle|shoulder)\s+joint|side|shoulder|scapula|humerus|clavicle|arm|forearm|elbow|wrist|hand|finger|thumb|rib|lung|chest|neck|hemidiaphragm|diaphragm|pelvis|hip|groin|glute|gluteus|buttock|thigh|quad|quadriceps|hamstring|adductor|abductor|knee|patella|shin|leg|calf|achilles|ankle|foot|heel|toe|limb|biceps|triceps|deltoid|lat|pec|trap|oblique|psoas|sij?|ear|eye)(?:s|es)?`
+const BODY = String.raw`(?:(?:gh|glenohumeral|ac|sc|si|sacroiliac|hip|knee|elbow|ankle|shoulder)\s+joint|side|shoulder|scapula|humerus|clavicle|arm|forearm|elbow|wrist|hand|finger|thumb|rib|lung|chest|neck|hemidiaphragm|diaphragm|pelvis|hip|groin|glute(?:us(?:\s+m\w+us)?)?|buttock|thigh|quad|quadriceps|hamstring|adductor|abductor|knee|patella|shin|leg|calf|achilles|ankle|foot|heel|toe|limb|biceps|triceps|deltoid|lat|pec|trap|oblique|psoas|sij?|ear|eye)(?:s|es)?`
 const BETWEEN =
   "(?:(?:upper|lower|inner|outer|medial|lateral|anterior|posterior|front|rear|back|lead|trail|dominant|throwing|long head of(?: the)?)[\\s-]+)?"
-/** After "the right hip ...", these mean that "right" may be "correct". */
-const CHOICE =
-  "(?:exercise|stretch|drill|test|position|angle|height|width|alignment|mechanics|load|diagnosis|progression)"
+/** What comes after a whole "the right hip": the end, or a word that cannot belong to it. */
+const ENDS = String.raw`(?=\s*(?:[.,;:!?)]|$)|\s+(?:is|are|was|has|does|can|may|must|should|will|on|in|at|to\s+the|of|with|while|as|when|until|then|by|from|over)\b)`
 
-/** Left or right, only where it can be nothing but a side. Anything less clear is left to the model. */
+/**
+ * Left or right, only where it can be nothing but a side. Anything less clear is left to the model: in "the right hand
+ * placement" and "the right hip and knee angles", "right" may be "correct".
+ */
 const CLEAR = (side: string) => [
   new RegExp(String.raw`\b${side}[\s-]+(?:sided|handed|footed)\b`, "i"),
-  new RegExp(
-    String.raw`${side === "right" ? String.raw`(?<!\bthe\s+(?=right[\s-]+${BETWEEN}${BODY}\s+${CHOICE}))` : ""}\b${side}[\s-]+${BETWEEN}${BODY}\b`,
-    "i",
-  ),
-  new RegExp(
-    String.raw`\bleft\s*(?:\/|and|or|vs\.?|versus|to)\s*right\b|\bright\s*(?:\/|and|or|vs\.?|versus|to)\s*left\b`,
-    "i",
-  ),
+  new RegExp(String.raw`${side === "right" ? String.raw`(?<!\bthe\s+)` : ""}\b${side}[\s-]+${BETWEEN}${BODY}\b`, "i"),
+  new RegExp(String.raw`\bthe\s+${side}[\s-]+${BETWEEN}${BODY}(?:\s+side)?${ENDS}`, "i"),
   new RegExp(String.raw`\b(?:to|on|towards?|from)\s+(?:the|his|her|your|their)\s+${side}(?=\s*(?:[.,;:)]|$))`, "i"),
 ]
 
@@ -126,25 +154,35 @@ const CLEAR = (side: string) => [
  */
 const IN_A_PICTURE = new RegExp(
   [
-    String.raw`\b(?:top|bottom|upper|lower|middle|far|viewer['’]s)[\s-]+(?:left|right)\b(?![\s-]+(?!side)${BETWEEN}${BODY}\b)`,
+    String.raw`\b(?:top|bottom)[\s-]+(?:left|right)\s+and\b`,
+    String.raw`\b(?:top|bottom|upper|lower|middle|far)[\s-]+(?:left|right)${ENDS}`,
+    String.raw`\bviewer['’]s\s+(?:left|right)\b`,
     String.raw`\b(?:left|right)(?:[\s-](?:hand|side))?[\s-]+(?:corner|edge|panel|column|half|portion|image|photo|photograph|picture|illustration|drawing)\b`,
     String.raw`\b(?:left|right)[\s-]+side\s+of\s+the\s+(?:image|photo|picture|slide|frame|screen|drawing)\b`,
-    String.raw`\bon\s+the\s+(?:left|right)(?:\s+side)?(?=,|\s+(?:is|are|an?|the|there)\b)`,
-    String.raw`\bfrom\s+left\s+to\s+right\b`,
+    String.raw`\bon\s+the\s+(?:left|right)(?:\s+side)?(?=,|\s+(?:is|are|an?|the|there)\b)(?!(?:\W+\w+){0,3}\W+${BODY}\b)`,
+    String.raw`\bfrom\s+left\s+to\s+right(?=\s*[:,])`,
   ].join("|"),
   "gi",
 )
 
-/** How a line says each side, and every way a passage may say it. */
-const SIDES: { line: RegExp[]; passage: RegExp }[] = [
-  { line: CLEAR("left"), passage: /\b(?:left|LEFT|Left)\b|(?<!\d\s?)\bL\b/ },
-  { line: CLEAR("right"), passage: /\b(?:right|RIGHT|Right)\b|\bR\b/ },
-  { line: [/\bbilateral/i], passage: new RegExp(String.raw`\bbilateral|\bboth\s+(?:\w+\s+)?${BODY}\b`, "i") },
-  { line: [/\bunilateral/i], passage: new RegExp(String.raw`\bunilateral|\b(?:single|one|1)[\s-]+${BODY}\b`, "i") },
-  { line: [/\bipsilateral/i], passage: /\bipsilateral|\bsame[\s-]+side/i },
+const LEFT = String.raw`(?:\b(?:left|Left|LEFT|L[tT])\b|(?<!\d\s?)\bL\b)`
+const RIGHT = String.raw`\b(?:right|Right|RIGHT|R[tT]?)\b`
+const BOTH = String.raw`\bbilateral|\b(?:both|double|two|2)[\s-]+(?:\w+\s+)?${BODY}\b`
+
+/** How a line says each side, and every way its passages may say it. */
+const SIDES: { line: RegExp[]; passage: RegExp[] }[] = [
+  { line: CLEAR("left"), passage: [new RegExp(LEFT)] },
+  { line: CLEAR("right"), passage: [new RegExp(RIGHT)] },
+  {
+    line: [/\b(?:left\s*(?:\/|and|or|vs\.?|versus|to)\s*right|right\s*(?:\/|and|or|vs\.?|versus|to)\s*left)\b/i],
+    passage: [new RegExp(`${LEFT}[^]*${RIGHT}|${RIGHT}[^]*${LEFT}`), new RegExp(BOTH, "i")],
+  },
+  { line: [/\bbilateral/i], passage: [new RegExp(BOTH, "i")] },
+  { line: [/\bunilateral/i], passage: [new RegExp(String.raw`\bunilateral|\b(?:single|one|1)[\s-]+${BODY}\b`, "i")] },
+  { line: [/\bipsilateral/i], passage: [new RegExp(String.raw`\bipsilateral|\bsame[\s-]+${BODY}\b`, "i")] },
   {
     line: [/\bcontralateral/i],
-    passage: new RegExp(String.raw`\bcontralateral|\b(?:opposite|other)[\s-]+${BODY}\b`, "i"),
+    passage: [new RegExp(String.raw`\bcontralateral|\b(?:opposite|other)[\s-]+${BODY}\b`, "i")],
   },
 ]
 
@@ -152,11 +190,11 @@ const SIDES: { line: RegExp[]; passage: RegExp }[] = [
 export function saysNewNumberOrSide(line: string, passages: string[]): boolean {
   const wanted = numbersIn(line).filter(mustBeThere)
   if (wanted.length) {
-    const there = new Set(passages.flatMap((p) => numbersIn(p).map((n) => n.key)))
-    if (wanted.some((n) => !there.has(n.key))) return true
+    const there = new Set(passages.flatMap((p) => numbersIn(p).flatMap((n) => n.backs)))
+    if (wanted.some((n) => !n.needs.some((key) => there.has(key)))) return true
   }
   const sides = SIDES.filter((side) => side.line.some((r) => r.test(line)))
   if (!sides.length) return false
-  const said = passages.map((p) => p.replace(IN_A_PICTURE, " "))
-  return sides.some((side) => !said.some((p) => side.passage.test(p)))
+  const said = passages.map((p) => p.replace(IN_A_PICTURE, " ")).join("\n")
+  return sides.some((side) => !side.passage.some((r) => r.test(said)))
 }

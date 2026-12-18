@@ -122,6 +122,7 @@ describe("where something stands in a picture is not a side of the body", () => 
     "Two photos. The right photo shows a squat.",
     "Small logo at the lower-right.",
     "On the right, a man does a squat.",
+    "A clock at the top right and a man who squats.",
     "On the right is a photo of a squat.",
     "A shelf stands on the right side of the image.",
     "From left to right: three people who squat.",
@@ -135,6 +136,95 @@ describe("where something stands in a picture is not a side of the body", () => 
     "Pain on the right side.",
     "On the right leg, do a squat.",
   ])("still finds the side in %j", (passage) => expect(stops("Load the right hip.", passage)).toBe(false))
+})
+
+describe("the same thing in another notation", () => {
+  it.each([
+    ["It attaches at C5-C6.", "C5/6"],
+    ["It attaches at L4-L5.", "L4/5"],
+    ["It attaches at C5/6.", "C5-C6"],
+    ["Start phase 2.", "Phase II"],
+    ["It is a grade 3 tear.", "Grades II and III"],
+    ["Start phase II.", "Phase 2"],
+    ["Start phase 2.", "The second phase"],
+    ["It attaches to the 11th rib.", "the eleventh rib"],
+    ["Cut 2/3 of the load.", "Cut two thirds of the load"],
+    ["Rest for 60 seconds.", "Rest 1 minute"],
+    ["Rest for 60 to 120 seconds.", "Rest 1-2 min"],
+    ["Rest for 1 minute.", "Rest 60 s"],
+    ["Do 20 reps.", "20¹ reps"],
+    ["Do 3x10.", "3 sets x10"],
+    ["Start at -5 degrees.", "From −5° to 10°"],
+    ["Start at minus 5 degrees.", "From -5°"],
+    ["Do 3 sets.", "-3 sets"],
+    ["It was 12 plus or minus 5 degrees.", "12 +/- 5°"],
+    ["Walk ~5 minutes.", "Walk 5 minutes"],
+    ["Move from 10 to 15 degrees.", "10 -15 degrees"],
+    ["Do a bilateral squat.", "Double-leg squat"],
+    ["Do a bilateral squat.", "Two-leg squat"],
+    ["Load the ipsilateral hip.", "Load the same hip"],
+    ["Test left and right.", "Test both sides"],
+    ["Test left and right.", "Bilateral test"],
+    ["Load the right hip.", "Rt hip"],
+    ["Shift from left to right.", "Shift from left to right."],
+  ])("lets through %j from %j", (line, passage) => expect(stops(line, passage)).toBe(false))
+})
+
+describe("what only looks like the number", () => {
+  it.each([
+    ["Do 2 sets.", "Hold a few seconds."],
+    ["Do 2 sets.", "60 degrees per second"],
+    ["Do 2 sets.", "60 degrees/second"],
+    ["Do 2 sets.", "The second photo"],
+    ["Do 2 sets.", "CO2"],
+    ["Do 2 sets.", "VO2 max"],
+    ["Do 4 sets.", "Quarter squat"],
+    ["Do 3 sets.", "A third of people"],
+    ["Do 3 sets.", "www.example3.com"],
+    ["Use a 5 kg weight.", "Version v1.5"],
+    ["See rule #4.", "Rule 3"],
+    ["Rest for 90 seconds.", "Rest 1 minute"],
+    ["Do 60 sets.", "Rest 1 minute"],
+    ["Start at -5 degrees.", "5 degrees"],
+    // The letter of a vertebra goes over a slash, never over a comma or "and".
+    ["It attaches at C3.", "C4, 3 sets"],
+    ["It attaches at C3.", "C4 and 3 sets"],
+  ])("stops %j from %j", (line, passage) => expect(stops(line, passage)).toBe(true))
+
+  it("still finds the 3 of C4, 3 sets", () => expect(stops("Do 3 sets.", "C4, 3 sets")).toBe(false))
+})
+
+it.each([
+  "Carry ten kg.",
+  "Hold for four breaths.",
+  "Do two heavy sets.",
+  "Do eight per side.",
+  "Do eight each side.",
+  "Do four or more sets.",
+])("sees a dose in %j", (line) => expect(stops(line, "Do 3 sets.")).toBe(true))
+
+describe("a right that may mean correct", () => {
+  it.each([
+    "Find the right hand placement.",
+    "Find the right foot pressure.",
+    "Pick the right knee brace.",
+    "Get the right chest expansion.",
+  ])("lets through %j", (line) => expect(stops(line, "Placement matters.")).toBe(false))
+
+  it.each([
+    "The right hip is stiff.",
+    "Load the right hip, then rest.",
+    "Put the right foot on the box.",
+    "The right foot does not move.",
+  ])("stops %j", (line) => expect(stops(line, "Load it.")).toBe(true))
+})
+
+describe("a side of the body beside words about place", () => {
+  it.each([
+    ["The right diaphragm is larger.", "On the right, the diaphragm is larger."],
+    ["The left hip sits higher.", "On the left the hip sits higher."],
+    ["Pain on the right side.", "Pain in the lower right side."],
+  ])("lets through %j from %j", (line, passage) => expect(stops(line, passage)).toBe(false))
 })
 
 it("looks in every passage the line cites", () => {

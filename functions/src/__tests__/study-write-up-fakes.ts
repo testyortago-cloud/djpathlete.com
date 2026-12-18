@@ -1,6 +1,7 @@
 // Fakes shared by the tests of the Study write-ups (overview and report): a course held in memory, and the model.
 import type { Mock } from "vitest"
 import type { SupabaseClient } from "@supabase/supabase-js"
+import { UNITS } from "../study/numbers-and-sides.js"
 
 export const BIZ = "biz-1"
 export const RUN = { businessId: BIZ, outputId: "out-1", runToken: "run-1" }
@@ -118,9 +119,10 @@ const userText = (body: { messages: { role: string; content: unknown }[] }) =>
 
 /**
  * The model: each writing call answers one good line citing P1 and one line with an invented source (dropped), for
- * $0.01; each check says yes, for $0.001. `fail` can throw, or answer something else, at a writing call.
+ * $0.01; each check says yes, for $0.001. The line says the call's number in words, since no passage has it: `count`.
+ * `fail` can throw, or answer something else, at a writing call.
  */
-export function fakeModel(createMock: Mock) {
+export function fakeModel(createMock: Mock, count = (n: number): string => UNITS[n]) {
   const written: string[] = []
   function model(fail: (n: number, signal?: AbortSignal) => unknown = () => undefined) {
     written.length = 0
@@ -134,7 +136,7 @@ export function fakeModel(createMock: Mock) {
       if (instead) return instead
       const keys: string[] = body.response_format.json_schema.schema.required
       const lines = [
-        { text: `Line from call ${written.length}.`, cites: ["P1"] },
+        { text: `Line from call ${count(written.length)}.`, cites: ["P1"] },
         { text: "Invented.", cites: ["P9"] },
       ]
       return reply(Object.fromEntries(keys.map((k, i) => [k, i === 0 ? lines : []])), 0.01)

@@ -187,6 +187,17 @@ describe("writeCitedLines", () => {
     expect(out.dropped).toEqual({ no_source: 1, unknown_source: 1, other_business: 0, empty: 0, unsupported: 2 })
   })
 
+  it("leaves out a line whose number is in none of its passages, whatever the check would say", async () => {
+    createMock
+      .mockResolvedValueOnce(
+        reply({ key_ideas: [{ text: "Hold a plank for 45 seconds.", cites: ["P1"] }, GOOD.key_ideas[0]], tests: [] }),
+      )
+      .mockResolvedValueOnce(reply(verdicts(true)))
+    const out = await writeCitedLines(args())
+    expect(out.sections[0].lines.map((l) => l.text)).toEqual(["Hold a plank for 30 seconds."])
+    expect(out.dropped.unsupported).toBe(1)
+  })
+
   it("hands over the written lines before the check is paid for, so a check that fails does not lose them", async () => {
     createMock.mockResolvedValueOnce(reply(GOOD)).mockRejectedValueOnce(new Error("socket closed"))
     const onWritten = vi.fn()

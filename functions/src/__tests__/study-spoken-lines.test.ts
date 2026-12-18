@@ -107,6 +107,13 @@ describe("toSpokenLines", () => {
     expect(out).toMatchObject({ lines: all, fallbacks: 4 })
   })
 
+  it("a new line with a number that its passages do not have falls back, whatever the check would say", async () => {
+    // The report's own line has the 3 too, so it is not the count of facts that refuses it.
+    const lines = [{ text: "Hold 3 times.", cites: ["p2"] }]
+    model([{ line: 1, text: "Hold it 3 times." }])
+    expect(await toSpokenLines(lines, passages)).toMatchObject({ lines: ["Hold 3 times."], fallbacks: 1 })
+  })
+
   it("a line already right for the ear is not checked again, and is no fallback", async () => {
     model(LINES.map((l, i) => ({ line: i + 1, text: l.text })))
     expect(await speak()).toMatchObject({ lines: LINES.map((l) => l.text), fallbacks: 0 })

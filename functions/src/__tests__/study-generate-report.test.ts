@@ -5,11 +5,6 @@ vi.mock("../ai/openrouter.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../ai/openrouter.js")>()),
   getOpenRouterClient: () => ({ chat: { completions: { create: createMock } } }),
 }))
-// The fake model's lines count its calls ("Line from call 3."), and no passage has that number.
-vi.mock("../study/numbers-and-sides.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../study/numbers-and-sides.js")>()),
-  saysNewNumberOrSide: () => false,
-}))
 
 import { AI_BALANCE_EMPTY } from "../study/failure-reason.js"
 import {
@@ -22,6 +17,7 @@ import {
 import { generateWriteUp } from "../study/generate-write-up.js"
 import type { LoadedPassage } from "../study/load-passages.js"
 import { NOTHING_BACKED_UP, sourceHash, WRITING_TOOK_TOO_LONG } from "../study/run-write-up.js"
+import { UNITS } from "../study/numbers-and-sides.js"
 import { BIZ, course, error402, fakeModel, isCheck, reply, RUN, type Row } from "./study-write-up-fakes.js"
 
 const { written, model } = fakeModel(createMock)
@@ -134,7 +130,7 @@ describe("generateReport", () => {
             title: `file ${n}`,
             source_hash: sourceHash([`f${n}-0`, `f${n}-1`]),
             sections: [
-              { key: "teaching", lines: [{ text: `Line from call ${n}.`, cites: [`f${n}-0`] }] },
+              { key: "teaching", lines: [{ text: `Line from call ${UNITS[n]}.`, cites: [`f${n}-0`] }] },
               { key: "tests_and_exercises", lines: [] },
               { key: "rules_of_thumb", lines: [] },
             ],

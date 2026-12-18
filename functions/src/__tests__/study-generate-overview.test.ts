@@ -5,11 +5,6 @@ vi.mock("../ai/openrouter.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../ai/openrouter.js")>()),
   getOpenRouterClient: () => ({ chat: { completions: { create: createMock } } }),
 }))
-// The fake model's lines count its calls ("Line from call 3."), and no passage has that number.
-vi.mock("../study/numbers-and-sides.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../study/numbers-and-sides.js")>()),
-  saysNewNumberOrSide: () => false,
-}))
 
 import {
   generateOverview,
@@ -62,13 +57,13 @@ describe("generateOverview", () => {
       ["m2", "Module 2", 1],
     ])
     expect(content.modules[0].sections).toEqual([
-      { key: "key_ideas", lines: [{ text: "Line from call 1.", cites: ["f1-0"] }] },
+      { key: "key_ideas", lines: [{ text: "Line from call one.", cites: ["f1-0"] }] },
       { key: "tests_and_exercises", lines: [] },
       { key: "rules_of_thumb", lines: [] },
     ])
     expect(content.course).toEqual({
       sections: [
-        { key: "key_ideas", lines: [{ text: "Line from call 3.", cites: ["f1-0"] }] },
+        { key: "key_ideas", lines: [{ text: "Line from call three.", cites: ["f1-0"] }] },
         { key: "rules_of_thumb", lines: [] },
       ],
       dropped: 1,

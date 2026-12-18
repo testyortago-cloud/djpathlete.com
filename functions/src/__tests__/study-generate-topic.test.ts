@@ -253,6 +253,15 @@ describe("a line of more than one course in the first call", () => {
 })
 
 describe("where they agree", () => {
+  it("is not shown when one course's passages do not have the line's number, whatever the check would say", async () => {
+    const { client, row, tables } = library(2)
+    tables.study_chunks[0].text = "Do 3 sets, and rest well after."
+    model({ first: BOTH, second: { agree: [line("Do 3 sets.", "P1", "P3")] } })
+    expect(await generateTopic(client, RUN)).toBe("ready")
+    expect(content(row).sections.agree).toEqual([])
+    expect(row.dropped_lines).toBe(1)
+  })
+
   const agreeing = async (cites: string[], alone: string[], courses = 2) => {
     const { client, row } = library(courses)
     model({

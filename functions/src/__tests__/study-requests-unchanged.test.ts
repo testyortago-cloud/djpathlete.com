@@ -8,7 +8,7 @@ vi.mock("../ai/openrouter.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../ai/openrouter.js")>()),
   getOpenRouterClient: () => ({ chat: { completions: { create: createMock } } }),
 }))
-// The fake model's lines count its calls ("Line from call 3."), and no passage has that number.
+// Off here only: the lines these hashes were taken from count the calls ("Line from call 3."), and no passage has that number.
 vi.mock("../study/numbers-and-sides.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../study/numbers-and-sides.js")>()),
   saysNewNumberOrSide: () => false,
@@ -17,7 +17,7 @@ vi.mock("../study/numbers-and-sides.js", async (importOriginal) => ({
 import { generateWriteUp } from "../study/generate-write-up.js"
 import { course, fakeModel, RUN } from "./study-write-up-fakes.js"
 
-const { model } = fakeModel(createMock)
+const { model } = fakeModel(createMock, String)
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16)
 
 beforeEach(() => {
