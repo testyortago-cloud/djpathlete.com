@@ -1,0 +1,161 @@
+// @vitest-environment node
+import { describe, it, expect, vi, beforeEach } from "vitest"
+import { createStudyRecorder, expectAllScoped, firstArg, hasOp, type RecordedQuery } from "../../helpers/study-recorder"
+
+type Row = Record<string, unknown>
+const BIZ = "11111111-1111-1111-1111-111111111111"
+const COURSE = "00000000-0000-0000-0000-0000000000c1"
+
+let rows: Row[] = []
+let chunks: Row[] = []
+let files: Row[] = []
+
+/** study_outputs as Postgres would treat it: an update moves the rows its filters match, and (course, kind) is unique. */
+function respond(q: RecordedQuery) {
+  const keep = (r: Row) =>
+    q.ops.every(([m, [col, v]]) =>
+      m === "eq" ? r[col as string] === v : m === "in" ? (v as unknown[]).includes(r[col as string]) : true,
+    )
+  if (q.table === "study_chunks") return { data: chunks.filter(keep), error: null }
+  if (q.table === "study_files") return { data: files.filter(keep), error: null }
+  const inserted = firstArg(q, "insert") as Row | undefined
+  if (inserted) {
+    if (rows.some((r) => r.course_id === inserted.course_id && r.kind === inserted.kind)) {
+      return { data: null, error: { code: "23505", message: "duplicate key" } }
+    }
+    rows.push({ id: `out-${rows.length + 1}`, ...inserted })
+    return { data: rows.at(-1), error: null }
+  }
+  const hit = rows.filter(keep)
+  for (const r of hit) Object.assign(r, firstArg(q, "update") ?? {})
+  return { data: hasOp(q, "maybeSingle") ? (hit[0] ?? null) : hit, error: null }
+}
+let rec = createStudyRecorder(respond)
+vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => rec.client }))
+
+import { claimStudyOutput, failStudyOutput, getStudyOutput, resolveStudySources } from "@/lib/db/study-outputs"
+
+const claim = (mode: "new" | "resume" = "new") =>
+  claimStudyOutput(BIZ, { courseId: COURSE, kind: "overview", mode, userId: "u1" })
+const row = (extra: Row = {}): Row => ({
+  id: "out-1",
+  business_id: BIZ,
+  course_id: COURSE,
+  kind: "overview",
+  status: "failed",
+  run_token: "old",
+  content: { finished: true },
+  draft: { half: true },
+  error: "Why.",
+  cost_usd: 0.02,
+  dropped_lines: 3,
+  ...extra,
+})
+
+beforeEach(() => {
+  rows = []
+  chunks = []
+  files = []
+  rec = createStudyRecorder(respond)
+})
+
+describe("claimStudyOutput", () => {
+  it("makes the first row, queued under a new key", async () => {
+    const run = await claim()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      id: run!.id,
+      business_id: BIZ,
+      course_id: COURSE,
+      kind: "overview",
+      status: "queued",
+      run_token: run!.runToken,
+      created_by: "u1",
+    })
+    expectAllScoped(rec.queries, BIZ)
+  })
+
+  it.each([
+    ["a first run", []],
+    ["a failed one", [row()]],
+    ["a finished one", [row({ status: "ready" })]],
+  ])("two claims at once on %s: only one wins", async (_name, start) => {
+    rows = start
+    const runs = await Promise.all([claim(), claim()])
+    expect(runs.filter(Boolean)).toHaveLength(1)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].run_token).toBe(runs.find(Boolean)!.runToken)
+  })
+
+  it.each(["queued", "generating"])("answers null while one is %s, and leaves it alone", async (status) => {
+    rows = [row({ status })]
+    expect(await claim()).toBeNull()
+    expect(rows).toEqual([row({ status })])
+  })
+
+  it("resume keeps the draft and the cost; new clears both; neither touches the finished overview", async () => {
+    rows = [row()]
+    await claim("resume")
+    expect(rows[0]).toMatchObject({ draft: { half: true }, cost_usd: 0.02, error: null, content: { finished: true } })
+    rows = [row()]
+    await claim("new")
+    expect(rows[0]).toMatchObject({ draft: null, cost_usd: 0, dropped_lines: 0, error: null })
+    expect(rows[0].content).toEqual({ finished: true })
+  })
+
+  it("never takes over another business's row", async () => {
+    rows = [row({ business_id: "biz-2" })]
+    expect(await claim()).toBeNull()
+    expect(rows[0]).toEqual(row({ business_id: "biz-2" }))
+  })
+})
+
+it("getStudyOutput reads one course's row, scoped by business", async () => {
+  rows = [row()]
+  expect(await getStudyOutput(BIZ, COURSE, "overview")).toMatchObject({ id: "out-1" })
+  expect(await getStudyOutput("biz-2", COURSE, "overview")).toBeNull()
+  expect(hasOp(rec.queries[0], "eq", "business_id", BIZ)).toBe(true)
+})
+
+it("failStudyOutput fails only the run it was given, and only while it is still waiting", async () => {
+  rows = [row({ status: "queued", error: null })]
+  await failStudyOutput(BIZ, "out-1", "another", "Reason.")
+  expect(rows[0].status).toBe("queued")
+  await failStudyOutput(BIZ, "out-1", "old", "Reason.")
+  expect(rows[0]).toMatchObject({ status: "failed", error: "Reason." })
+  expectAllScoped(rec.queries, BIZ)
+})
+
+describe("resolveStudySources", () => {
+  it("answers file, page and second, 100 ids at a time, and leaves out what is gone or not ours", async () => {
+    const ids = Array.from({ length: 250 }, (_, i) => `p${i}`)
+    chunks = ids.slice(0, 249).map((id, i) => ({
+      id,
+      business_id: BIZ,
+      file_id: i % 2 ? "f1" : "f2",
+      page_number: i % 2 ? i : null,
+      start_seconds: i % 2 ? null : 250.5,
+    }))
+    chunks.push({ id: "theirs", business_id: "biz-2", file_id: "f1", page_number: 1, start_seconds: null })
+    files = [
+      { id: "f1", business_id: BIZ, original_name: "a.pdf" },
+      { id: "f2", business_id: BIZ, original_name: "Lesson 2" },
+    ]
+    const out = await resolveStudySources(BIZ, [...ids, "p1", "theirs"])
+    expect(out.size).toBe(249)
+    expect(out.get("p1")).toEqual({ fileId: "f1", fileName: "a.pdf", page: 1, seconds: null })
+    expect(out.get("p2")).toEqual({ fileId: "f2", fileName: "Lesson 2", page: null, seconds: 250.5 })
+    expect(out.has("p249")).toBe(false)
+    expect(out.has("theirs")).toBe(false)
+    const asked = rec.queries
+      .filter((q) => q.table === "study_chunks")
+      .map((q) => (q.ops.find(([m]) => m === "in")![1][1] as string[]).length)
+    expect(asked).toEqual([100, 100, 51])
+    expectAllScoped(rec.queries, BIZ)
+  })
+
+  it("asks nothing when nothing is cited", async () => {
+    expect((await resolveStudySources(BIZ, [])).size).toBe(0)
+    expect(rec.queries).toHaveLength(0)
+  })
+})

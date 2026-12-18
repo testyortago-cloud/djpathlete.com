@@ -6,7 +6,7 @@ const taskQueue = vi.fn((_name: string) => ({ enqueue }))
 vi.mock("firebase-admin/functions", () => ({ getFunctions: () => ({ taskQueue }) }))
 vi.mock("@/lib/firebase-admin", () => ({ getAdminApp: vi.fn() }))
 
-import { enqueueGenerationTask, enqueueStudyFileTask } from "@/lib/ai-task-queue"
+import { enqueueGenerationTask, enqueueStudyFileTask, enqueueStudyGenerateTask } from "@/lib/ai-task-queue"
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -27,6 +27,15 @@ describe("ai-task-queue", () => {
     expect(enqueue).toHaveBeenCalledWith(
       { businessId: "biz", fileId: "file" },
       { dispatchDeadlineSeconds: 1800, uri: "https://us-central1-x.cloudfunctions.net/studyProcessFileTask" },
+    )
+  })
+
+  it("study write-up: its own queue, with the run's key and the same deadline", async () => {
+    await enqueueStudyGenerateTask("biz", "out", "run")
+    expect(taskQueue).toHaveBeenCalledWith("studyGenerateTask")
+    expect(enqueue).toHaveBeenCalledWith(
+      { businessId: "biz", outputId: "out", runToken: "run" },
+      { dispatchDeadlineSeconds: 1800 },
     )
   })
 

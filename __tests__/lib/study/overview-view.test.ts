@@ -1,0 +1,98 @@
+// @vitest-environment node
+import { describe, it, expect } from "vitest"
+import type { StudyOutput, StudySource } from "@/lib/db/study-outputs"
+import { citedIds, toOverviewView } from "@/lib/study/overview-view"
+
+const line = (text: string, ...cites: string[]) => ({ text, cites })
+const content = {
+  modules: [
+    {
+      module_id: "m1",
+      title: "Module 1",
+      source_hash: "h",
+      dropped: 2,
+      sections: [
+        { key: "key_ideas", lines: [line("One.", "p1", "p2", "p3"), line("Two.", "gone", "gone-too")] },
+        { key: "rules_of_thumb", lines: [] },
+      ],
+    },
+    { module_id: null, title: "Other files", source_hash: "h", dropped: 1, sections: [] },
+  ],
+  course: { sections: [{ key: "key_ideas", lines: [line("All.", "p4")] }], dropped: 4 },
+  unread_files: 6,
+}
+const output = (extra: Partial<StudyOutput> = {}) =>
+  ({
+    course_id: "c1",
+    status: "ready",
+    content,
+    draft: { ...content, modules: [{ ...content.modules[0], title: "HALF WRITTEN" }] },
+    error: null,
+    dropped_lines: 99,
+    run_token: "secret-key",
+    generated_at: "2026-12-18T10:00:00Z",
+    ...extra,
+  }) as StudyOutput
+const source = (fileId: string, fileName: string, page: number | null, seconds: number | null = null): StudySource => ({
+  fileId,
+  fileName,
+  page,
+  seconds,
+})
+const sources = new Map([
+  ["p1", source("f1", "a.pdf", 4)],
+  ["p2", source("f1", "a.pdf", 4)],
+  ["p3", source("f2", "Lesson 2", null, 250.6)],
+  ["p4", source("f3", "notes.docx", null)],
+])
+
+describe("toOverviewView", () => {
+  it("links each source to its page or second, once, and says when a source is gone", () => {
+    const { finished } = toOverviewView(output(), sources)
+    const base = "/admin/study/courses/c1/files"
+    expect(finished!.modules[0].sections).toEqual([
+      {
+        key: "key_ideas",
+        lines: [
+          {
+            text: "One.",
+            sources: [
+              { label: "a.pdf, page 4", href: `${base}/f1?page=4` },
+              { label: "Lesson 2, 4:10", href: `${base}/f2?t=250` },
+            ],
+          },
+          { text: "Two.", sources: [{ label: "Source removed", href: null }] },
+        ],
+      },
+    ])
+    expect(finished!.course[0].lines[0].sources).toEqual([{ label: "notes.docx", href: `${base}/f3` }])
+  })
+
+  it("counts the lines left out of the finished overview, not of the run going on now", () => {
+    expect(toOverviewView(output({ status: "generating" }), sources)).toMatchObject({
+      state: "writing",
+      finished: { droppedLines: 7, unreadFiles: 6, madeOn: "18 Dec 2026" },
+    })
+  })
+
+  it("never hands over the draft or the run's key", () => {
+    const sent = JSON.stringify(toOverviewView(output({ status: "failed", error: "Why." }), sources))
+    expect(sent).toContain("Why.")
+    expect(sent).toContain("Module 1")
+    expect(sent).not.toContain("HALF WRITTEN")
+    expect(sent).not.toContain("secret-key")
+  })
+
+  it("has nothing finished before the first run ends", () => {
+    expect(toOverviewView(output({ status: "queued", content: null }), new Map())).toEqual({
+      state: "writing",
+      reason: null,
+      finished: null,
+    })
+  })
+})
+
+it("citedIds gathers every cited passage, modules and course", () => {
+  expect(citedIds(content)).toEqual(["p1", "p2", "p3", "gone", "gone-too", "p4"])
+  expect(citedIds(null)).toEqual([])
+})
