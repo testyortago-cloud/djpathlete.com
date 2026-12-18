@@ -5,10 +5,13 @@
 //   npx tsx scripts/study-measure-checker.ts collect --topic <id> --dir <folder> --spend
 //   npx tsx scripts/study-measure-checker.ts collect --course <id> [--chapters 1,3] --dir <folder> --spend
 //       SPENDS AI CREDIT: writes a topic's page or a report's chapters without saving them, and adds every line that
-//       was checked, with its passages and Haiku's answer, to <folder>/checked.jsonl
+//       the model was asked about, with its passages and Haiku's answer, to <folder>/checked.jsonl
 //   npx tsx scripts/study-measure-checker.ts ask --set <json> [--model haiku] [--rules <txt>] --dir <folder> --spend
 //       SPENDS AI CREDIT: asks Sonnet (or Haiku) about a set's lines, 5 at a time within a `group`; the answers go
 //       beside the set. --rules adds lines to the list of reasons to answer false
+//
+// A line with a number or side that is in none of its passages is dropped by checkSupport before any model is asked, so
+// it is in neither command's results.
 //
 // <folder>/ledger.jsonl has the cost of every call. The folder holds a course's words: it must never be committed.
 import { config as loadEnv } from "dotenv"
@@ -31,6 +34,7 @@ const option = (name: string) => {
 
 /** The owner's limit for one folder's measurement, less what one more call could cost. --limit changes it. */
 const STOP_AT_USD = Number(option("--limit") ?? 0.95)
+if (!Number.isFinite(STOP_AT_USD)) throw new Error("--limit is an amount in dollars, such as 0.5")
 
 export interface MeasuredLine {
   id: string
