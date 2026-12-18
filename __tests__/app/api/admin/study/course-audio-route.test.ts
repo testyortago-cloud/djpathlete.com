@@ -20,7 +20,9 @@ import { GET } from "@/app/api/admin/study/courses/[id]/audio/route"
 
 const PATH = `study/${BIZ}/${COURSE}/audio/run-1.mp3`
 const SIGNED = "https://storage.example/signed?sig=abc"
-const get = (query = "", id = COURSE) =>
+const MADE = "2026-12-18T10:00:00+00:00"
+const THIS = `?made=${encodeURIComponent(MADE)}`
+const get = (query = THIS, id = COURSE) =>
   GET(req("GET", `/courses/${id}/audio${query}`), { params: params({ id }).params as never })
 
 async function expectNotFound(res: Response) {
@@ -32,7 +34,7 @@ async function expectNotFound(res: Response) {
 beforeEach(() => {
   resetStudyRoute()
   getCourseMock.mockResolvedValue({ id: COURSE, title: "Shoulder rehab" })
-  getOutputMock.mockResolvedValue({ status: "generating", content: { audio_path: PATH } })
+  getOutputMock.mockResolvedValue({ status: "generating", generated_at: MADE, content: { audio_path: PATH } })
   signMock.mockResolvedValue([SIGNED])
 })
 
@@ -41,7 +43,7 @@ describe("GET /courses/[id]/audio", () => {
 
   it("redirects to an address that works for 8 hours, and keeps no copy of the redirect", async () => {
     const before = Date.now()
-    const res = await get("?made=2026")
+    const res = await get()
     expect(res.status).toBe(302)
     expect(res.headers.get("location")).toBe(SIGNED)
     expect(res.headers.get("cache-control")).toBe("private, no-store")
@@ -60,14 +62,14 @@ describe("GET /courses/[id]/audio", () => {
     ["???", "Course.mp3", "Course.mp3"],
   ])("a download of %j is named after the course", async (title, plain, exact) => {
     getCourseMock.mockResolvedValue({ id: COURSE, title })
-    await get("?made=2026&download=1")
+    await get(`${THIS}&download=1`)
     expect(signMock.mock.calls[0][1].responseDisposition).toBe(
       `attachment; filename="${plain}"; filename*=UTF-8''${exact}`,
     )
   })
 
   it("404s a malformed id, another business's course, and a course with no audio", async () => {
-    await expectNotFound(await get("", "nope"))
+    await expectNotFound(await get(THIS, "nope"))
     expect(getCourseMock).not.toHaveBeenCalled()
     getCourseMock.mockResolvedValue(null)
     await expectNotFound(await get())
@@ -79,10 +81,20 @@ describe("GET /courses/[id]/audio", () => {
     }
   })
 
+  it.each(["", "?made=2026-12-17T10%3A00%3A00%2B00%3A00", "?download=1"])(
+    "an address that is not this audio's (%s) is refused, never given the new one",
+    async (query) => {
+      const res = await get(query)
+      expect(res.status).toBe(409)
+      expect(await res.json()).toEqual({ error: "This audio was made again. Refresh the page to hear the new one." })
+      expect(signMock).not.toHaveBeenCalled()
+    },
+  )
+
   it.each([`study/biz-2/${COURSE}/audio/a.mp3`, `study/${BIZ}/other/audio/a.mp3`, `study/${BIZ}/${COURSE}/f1/a.mp4`])(
     "never signs a path outside the course's own audio: %s",
     async (audio_path) => {
-      getOutputMock.mockResolvedValue({ content: { audio_path } })
+      getOutputMock.mockResolvedValue({ generated_at: MADE, content: { audio_path } })
       await expectNotFound(await get())
     },
   )

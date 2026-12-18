@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react"
 import { Download, RotateCcw, RotateCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { SourceLinks } from "@/components/admin/study/SourceLinks"
-import type { AudioBody } from "@/lib/study/audio-view"
+import { MADE_AGAIN, type AudioBody } from "@/lib/study/audio-view"
 import { formatLoomTime } from "@/lib/study/loom"
 import { cn } from "@/lib/utils"
 
@@ -16,6 +16,14 @@ const SPEEDS = [1, 1.25, 1.5]
 const NEAR = 0.25
 /** A second failure this soon after a fresh start is not an address that ran out. */
 const RETRY_MS = 10_000
+
+const NOT_LOADED = "The audio could not be loaded. Check your connection, then press play again."
+/** A player does not say why it failed, so its address is asked. */
+const whyFailed = (url: string) =>
+  fetch(url, { method: "HEAD", redirect: "manual" }).then(
+    (res) => (res.status === 409 ? MADE_AGAIN : NOT_LOADED),
+    () => NOT_LOADED,
+  )
 
 const BIG = "h-11 px-4"
 
@@ -28,7 +36,7 @@ export function CourseAudio({ courseTitle, audio }: { courseTitle: string; audio
   /** Null until it is first played or moved. */
   const [time, setTime] = useState<number | null>(null)
   const [speed, setSpeed] = useState(1)
-  const [failed, setFailed] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
   const at = time === null ? -1 : chapters.reduce((last, c, i) => (c.start <= time + NEAR ? i : last), 0)
   const title = chapters[at]?.title
 
@@ -46,7 +54,7 @@ export function CourseAudio({ courseTitle, audio }: { courseTitle: string; audio
     setTime(there)
   }
   const play = () => {
-    setFailed(false)
+    setProblem(null)
     // Refused when the browser wants a press on the player itself. Its own button is right there.
     player.current?.play()?.catch(() => {})
   }
@@ -59,7 +67,7 @@ export function CourseAudio({ courseTitle, audio }: { courseTitle: string; audio
   function onError() {
     const el = player.current
     if (!el) return
-    if (performance.now() - retriedAt.current < RETRY_MS) return setFailed(true)
+    if (performance.now() - retriedAt.current < RETRY_MS) return void whyFailed(url).then(setProblem)
     retriedAt.current = performance.now()
     const wasPlaying = !el.paused
     waiting.current = waiting.current ?? time
@@ -87,12 +95,12 @@ export function CourseAudio({ courseTitle, audio }: { courseTitle: string; audio
             if (waiting.current === null && (time !== null || !e.currentTarget.paused))
               setTime(e.currentTarget.currentTime)
           }}
-          onPlaying={() => setFailed(false)}
+          onPlaying={() => setProblem(null)}
           onError={onError}
         />
-        {failed && (
+        {problem && (
           <p role="alert" className="rounded-lg bg-error/10 px-4 py-3">
-            The audio could not be loaded. Check your connection, then press play again.
+            {problem}
           </p>
         )}
         <div className="flex flex-wrap items-center gap-3">

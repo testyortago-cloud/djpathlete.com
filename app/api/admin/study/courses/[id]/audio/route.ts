@@ -5,6 +5,7 @@ import { z } from "zod"
 import { getStudyCourse } from "@/lib/db/study-courses"
 import { getStudyOutput } from "@/lib/db/study-outputs"
 import { getAdminStorage } from "@/lib/firebase-admin"
+import { MADE_AGAIN } from "@/lib/study/audio-view"
 import { PLAY_URL_MS } from "@/lib/study/file-pages"
 import { notFound, studyGate } from "@/lib/study/route-guard"
 
@@ -31,11 +32,14 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
   if (!z.guid().safeParse(id).success) return notFound()
   const course = await getStudyCourse(gate.businessId, id)
   if (!course) return notFound()
-  const path = (await getStudyOutput(gate.businessId, id, "audio"))?.content?.audio_path
+  const output = await getStudyOutput(gate.businessId, id, "audio")
+  const path = output?.content?.audio_path
   // The path is data, not proof: only this course's own folder is ever signed.
   if (!path?.startsWith(`study/${gate.businessId}/${id}/audio/`)) return notFound()
 
-  const keep = new URL(request.url).searchParams.has("download")
+  const query = new URL(request.url).searchParams
+  // A page opened before the audio was made again has the old chapters and words, so it is not given the new sound.
+  if (query.get("made") !== output!.generated_at) return NextResponse.json({ error: MADE_AGAIN }, { status: 409 })
   const [url] = await getAdminStorage()
     .bucket()
     .file(path)
@@ -43,7 +47,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
       version: "v4",
       action: "read",
       expires: Date.now() + PLAY_URL_MS,
-      ...(keep ? { responseDisposition: attachment(fileName(course.title)) } : {}),
+      ...(query.has("download") ? { responseDisposition: attachment(fileName(course.title)) } : {}),
     })
   // Never kept: asking again is how the player gets a fresh address when one has run out.
   return NextResponse.redirect(url, { status: 302, headers: { "Cache-Control": "private, no-store" } })

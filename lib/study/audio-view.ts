@@ -5,6 +5,9 @@ import { toLineViews, toWriteUpView, type Made, type OverviewSource, type WriteU
 /** On the tab, and in the route's refusal. TWIN of REPORT_FIRST in functions/src/study/generate-audio.ts. */
 export const REPORT_FIRST = "Make the report first. The audio is made from it."
 
+/** In the route's refusal, and by the player. */
+export const MADE_AGAIN = "This audio was made again. Refresh the page to hear the new one."
+
 export interface AudioChapterView {
   title: string
   start: number

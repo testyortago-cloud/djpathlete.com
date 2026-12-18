@@ -127,7 +127,8 @@ describe("CourseAudio", () => {
     expect(el().playbackRate).toBe(1.5)
   })
 
-  it("an address that ran out is asked for again, from the same second; a second failure says so", () => {
+  it("an address that ran out is asked for again, from the same second; a second failure says so", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")))
     show()
     playTo(42)
     fireEvent.error(el())
@@ -142,9 +143,23 @@ describe("CourseAudio", () => {
 
     fireEvent.error(el())
     expect(load).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole("alert").textContent).toContain("could not be loaded")
+    expect((await screen.findByRole("alert")).textContent).toContain("could not be loaded")
     fireEvent.playing(el())
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("says to refresh the page when the audio was made again", async () => {
+    const fetched = vi.fn().mockResolvedValue({ status: 409 })
+    vi.stubGlobal("fetch", fetched)
+    show()
+    playTo(42)
+    fireEvent.error(el())
+    fireEvent.error(el())
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "This audio was made again. Refresh the page to hear the new one.",
+    )
+    // Not through the service worker, and without following the address to the file.
+    expect(fetched).toHaveBeenCalledWith("/audio?made=1", { method: "HEAD", redirect: "manual" })
   })
 
   it("tells the lock screen the chapter, when the browser can", () => {
