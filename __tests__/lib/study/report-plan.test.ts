@@ -6,13 +6,19 @@ vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => client }))
 
 import {
   estimateReport,
+  LIST_LINES,
   loadReportPlan,
   loadWriteUpPlan,
   teachingLines,
   type ReportContent,
 } from "@/lib/study/report-plan"
 import { loadOverviewPlan } from "@/lib/study/overview-plan"
-import { groupChapters, teachingLines as theirLines } from "@/functions/src/study/generate-report"
+import {
+  groupChapters,
+  RULE_LINES,
+  teachingLines as theirLines,
+  TEST_LINES,
+} from "@/functions/src/study/generate-report"
 import { loadPassages, type LoadedPassage } from "@/functions/src/study/load-passages"
 
 describe("loadReportPlan", () => {
@@ -58,20 +64,33 @@ describe("estimateReport", () => {
   const draft = (source_hash: string) =>
     ({ modules: [{ chapters: [{ source_hash }] }], unread_files: 0 }) as unknown as ReportContent
 
-  it("allows for every line each chapter may have, by its length", () => {
-    // 11,000 words = 14,850 tokens read. Lines: 20 + 24 and 40 + 24 = 108, at 120 tokens = 12,960 written.
-    // Writing: 0.0297 + 0.1296. Checking: (29,700 + 12,960) x $0.10/M + 3,240 x $0.50/M = 0.004266 + 0.00162.
-    expect(estimateReport(parts, null).usd).toBeCloseTo(0.165186, 10)
+  it("allows for every line each chapter may have, by its length, and for starting each chapter", () => {
+    // 11,000 words = 14,850 tokens read. Lines: 20 + 24 and 40 + 24 = 108, at 75 tokens, and 3,000 a chapter = 14,100.
+    // Writing: 0.0297 + 0.141. Checking: (29,700 + 14,100) x $0.10/M + 3,525 x $0.50/M = 0.00438 + 0.0017625.
+    expect(estimateReport(parts, null).usd).toBeCloseTo(0.1768425, 10)
   })
 
   it("leaves out a chapter the draft already has, unless its passages changed", () => {
-    // 10,000 words = 13,500 tokens, 64 lines = 7,680 tokens: 0.027 + 0.0768 + 0.003468 + 0.00096.
-    expect(estimateReport(parts, draft("h1")).usd).toBeCloseTo(0.108228, 10)
-    expect(estimateReport(parts, draft("old")).usd).toBeCloseTo(0.165186, 10)
+    // 10,000 words = 13,500 tokens, 64 lines = 7,800 tokens: 0.027 + 0.078 + 0.00348 + 0.000975.
+    expect(estimateReport(parts, draft("h1")).usd).toBeCloseTo(0.109455, 10)
+    expect(estimateReport(parts, draft("old")).usd).toBeCloseTo(0.1768425, 10)
   })
 
   it("the writer has the same limits", () => {
     for (const words of [0, 199, 225, 1_000, 1_974, 1_975, 50_000]) expect(teachingLines(words)).toBe(theirLines(words))
+    expect(LIST_LINES).toBe(TEST_LINES + RULE_LINES)
+  })
+
+  it("leaves room for what real runs used", () => {
+    const course = (words: number[]) =>
+      estimateReport(
+        words.map((w, i) => ({ file_ids: [`f${i}`], source_hash: `h${i}`, words: w })),
+        null,
+      ).usd
+    // 18 December 2026: the dev course's 8 chapters cost $0.27114.
+    expect(course([4148, 1936, 3039, 1447, 3468, 793, 777, 351])).toBeGreaterThan(0.27114 * 1.5)
+    // One overview module of 23 lines used about 5,000 tokens: the shortest chapter may have 28 lines.
+    expect(course([0])).toBeGreaterThan((5_000 * 10) / 1_000_000)
   })
 })
 

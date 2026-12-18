@@ -86,8 +86,19 @@ describe("groupChapters", () => {
     ])
   })
 
-  it("a Loom's title is kept whole: it has no extension", () => {
-    expect(shape([p("a", "Part 1.2", { file_kind: "loom" })])).toEqual([["Part 1.2", ["a"]]])
+  it.each([
+    ["How-Posture-Impacts_Pain.pdf", "How Posture Impacts Pain"],
+    ["--Neck__v2.pdf", "Neck v2"],
+    ["Follow-up of the neck.pdf", "Follow-up of the neck"],
+    ["___.pdf", "___"],
+  ])("a file named %s is the chapter %s: dashes are spaces only in a name without spaces", (name, title) => {
+    expect(shape([p("a", name, pdf)])).toEqual([[title, ["a"]]])
+  })
+
+  it("a Loom's title is kept as it is: it has no extension, and its dashes are its own", () => {
+    for (const name of ["Part 1.2", "Follow-up"]) {
+      expect(shape([p("a", name, { file_kind: "loom" })])).toEqual([[name, ["a"]]])
+    }
   })
 })
 
@@ -115,7 +126,7 @@ describe("generateReport", () => {
         chapters: [
           {
             file_ids: [`f${n}`],
-            title: `file-${n}`,
+            title: `file ${n}`,
             source_hash: sourceHash([`f${n}-0`, `f${n}-1`]),
             sections: [
               { key: "teaching", lines: [{ text: `Line from call ${n}.`, cites: [`f${n}-0`] }] },
@@ -143,6 +154,10 @@ describe("generateReport", () => {
       .map((c) => c[0])
       .filter((b) => !isCheck(b))
       .map((b) => b.messages[0].content)
+    for (const s of systems) {
+      expect(s).toContain("Any line may be read alone")
+      expect(s).toContain("Do not give the same fact in two sections.")
+    }
     expect(systems.map((s: string) => s.match(/Up to \d+ lines/g))).toEqual([
       ["Up to 20 lines", "Up to 16 lines", "Up to 8 lines"],
       ["Up to 4 lines", "Up to 16 lines", "Up to 8 lines"],
@@ -160,8 +175,8 @@ describe("generateReport", () => {
     tables.study_files[0].module_id = null
     await generateReport(client, RUN)
     expect(contentOf(row).modules.map((m) => [m.module_id, m.title, m.chapters.map((c) => c.title)])).toEqual([
-      ["m2", "Module 2", ["file-2"]],
-      [null, "Other files", ["file-1"]],
+      ["m2", "Module 2", ["file 2"]],
+      [null, "Other files", ["file 1"]],
     ])
   })
 
@@ -202,7 +217,7 @@ describe("generateReport", () => {
     model()
     expect(await generateReport(client, { ...RUN, runToken: "run-2" })).toBe("ready")
     expect(written.map((w) => w.match(/file \d/)![0])).toEqual(["file 2", "file 3", "file 4"])
-    expect(chaptersIn(row.content).map((c) => c.title)).toEqual(["Renamed", "file-2", "file-3", "file-4"])
+    expect(chaptersIn(row.content).map((c) => c.title)).toEqual(["Renamed", "file 2", "file 3", "file 4"])
     expect(row.cost_usd).toBeCloseTo(0.022 + 0.033, 10)
   })
 
@@ -218,8 +233,8 @@ describe("generateReport", () => {
     expect(await generateReport(client, { ...RUN, runToken: "run-2" })).toBe("ready")
     expect(written).toHaveLength(1)
     expect(contentOf(row).modules.map((m) => [m.module_id, m.chapters.map((c) => c.title)])).toEqual([
-      ["m2", ["file-1", "file-2"]],
-      ["m3", ["file-3"]],
+      ["m2", ["file 1", "file 2"]],
+      ["m3", ["file 3"]],
     ])
   })
 

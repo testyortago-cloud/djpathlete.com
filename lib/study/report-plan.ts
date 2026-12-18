@@ -80,13 +80,15 @@ export async function loadReportPlan(
   return { parts: modules.flatMap((m) => groupChapters(files, m.passages)), unreadFiles }
 }
 
-/** The other two lists of a chapter are capped at 16 and 8 lines. */
-const LIST_LINES = 24
+/** The limits of a chapter's other two lists, TEST_LINES and RULE_LINES in generate-report.ts, together. */
+export const LIST_LINES = 24
 /**
- * Output tokens a line, thinking included. 8 chapters of 296 lines used about 70 a line, going by their cost
- * (18 December 2026); this leaves room for a run that thinks more.
+ * Output tokens allowed for: so many to start a chapter (Sonnet always thinks first), and so many a line it may have.
+ * Going by their cost (18 December 2026), 8 chapters of 296 lines used about 21,000, and an overview's module of 23
+ * lines about 5,000. These allow 55,000 for those chapters, and 5,100 for the shortest chapter there can be.
  */
-const TOKENS_PER_LINE = 120
+const TOKENS_PER_CHAPTER = 3_000
+const TOKENS_PER_LINE = 75
 
 /** The cost of the chapters not already in `draft` (pass null for a fresh run). */
 export function estimateReport(parts: ReportPart[], draft: ReportContent | null): { usd: number; label: string } {
@@ -94,7 +96,10 @@ export function estimateReport(parts: ReportPart[], draft: ReportContent | null)
   const left = parts.filter((p) => !written.has(p.source_hash))
   return estimateGenerationCost({
     passageWords: left.reduce((n, p) => n + p.words, 0),
-    outputTokens: left.reduce((n, p) => n + (teachingLines(p.words) + LIST_LINES) * TOKENS_PER_LINE, 0),
+    outputTokens: left.reduce(
+      (n, p) => n + TOKENS_PER_CHAPTER + (teachingLines(p.words) + LIST_LINES) * TOKENS_PER_LINE,
+      0,
+    ),
   })
 }
 
