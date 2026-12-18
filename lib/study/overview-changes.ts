@@ -21,7 +21,7 @@ export function overviewChanges(
   modules: { id: string; title: string }[],
 ): OverviewChange[] {
   const titleOf = (id: string | null, before = "") =>
-    id === null ? "Files not in a module" : (modules.find((m) => m.id === id)?.title ?? before)
+    id === null ? "Other files" : (modules.find((m) => m.id === id)?.title ?? before)
   return [
     ...now.flatMap(({ module_id, source_hash }): OverviewChange[] => {
       const before = written.find((m) => m.module_id === module_id)

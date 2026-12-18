@@ -36,13 +36,15 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
     listStudyFiles(businessId, id),
     getStudyOutput(businessId, id, "overview"),
   ])
+  // While a new one is being written the page refreshes every 5 s and shows no notice, so there is nothing to compare.
+  const made = output?.status === "ready" || output?.status === "failed" ? output.content : null
   const [sources, passages] = await Promise.all([
     resolveStudySources(businessId, citedIds(output?.content ?? null)),
-    output?.content ? listStudyPassageIds(createServiceRoleClient(), businessId, id) : [],
+    made ? listStudyPassageIds(createServiceRoleClient(), businessId, id) : [],
   ])
   const overview = output && toOverviewView(output, sources)
-  const changes = output?.content
-    ? overviewChanges(output.content.modules, groupPassages({ modules, lessons, files }, passages), modules)
+  const changes = made
+    ? overviewChanges(made.modules, groupPassages({ modules, lessons, files }, passages), modules)
     : []
 
   return (

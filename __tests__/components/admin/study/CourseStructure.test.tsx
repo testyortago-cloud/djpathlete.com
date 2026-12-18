@@ -209,6 +209,18 @@ describe("CourseStructure", () => {
     expect(notIn).toBeLessThan(intro)
     expect(refresh).toHaveBeenCalled()
   })
+
+  it("deleting a lesson keeps its files in the module, and refreshes the page", async () => {
+    const calls = stubFetch(() => new Response(null, { status: 204 }))
+    render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)
+    fireEvent.click(screen.getByRole("button", { name: "Delete Intro" }))
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }))
+    await waitFor(() => expect(refresh).toHaveBeenCalled())
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual([`/api/admin/study/lessons/${L1}`])
+    expect(screen.queryByText("Intro")).toBeNull()
+    const [file, notIn] = textOrder("intro.pdf", "Not in a module")
+    expect(file).toBeLessThan(notIn)
+  })
 })
 
 describe("CourseHeader", () => {

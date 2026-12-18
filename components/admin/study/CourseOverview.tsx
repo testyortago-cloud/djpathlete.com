@@ -2,8 +2,8 @@
 
 // components/admin/study/CourseOverview.tsx — the ways to study a course, at the top of its page. The overview: making
 // one (the cost is shown first, and nothing is sent before it is accepted), how the run is going, and the last finished
-// one, with the picture and the sources of each point, and whether the files have changed since. The slides, in CourseSlides.tsx, are drawn from it. The other two
-// are still to come.
+// one, with the picture and the sources of each point, and whether the files have changed since. The slides, in
+// CourseSlides.tsx, are drawn from it. The other two are still to come.
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -260,7 +260,7 @@ function CostDialog({ url, onClose, onStarted }: { url: string; onClose: () => v
 const CHANGES: [OverviewChange["change"], string][] = [
   ["changed", "Changed"],
   ["new", "Not in it yet"],
-  ["gone", "Nothing left to read in"],
+  ["gone", "No files ready in"],
 ]
 
 /** A notice, not an error: what was made is still there to read. `children` is what to do about it. */

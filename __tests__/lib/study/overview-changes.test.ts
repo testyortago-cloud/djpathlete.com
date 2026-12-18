@@ -87,11 +87,9 @@ describe("overviewChanges", () => {
 
   it("files in no module count as one part", () => {
     const loose = [...files, file("f5", null)]
-    expect(changes({ files: loose })).toEqual([["new", "Files not in a module"]])
-    expect(changes({ files: [...loose, file("f6", null)] }, { files: loose })).toEqual([
-      ["changed", "Files not in a module"],
-    ])
-    expect(changes({}, { files: loose })).toEqual([["gone", "Files not in a module"]])
+    expect(changes({ files: loose })).toEqual([["new", "Other files"]])
+    expect(changes({ files: [...loose, file("f6", null)] }, { files: loose })).toEqual([["changed", "Other files"]])
+    expect(changes({}, { files: loose })).toEqual([["gone", "Other files"]])
   })
 
   it("files not read when it was made, and read now, show their modules; still unread ones do not", () => {

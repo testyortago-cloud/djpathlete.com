@@ -369,7 +369,7 @@ describe("when the files have changed since it was made", () => {
     { change: "changed", title: "Shoulder" },
     { change: "gone", title: "Hip" },
   ]
-  const lines = ["Changed: Warm up, Shoulder", "Not in it yet: Knee", "Nothing left to read in: Hip"]
+  const lines = ["Changed: Warm up, Shoulder", "Not in it yet: Knee", "No files ready in: Hip"]
   const noticeLines = () => within(screen.getByText(NOTICE).parentElement!).getAllByRole("listitem")
 
   it("says which modules, above the overview, with the one Make again button, which shows the cost first", async () => {
