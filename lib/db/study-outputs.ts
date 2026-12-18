@@ -1,22 +1,30 @@
 // lib/db/study-outputs.ts — what Study has written from a course (migration 00307): one row per course and kind.
-// Tenant-scoped like study-courses.ts. The writing itself is functions/src/study/generate-overview.ts.
+// Tenant-scoped like study-courses.ts. The writing itself is functions/src/study/generate-write-up.ts.
 import { createServiceRoleClient } from "@/lib/supabase"
 import type { StudyFileKind } from "@/lib/validators/study"
 import type { OverviewContent } from "@/lib/study/overview-plan"
+import type { ReportContent } from "@/lib/study/report-plan"
 
 export type StudyOutputKind = "overview" | "report" | "audio" | "slides"
 export type StudyOutputStatus = "queued" | "generating" | "ready" | "failed"
 
-export interface StudyOutput {
+/** What each kind keeps in content and draft. Only these two have a writer. */
+interface WriteUpContents {
+  overview: OverviewContent
+  report: ReportContent
+}
+export type WriteUpKind = keyof WriteUpContents
+
+export interface StudyOutput<K extends WriteUpKind = "overview"> {
   id: string
   business_id: string
   course_id: string
-  kind: StudyOutputKind
+  kind: K
   status: StudyOutputStatus
   /** The last FINISHED write-up; stays while a new run is going or after one fails. */
-  content: OverviewContent | null
+  content: WriteUpContents[K] | null
   /** The run in progress. Never shown. */
-  draft: OverviewContent | null
+  draft: WriteUpContents[K] | null
   error: string | null
   dropped_lines: number
   model: string | null
@@ -49,11 +57,11 @@ function fail(op: string, error: { code?: string; message?: string }): never {
   throw new Error(`${op} failed (${error.code}): ${error.message}`)
 }
 
-export async function getStudyOutput(
+export async function getStudyOutput<K extends WriteUpKind>(
   businessId: string,
   courseId: string,
-  kind: StudyOutputKind,
-): Promise<StudyOutput | null> {
+  kind: K,
+): Promise<StudyOutput<K> | null> {
   const { data, error } = await getClient()
     .from("study_outputs")
     .select("*")
@@ -62,7 +70,7 @@ export async function getStudyOutput(
     .eq("kind", kind)
     .maybeSingle()
   if (error) fail("getStudyOutput", error)
-  return (data as StudyOutput | null) ?? null
+  return (data as StudyOutput<K> | null) ?? null
 }
 
 /**

@@ -35,7 +35,7 @@ export type StudyReorderInput = z.infer<typeof studyReorderSchema>
 export const studyFileKindSchema = z.enum(["pdf", "document", "image", "video", "loom"])
 export type StudyFileKind = z.infer<typeof studyFileKindSchema>
 
-const studyGenerateKind = z.literal("overview", "Only the overview can be made for now.")
+const studyGenerateKind = z.enum(["overview", "report"], "Only the overview and the report can be made for now.")
 export const studyGenerateQuerySchema = z.object({ kind: studyGenerateKind })
 
 /** Starting a write-up spends money, so the caller must say outright that the cost was shown and accepted. */

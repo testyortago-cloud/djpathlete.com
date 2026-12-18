@@ -17,6 +17,7 @@ const getOutputMock = vi.fn()
 const claimMock = vi.fn()
 const failMock = vi.fn()
 const planMock = vi.fn()
+const passagesMock = vi.fn()
 const enqueueMock = vi.fn()
 
 vi.mock("@/lib/auth", async () => (await import("@/__tests__/helpers/study-route")).authModule())
@@ -33,6 +34,7 @@ vi.mock("@/lib/db/study-outputs", () => ({
 vi.mock("@/lib/study/overview-plan", async (orig) => ({
   ...(await orig<typeof import("@/lib/study/overview-plan")>()),
   loadOverviewPlan: (...a: unknown[]) => planMock(...a),
+  loadCoursePassages: (...a: unknown[]) => passagesMock(...a),
 }))
 vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => ({}) }))
 vi.mock("@/lib/ai-task-queue", () => ({
@@ -40,6 +42,7 @@ vi.mock("@/lib/ai-task-queue", () => ({
   enqueueStudyGenerateTask: (...a: unknown[]) => enqueueMock(...a),
 }))
 
+import { sourceHash } from "@/lib/study/overview-plan"
 import { GET, POST } from "@/app/api/admin/study/courses/[id]/generate/route"
 
 const START_FAILED = "We couldn't start writing this. Press Try again."
@@ -124,9 +127,10 @@ describe("GET /courses/[id]/generate", () => {
     expect(planMock).not.toHaveBeenCalled()
   })
 
-  it("400s any kind but overview", async () => {
+  it("400s any kind but overview and report", async () => {
     expect((await get("")).status).toBe(400)
     expect((await get("?kind=slides")).status).toBe(400)
+    expect((await get("?kind=audio")).status).toBe(400)
   })
 
   it("409s when none of the files have been read", async () => {
@@ -256,5 +260,57 @@ describe("POST /courses/[id]/generate", () => {
     expect(claimMock).toHaveBeenCalled()
     expect(enqueueMock).not.toHaveBeenCalled()
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining("study:generate-local"))
+  })
+})
+
+describe("the report, through the same route", () => {
+  const word = "word ".repeat(1_000)
+  const passage = (id: string) => ({ id: `${id}-0`, file_id: id, position: 0, text: word })
+  const done = { modules: [{ chapters: [{ source_hash: sourceHash(["f1-0"]) }] }], unread_files: 0 }
+  // Two chapters of 1,000 words: 1,350 tokens read and 44 lines of 225 written, each.
+  const EACH = 0.0027 + 0.099 + 0.00126 + 0.0012375
+  const REPORT = { kind: "report", confirm: true, mode: "new", shownUsd: 2 * EACH }
+  beforeEach(() => {
+    const files = ["f1", "f2"].map((id) => ({ id, kind: "pdf", lesson_id: null }))
+    const modules = [{ module_id: "m1", source_hash: "h", passages: files.map((f) => passage(f.id)) }]
+    passagesMock.mockResolvedValue({ files, modules, unreadFiles: 1 })
+  })
+
+  it("GET shows its own cost, from its own row", async () => {
+    const res = await get("?kind=report")
+    expect(await res.json()).toEqual({
+      estimate: { usd: expect.closeTo(2 * EACH, 10), label: "about $0.21" },
+      unreadFiles: 1,
+      resumes: false,
+    })
+    expect(getOutputMock).toHaveBeenCalledWith(BIZ, COURSE, "report")
+    expect(passagesMock).toHaveBeenCalledWith(BIZ, COURSE)
+    expect(planMock).not.toHaveBeenCalled()
+  })
+
+  it("POST starts it, sends it, and audits it as a report", async () => {
+    expect((await post(REPORT)).status).toBe(200)
+    expect(claimMock).toHaveBeenCalledWith(BIZ, { courseId: COURSE, kind: "report", mode: "new", userId: USER_ID })
+    expect(enqueueMock.mock.calls).toEqual([[BIZ, ID, "run-1"]])
+    expect(auditFor("study.report_started")).toMatchObject({ outcome: "success" })
+  })
+
+  it("carrying on counts only the chapters left", async () => {
+    getOutputMock.mockResolvedValue({ status: "failed", draft: done })
+    expect((await (await get("?kind=report")).json()).estimate.usd).toBeCloseTo(EACH, 10)
+    expect((await post({ ...REPORT, mode: "resume", shownUsd: EACH })).status).toBe(200)
+  })
+
+  it("another business's course is a 404, and nothing is read or started", async () => {
+    getCourseMock.mockResolvedValue(null)
+    expect((await get("?kind=report")).status).toBe(404)
+    expect((await post(REPORT)).status).toBe(404)
+    expect(passagesMock).not.toHaveBeenCalled()
+    expect(claimMock).not.toHaveBeenCalled()
+  })
+
+  it("says which one is already being written", async () => {
+    claimMock.mockResolvedValue(null)
+    expect(await errorOf(await post(REPORT))).toBe("The report is already being written.")
   })
 })

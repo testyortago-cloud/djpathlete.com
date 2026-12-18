@@ -8,7 +8,7 @@ import { listStudyPassageTexts } from "@/lib/db/study-chunks"
 import { estimateGenerationCost } from "@/lib/study/estimate"
 import { createServiceRoleClient } from "@/lib/supabase"
 
-type OverviewSection = { key: string; lines: { text: string; cites: string[] }[] }
+export type WrittenSection = { key: string; lines: { text: string; cites: string[] }[] }
 
 /** TWIN of the same types in functions/src/study/generate-overview.ts (functions/ cannot import lib/). */
 export interface OverviewModule {
@@ -16,12 +16,12 @@ export interface OverviewModule {
   module_id: string | null
   title: string
   source_hash: string
-  sections: OverviewSection[]
+  sections: WrittenSection[]
   dropped: number
 }
 export interface OverviewContent {
   modules: OverviewModule[]
-  course: { sections: OverviewSection[]; dropped: number } | null
+  course: { sections: WrittenSection[]; dropped: number } | null
   unread_files: number
 }
 
@@ -86,10 +86,8 @@ export function groupPassages<P extends Placed & { file_id: string }>(
   }))
 }
 
-export async function loadOverviewPlan(
-  businessId: string,
-  courseId: string,
-): Promise<{ parts: OverviewPart[]; unreadFiles: number }> {
+/** A course's lists and its passages by module, for working out what a write-up of either kind would be made from. */
+export async function loadCoursePassages(businessId: string, courseId: string) {
   const [modules, lessons, files, passages] = await Promise.all([
     listStudyModules(businessId, courseId),
     listStudyLessonsForCourse(businessId, courseId),
@@ -97,12 +95,27 @@ export async function loadOverviewPlan(
     listStudyPassageTexts(createServiceRoleClient(), businessId, courseId),
   ])
   return {
-    parts: groupPassages({ modules, lessons, files }, passages).map(({ module_id, source_hash, passages: own }) => ({
+    files,
+    modules: groupPassages({ modules, lessons, files }, passages),
+    unreadFiles: files.filter((f) => f.status !== "ready").length,
+  }
+}
+
+export const countWords = (passages: { text: string }[]) =>
+  passages.reduce((n, p) => n + p.text.split(/\s+/).filter(Boolean).length, 0)
+
+export async function loadOverviewPlan(
+  businessId: string,
+  courseId: string,
+): Promise<{ parts: OverviewPart[]; unreadFiles: number }> {
+  const { modules, unreadFiles } = await loadCoursePassages(businessId, courseId)
+  return {
+    parts: modules.map(({ module_id, source_hash, passages }) => ({
       module_id,
       source_hash,
-      words: own.reduce((n, p) => n + p.text.trim().split(/\s+/).length, 0),
+      words: countWords(passages),
     })),
-    unreadFiles: files.filter((f) => f.status !== "ready").length,
+    unreadFiles,
   }
 }
 

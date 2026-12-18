@@ -143,6 +143,20 @@ it("getStudyOutput reads one course's row, scoped by business", async () => {
   expect(hasOp(rec.queries[0], "eq", "business_id", BIZ)).toBe(true)
 })
 
+it("an overview and a report of one course are two rows, and starting or failing one leaves the other alone", async () => {
+  rows = [row({ status: "generating" })]
+  const report = { courseId: COURSE, kind: "report", userId: "u1" } as const
+  const run = await claimStudyOutput(BIZ, { ...report, mode: "new" })
+  expect(rows.map((r) => [r.kind, r.status])).toEqual([
+    ["overview", "generating"],
+    ["report", "queued"],
+  ])
+  await failStudyOutput(BIZ, run!.id, run!.runToken, "Reason.")
+  expect(await claimStudyOutput(BIZ, { ...report, mode: "new" })).not.toBeNull()
+  expect(rows[0]).toEqual(row({ status: "generating" }))
+  expect(await getStudyOutput(BIZ, COURSE, "report")).toMatchObject({ kind: "report", status: "queued" })
+})
+
 it("failStudyOutput fails only the run it was given, and only while it is still waiting", async () => {
   rows = [row({ status: "queued", error: null })]
   await failStudyOutput(BIZ, "out-1", "another", "Reason.")
