@@ -1,0 +1,153 @@
+// lib/db/study-outputs.ts — what Study has written from a course (migration 00307): one row per course and kind.
+// Tenant-scoped like study-courses.ts. The writing itself is functions/src/study/generate-overview.ts.
+import { createServiceRoleClient } from "@/lib/supabase"
+import type { OverviewContent } from "@/lib/study/overview-plan"
+
+export type StudyOutputKind = "overview" | "report" | "audio" | "slides"
+export type StudyOutputStatus = "queued" | "generating" | "ready" | "failed"
+
+export interface StudyOutput {
+  id: string
+  business_id: string
+  course_id: string
+  kind: StudyOutputKind
+  status: StudyOutputStatus
+  /** The last FINISHED write-up; stays while a new run is going or after one fails. */
+  content: OverviewContent | null
+  /** The run in progress. Never shown. */
+  draft: OverviewContent | null
+  error: string | null
+  dropped_lines: number
+  model: string | null
+  cost_usd: number
+  run_token: string
+  created_by: string | null
+  generated_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** Where a cited passage is: its file, and the page or the second. */
+export interface StudySource {
+  fileId: string
+  fileName: string
+  page: number | null
+  seconds: number | null
+}
+
+function getClient() {
+  return createServiceRoleClient()
+}
+
+function fail(op: string, error: { code?: string; message?: string }): never {
+  throw new Error(`${op} failed (${error.code}): ${error.message}`)
+}
+
+export async function getStudyOutput(
+  businessId: string,
+  courseId: string,
+  kind: StudyOutputKind,
+): Promise<StudyOutput | null> {
+  const { data, error } = await getClient()
+    .from("study_outputs")
+    .select("*")
+    .eq("business_id", businessId)
+    .eq("course_id", courseId)
+    .eq("kind", kind)
+    .maybeSingle()
+  if (error) fail("getStudyOutput", error)
+  return (data as StudyOutput | null) ?? null
+}
+
+/**
+ * Starts a run, or answers null when one is already going. The database decides: the update moves only a row that is
+ * not running, and the unique (course_id, kind) lets only one first run in. So two clicks at once start one run.
+ * "resume" keeps the draft and adds to the cost; "new" starts both again. content is never touched here.
+ */
+export async function claimStudyOutput(
+  businessId: string,
+  {
+    courseId,
+    kind,
+    mode,
+    userId,
+  }: { courseId: string; kind: StudyOutputKind; mode: "new" | "resume"; userId: string | null },
+): Promise<{ id: string; runToken: string } | null> {
+  const db = getClient()
+  const runToken = crypto.randomUUID()
+  const run = { status: "queued", run_token: runToken, error: null, created_by: userId }
+
+  const restarted = await db
+    .from("study_outputs")
+    .update(mode === "new" ? { ...run, draft: null, cost_usd: 0, dropped_lines: 0 } : run)
+    .eq("business_id", businessId)
+    .eq("course_id", courseId)
+    .eq("kind", kind)
+    .in("status", ["ready", "failed"])
+    .select("id")
+  if (restarted.error) fail("claimStudyOutput", restarted.error)
+  const existing = (restarted.data ?? []) as { id: string }[]
+  if (existing.length) return { id: existing[0].id, runToken }
+
+  const first = await db
+    .from("study_outputs")
+    .insert({ ...run, business_id: businessId, course_id: courseId, kind })
+    .select("id")
+    .single()
+  // 23505: the row is there, so it is being written, or another click just started it.
+  if (first.error?.code === "23505") return null
+  if (first.error) fail("claimStudyOutput", first.error)
+  return { id: (first.data as { id: string }).id, runToken }
+}
+
+/** A claimed run that could not be sent goes to "failed". Only this run, and only while nothing has started it. */
+export async function failStudyOutput(businessId: string, id: string, runToken: string, reason: string): Promise<void> {
+  const { error } = await getClient()
+    .from("study_outputs")
+    .update({ status: "failed", error: reason })
+    .eq("business_id", businessId)
+    .eq("id", id)
+    .eq("run_token", runToken)
+    .eq("status", "queued")
+  if (error) fail("failStudyOutput", error)
+}
+
+/** Ids per query, so they never make the URL too long. */
+const IDS_PER_QUERY = 100
+const inBatches = (ids: string[]) =>
+  Array.from({ length: Math.ceil(ids.length / IDS_PER_QUERY) }, (_, i) =>
+    ids.slice(i * IDS_PER_QUERY, (i + 1) * IDS_PER_QUERY),
+  )
+
+/** Cited passage ids to where they are. An id that is gone (its file was deleted or read again) is absent. */
+export async function resolveStudySources(businessId: string, passageIds: string[]): Promise<Map<string, StudySource>> {
+  const db = getClient()
+  const passages: { id: string; file_id: string; page_number: number | null; start_seconds: number | null }[] = []
+  for (const ids of inBatches([...new Set(passageIds)])) {
+    const { data, error } = await db
+      .from("study_chunks")
+      .select("id, file_id, page_number, start_seconds")
+      .eq("business_id", businessId)
+      .in("id", ids)
+    if (error) fail("resolveStudySources", error)
+    passages.push(...((data ?? []) as typeof passages))
+  }
+  const names = new Map<string, string>()
+  for (const ids of inBatches([...new Set(passages.map((p) => p.file_id))])) {
+    const { data, error } = await db
+      .from("study_files")
+      .select("id, original_name")
+      .eq("business_id", businessId)
+      .in("id", ids)
+    if (error) fail("resolveStudySources", error)
+    for (const f of (data ?? []) as { id: string; original_name: string }[]) names.set(f.id, f.original_name)
+  }
+  return new Map(
+    passages.flatMap(({ id, file_id, page_number, start_seconds }) => {
+      const fileName = names.get(file_id)
+      return fileName === undefined
+        ? []
+        : [[id, { fileId: file_id, fileName, page: page_number, seconds: start_seconds }] as const]
+    }),
+  )
+}

@@ -81,3 +81,26 @@ export async function countStudyChunksByFile(
     if (rows.length < PAGE) return counts
   }
 }
+
+/** Every passage of a course with its words, to work out what a write-up would cost. Ordered by id, not for reading. */
+export async function listStudyPassageTexts(
+  supabase: SupabaseClient,
+  businessId: string,
+  courseId: string,
+): Promise<{ id: string; file_id: string; position: number; text: string }[]> {
+  const PAGE = 1000 // PostgREST's max rows: one request would silently cut a big course short.
+  const out: { id: string; file_id: string; position: number; text: string }[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from("study_chunks")
+      .select("id, file_id, position, text")
+      .eq("business_id", businessId)
+      .eq("course_id", courseId)
+      .order("id")
+      .range(from, from + PAGE - 1)
+    if (error) throw new Error(`[study] could not read passages: ${error.message}`)
+    const rows = (data ?? []) as typeof out
+    out.push(...rows)
+    if (rows.length < PAGE) return out
+  }
+}

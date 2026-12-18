@@ -2,7 +2,7 @@ import { getFunctions } from "firebase-admin/functions"
 import { getAdminApp } from "@/lib/firebase-admin"
 
 /**
- * Cloud Tasks queues for the two long-running generation handlers (and, below, Study file reads).
+ * Cloud Tasks queues for the two long-running generation handlers (and, below, the two Study queues).
  *
  * WHY THESE EXIST AT ALL: a Firestore `onDocumentCreated` trigger is capped at
  * 540s and the deploy rejects anything higher, so a generation that needs more
@@ -61,6 +61,14 @@ export const STUDY_QUEUE = "studyProcessFileTask"
 /** Hand one Study file to its queue. Throws like enqueueGenerationTask; the caller marks the file failed. */
 export async function enqueueStudyFileTask(businessId: string, fileId: string): Promise<void> {
   await enqueue(STUDY_QUEUE, { businessId, fileId })
+}
+
+/** Queue for writing from a course: functions/src/index.ts `studyGenerateTask`. */
+export const STUDY_GENERATE_QUEUE = "studyGenerateTask"
+
+/** Hand one write-up's run to its queue. Throws like the others; the caller marks the row failed. */
+export async function enqueueStudyGenerateTask(businessId: string, outputId: string, runToken: string): Promise<void> {
+  await enqueue(STUDY_GENERATE_QUEUE, { businessId, outputId, runToken })
 }
 
 async function enqueue<T extends Record<string, string>>(queue: string, data: T): Promise<void> {

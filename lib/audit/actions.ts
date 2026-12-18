@@ -756,6 +756,7 @@ export const AUDIT_ACTIONS = [
     category: "admin_write",
     description: "Loom transcript pasted and sent to be read",
   },
+  { slug: "study.overview_started", category: "admin_write", description: "Study course overview started" },
 ] as const satisfies readonly AuditActionDef[]
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]["slug"]

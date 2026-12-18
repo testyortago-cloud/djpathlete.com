@@ -1,0 +1,100 @@
+// lib/study/overview-plan.ts — what an overview run would write from a course right now, and what that costs. Spends
+// nothing. Server only (node:crypto).
+import { createHash } from "node:crypto"
+import { listStudyFiles } from "@/lib/db/study-files"
+import { listStudyLessonsForCourse } from "@/lib/db/study-lessons"
+import { listStudyModules } from "@/lib/db/study-modules"
+import { listStudyPassageTexts } from "@/lib/db/study-chunks"
+import { estimateGenerationCost } from "@/lib/study/estimate"
+import { createServiceRoleClient } from "@/lib/supabase"
+
+type OverviewSection = { key: string; lines: { text: string; cites: string[] }[] }
+
+/** TWIN of the same types in functions/src/study/generate-overview.ts (functions/ cannot import lib/). */
+export interface OverviewModule {
+  /** Null for the files in no module. */
+  module_id: string | null
+  title: string
+  source_hash: string
+  sections: OverviewSection[]
+  dropped: number
+}
+export interface OverviewContent {
+  modules: OverviewModule[]
+  course: { sections: OverviewSection[]; dropped: number } | null
+  unread_files: number
+}
+
+/** TWIN of sourceHash in functions/src/study/generate-overview.ts. */
+export const sourceHash = (passageIds: string[]) => createHash("sha256").update(passageIds.join("\n")).digest("hex")
+
+/** One module with something to write from (or the files in no module), as generateOverview will see it. */
+export interface OverviewPart {
+  module_id: string | null
+  source_hash: string
+  words: number
+}
+
+type Sortable = string | number
+const compare = (a: Sortable[], b: Sortable[]) => {
+  const i = a.findIndex((v, n) => v !== b[n])
+  return i === -1 ? 0 : a[i] < b[i] ? -1 : 1
+}
+
+/**
+ * The same files and the same order as loadPassages in functions/src/study/load-passages.ts, so the hashes agree on
+ * what Try again still has to write. __tests__/lib/study/overview-plan.test.ts runs both over one course.
+ */
+export async function loadOverviewPlan(
+  businessId: string,
+  courseId: string,
+): Promise<{ parts: OverviewPart[]; unreadFiles: number }> {
+  const [modules, lessons, files, passages] = await Promise.all([
+    listStudyModules(businessId, courseId),
+    listStudyLessonsForCourse(businessId, courseId),
+    listStudyFiles(businessId, courseId),
+    listStudyPassageTexts(createServiceRoleClient(), businessId, courseId),
+  ])
+  const rankIn = (rows: { id: string; position: number }[]) => {
+    const order = [...rows].sort((a, b) => compare([a.position, a.id], [b.position, b.id])).map((r) => r.id)
+    return (id: string | null) => (id !== null && order.includes(id) ? order.indexOf(id) : rows.length)
+  }
+  const moduleRank = rankIn(modules)
+  const lessonRank = rankIn(lessons)
+  const ready = files.filter((f) => f.status === "ready")
+  const placeOf = new Map(
+    ready.map((f) => [f.id, [moduleRank(f.module_id), lessonRank(f.lesson_id), f.created_at, f.id] as Sortable[]]),
+  )
+  const moduleOf = new Map(ready.map((f) => [f.id, f.module_id]))
+
+  const groups = new Map<string | null, typeof passages>()
+  for (const p of passages
+    .filter((p) => placeOf.has(p.file_id))
+    .sort((a, b) => compare([...placeOf.get(a.file_id)!, a.position], [...placeOf.get(b.file_id)!, b.position]))) {
+    const module_id = moduleOf.get(p.file_id)!
+    groups.set(module_id, [...(groups.get(module_id) ?? []), p])
+  }
+  return {
+    parts: [...groups].map(([module_id, own]) => ({
+      module_id,
+      source_hash: sourceHash(own.map((p) => p.id)),
+      words: own.reduce((n, p) => n + p.text.trim().split(/\s+/).length, 0),
+    })),
+    unreadFiles: files.length - ready.length,
+  }
+}
+
+/** Output tokens allowed for, thinking included. */
+const MODULE_TOKENS = 6_000
+const COURSE_TOKENS = 4_000
+
+/** The cost of the modules not already in `draft` (pass null for a fresh run), plus the course overview. */
+export function estimateOverview(parts: OverviewPart[], draft: OverviewContent | null): { usd: number; label: string } {
+  const left = parts.filter(
+    (p) => !draft?.modules.some((m) => m.module_id === p.module_id && m.source_hash === p.source_hash),
+  )
+  return estimateGenerationCost({
+    passageWords: left.reduce((n, p) => n + p.words, 0),
+    outputTokens: left.length * MODULE_TOKENS + COURSE_TOKENS,
+  })
+}

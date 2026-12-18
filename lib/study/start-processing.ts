@@ -11,9 +11,10 @@ const DEV_CLONE_HOST = "anjvztjiokcgiyhobknq.supabase.co"
 
 /**
  * The deployed task reads PRODUCTION, so a task enqueued from a dev server would look for a file that is not
- * there. On the dev clone the file is left in "processing" for scripts/study-process-local.ts instead.
+ * there. On the dev clone the row is left as it is for the local runner (scripts/study-process-local.ts, or
+ * scripts/study-generate-local.ts for a write-up) instead.
  */
-function pointsAtDevClone(): boolean {
+export function pointsAtDevClone(): boolean {
   try {
     return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").hostname === DEV_CLONE_HOST
   } catch {
