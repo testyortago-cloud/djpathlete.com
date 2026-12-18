@@ -20,6 +20,7 @@
     "test:integration:selects": "vitest run __tests__/integration/postgrest-select-contract.test.ts",
     "test:integration:drift": "vitest run __tests__/integration/dev-clone-drift.test.ts",
     "study:process-local": "tsx scripts/study-process-local.ts",
+    "study:generate-local": "tsx scripts/study-generate-local.ts",
     "test:e2e": "playwright test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

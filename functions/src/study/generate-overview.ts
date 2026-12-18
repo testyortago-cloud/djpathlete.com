@@ -13,7 +13,7 @@ import { writeCitedLines, type SectionSpec } from "./write-cited.js"
 
 type Section = { key: string; lines: CitedLine[] }
 
-/** TWIN of the same types in lib/study/overview.ts (functions/ cannot import lib/). */
+/** TWIN of the same types in lib/study/overview-plan.ts (functions/ cannot import lib/). */
 export interface OverviewModule {
   /** Null for the files in no module. */
   module_id: string | null
@@ -64,7 +64,7 @@ const COURSE_SECTIONS: SectionSpec[] = [
   },
 ]
 
-/** TWIN of sourceHash in lib/study/overview.ts: the cost shown for Try again must agree on what is left. */
+/** TWIN of sourceHash in lib/study/overview-plan.ts: the cost shown for Try again must agree on what is left. */
 export const sourceHash = (passageIds: string[]) => createHash("sha256").update(passageIds.join("\n")).digest("hex")
 
 const linesIn = (part: { sections: Section[] }) => part.sections.flatMap((s) => s.lines)

@@ -19,13 +19,17 @@ export interface OverviewView {
   reason: string | null
   /** The last finished overview. Empty sections are left out. */
   finished: {
-    madeAt: string
+    /** e.g. 18 Dec 2026. Written here, on the server, so the browser shows the same day. */
+    madeOn: string
     droppedLines: number
     unreadFiles: number
     course: OverviewSectionView[]
     modules: { id: string; title: string; sections: OverviewSectionView[] }[]
   } | null
 }
+
+// As the library's "Updated" column.
+const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" })
 
 export const SOURCE_REMOVED = "Source removed"
 
@@ -68,7 +72,7 @@ export function toOverviewView(output: StudyOutput, sources: ReadonlyMap<string,
     state: output.status === "ready" || output.status === "failed" ? output.status : "writing",
     reason: output.status === "failed" ? output.error : null,
     finished: content && {
-      madeAt: output.generated_at ?? output.updated_at,
+      madeOn: day.format(new Date(output.generated_at ?? output.updated_at)),
       // Counted from the finished overview itself: the row's dropped_lines belongs to the latest run.
       droppedLines: content.modules.reduce((n, m) => n + m.dropped, content.course?.dropped ?? 0),
       unreadFiles: content.unread_files,
