@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { inspect } from "node:util"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import {
   createStudyRecorder,
@@ -63,13 +64,22 @@ describe("saveSuggestedTopics", () => {
 
   it("counts the ones that failed apart from the ones that were saved, and logs no title", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    const named = ["Jumper's knee", "Groin strain", "ACL tear"].map((title) => ({ ...topics[0], title }))
     respond = (q) => {
       const { title } = firstArg(q, "insert") as { title: string }
-      if (title === "A") throw new Error("fetch failed")
-      return { data: null, error: title === "B" ? { code: "42P01", message: "nope" } : null }
+      // Postgres repeats the whole row in `details`.
+      if (title === "Jumper's knee")
+        return { data: null, error: { code: "23514", message: "refused", details: `Failing row contains (${title})` } }
+      if (title === "Groin strain") throw new Error("fetch failed")
+      return { data: null, error: null }
     }
-    expect(await saveSuggestedTopics(BIZ, topics, USER)).toEqual({ saved: 1, failed: 2 })
+    expect(await saveSuggestedTopics(BIZ, named, USER)).toEqual({ saved: 1, failed: 2 })
     expect(log).toHaveBeenCalledTimes(1)
+    // Not JSON, which shows nothing of an Error.
+    const logged = inspect(log.mock.calls, { depth: null })
+    expect(logged).toContain("2 suggested topics not saved")
+    expect(logged).toContain("refused")
+    expect(logged).not.toMatch(/jumper|groin|acl/i)
   })
 
   it("sends at most 10 at once", async () => {
