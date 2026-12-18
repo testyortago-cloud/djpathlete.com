@@ -1,7 +1,7 @@
 // lib/study/estimate.ts — what a Study write-up will cost, shown before anything is generated.
 
 /** Rough tokens in an English word. */
-const TOKENS_PER_WORD = 1.35
+export const TOKENS_PER_WORD = 1.35
 
 /**
  * OpenRouter list prices in US dollars per million tokens, read 2026-12-18 (anthropic/claude-sonnet-5.5 writes,

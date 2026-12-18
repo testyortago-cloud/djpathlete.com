@@ -47,6 +47,15 @@ describe("study body areas", () => {
     },
   )
 
+  it("matches the CHECK list in migration 00308_study_topics.sql, in order", () => {
+    const sql = readFileSync(path.join(process.cwd(), "supabase/migrations/00308_study_topics.sql"), "utf8")
+    const codes = sql
+      .match(/check \(body_area in \(([^)]+)\)/)![1]
+      .split(",")
+      .map((s) => s.trim().replace(/'/g, ""))
+    expect(codes).toEqual([...STUDY_BODY_AREA_CODES])
+  })
+
   it("the functions/ twin has the same codes in the same order", () => {
     expect([...FUNCTIONS_CODES]).toEqual([...STUDY_BODY_AREA_CODES])
   })

@@ -1,0 +1,140 @@
+// @vitest-environment node
+import { describe, it, expect, vi, beforeEach } from "vitest"
+import {
+  createStudyRecorder,
+  expectAllScoped,
+  firstArg,
+  hasOp,
+  type RecordedQuery,
+  type Reply,
+} from "../../helpers/study-recorder"
+
+let respond: (q: RecordedQuery) => Reply = () => ({ data: [], error: null })
+let rec = createStudyRecorder((q) => respond(q))
+vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => rec.client }))
+
+import {
+  addStudyTopic,
+  keepStudyTopic,
+  listStudyTopics,
+  removeStudyTopic,
+  saveSuggestedTopics,
+} from "@/lib/db/study-topics"
+
+const BIZ = "11111111-1111-1111-1111-111111111111"
+const ID = "00000000-0000-0000-0000-0000000000a1"
+const USER = "00000000-0000-0000-0000-000000000001"
+const TAKEN = { code: "23505", message: "duplicate key" }
+const row = (over: object) => ({
+  id: ID,
+  title: "Hamstring strain",
+  body_area: "hamstring",
+  status: "kept",
+  course_ids: [],
+  ...over,
+})
+const did = (method: string) => rec.queries.filter((q) => q.ops.some(([m]) => m === method))
+
+beforeEach(() => {
+  respond = () => ({ data: [], error: null })
+  rec = createStudyRecorder((q) => respond(q))
+})
+
+it("lists every topic of the business, past 1,000", async () => {
+  respond = (q) => ({ data: Array(hasOp(q, "range", 0, 999) ? 1000 : 4).fill(row({})), error: null })
+  expect(await listStudyTopics(BIZ)).toHaveLength(1004)
+  expectAllScoped(rec.queries, BIZ)
+})
+
+describe("saveSuggestedTopics", () => {
+  const topics = ["A", "B", "C"].map((title) => ({ title, body_area: null, course_ids: ["c1"] }))
+
+  it("saves each as a suggestion, and skips one that someone else has just added", async () => {
+    respond = (q) => ({ data: null, error: (firstArg(q, "insert") as { title: string }).title === "B" ? TAKEN : null })
+    expect(await saveSuggestedTopics(BIZ, topics, USER)).toBe(2)
+    expectAllScoped(rec.queries, BIZ)
+    expect(firstArg(rec.queries[0], "insert")).toEqual({
+      ...topics[0],
+      business_id: BIZ,
+      status: "suggested",
+      created_by: USER,
+    })
+  })
+
+  it("throws on any other error", async () => {
+    respond = () => ({ data: null, error: { code: "42P01", message: "nope" } })
+    await expect(saveSuggestedTopics(BIZ, topics, USER)).rejects.toThrow(/nope/)
+  })
+})
+
+describe("addStudyTopic", () => {
+  const input = { title: "HAMSTRING strain", body_area: null }
+
+  it("adds a typed topic as kept, with no courses", async () => {
+    respond = () => ({ data: row({}), error: null })
+    expect(await addStudyTopic(BIZ, input, USER)).toMatchObject({ result: "added", topic: { id: ID } })
+    expect(firstArg(rec.queries[0], "insert")).toEqual({ ...input, business_id: BIZ, status: "kept", created_by: USER })
+  })
+
+  it.each(["kept", "suggested"])("says one that is already %s is there, and changes nothing", async (status) => {
+    respond = (q) =>
+      firstArg(q, "insert")
+        ? { data: null, error: TAKEN }
+        : { data: [row({ status }), row({ id: "x", title: "Other" })], error: null }
+    expect(await addStudyTopic(BIZ, input, USER)).toMatchObject({ result: "exists", topic: { id: ID, status } })
+    expect(did("update")).toHaveLength(0)
+    expectAllScoped(rec.queries, BIZ)
+  })
+
+  it.each([
+    [null, { status: "kept" }],
+    ["hip" as const, { status: "kept", body_area: "hip" }],
+  ])("brings a removed one back as kept; an area typed as %s", async (body_area, patch) => {
+    respond = (q) =>
+      firstArg(q, "insert")
+        ? { data: null, error: TAKEN }
+        : firstArg(q, "update")
+          ? { data: row({}), error: null }
+          : { data: [row({ status: "dismissed" })], error: null }
+    expect(await addStudyTopic(BIZ, { ...input, body_area }, USER)).toMatchObject({ result: "restored" })
+    const [update] = did("update")
+    expect(firstArg(update, "update")).toEqual(patch)
+    expect(hasOp(update, "eq", "id", ID)).toBe(true)
+    expectAllScoped(rec.queries, BIZ)
+  })
+})
+
+describe("keep and remove", () => {
+  it("keeps one, and answers null for one that is not in this business", async () => {
+    respond = () => ({ data: row({}), error: null })
+    expect(await keepStudyTopic(BIZ, ID)).toMatchObject({ id: ID })
+    expect(firstArg(rec.queries[0], "update")).toEqual({ status: "kept" })
+    expect(hasOp(rec.queries[0], "eq", "id", ID)).toBe(true)
+    respond = () => ({ data: null, error: null })
+    expect(await keepStudyTopic(BIZ, ID)).toBeNull()
+    expectAllScoped(rec.queries, BIZ)
+  })
+
+  it.each(["suggested", "kept"])("marks a %s suggestion removed, and never deletes it", async (status) => {
+    respond = () => ({ data: row({ status, course_ids: ["gone"] }), error: null })
+    expect(await removeStudyTopic(BIZ, ID)).toMatchObject({ id: ID })
+    expect(firstArg(did("update")[0], "update")).toEqual({ status: "dismissed" })
+    expect(did("delete")).toHaveLength(0)
+    expectAllScoped(rec.queries, BIZ)
+  })
+
+  it("deletes a typed topic", async () => {
+    respond = () => ({ data: row({}), error: null })
+    await removeStudyTopic(BIZ, ID)
+    expect(hasOp(did("delete")[0], "eq", "id", ID)).toBe(true)
+    expect(did("update")).toHaveLength(0)
+    expectAllScoped(rec.queries, BIZ)
+  })
+
+  it("answers null for one that is not in this business, and changes nothing", async () => {
+    respond = () => ({ data: null, error: null })
+    expect(await removeStudyTopic(BIZ, ID)).toBeNull()
+    expect([...did("update"), ...did("delete")]).toHaveLength(0)
+    expectAllScoped(rec.queries, BIZ)
+  })
+})

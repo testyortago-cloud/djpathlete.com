@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { STUDY_BODY_AREA_CODES } from "@/lib/study/body-areas"
+import { cleanTitle, TOPIC_TITLE_MAX } from "@/lib/study/topics"
 
 const title = z.string().trim().min(1, "Give it a title.").max(200, "Keep the title under 200 characters.")
 
@@ -41,11 +42,34 @@ const studyGenerateKind = z.enum(
 )
 export const studyGenerateQuerySchema = z.object({ kind: studyGenerateKind })
 
-/** Starting a write-up spends money, so the caller must say outright that the cost was shown and accepted. */
-export const studyGenerateSchema = z.object({
-  kind: studyGenerateKind,
+/** Starting anything that spends money: the caller must say outright that the cost was shown and accepted. */
+const costAccepted = {
   confirm: z.literal(true, "Confirm the cost first."),
-  mode: z.enum(["new", "resume"]),
   /** The cost the dialog showed. The route refuses to start anything dearer. z.number() refuses NaN and Infinity. */
   shownUsd: z.number("Confirm the cost first.").min(0, "Confirm the cost first."),
+}
+
+export const studyGenerateSchema = z.object({
+  kind: studyGenerateKind,
+  mode: z.enum(["new", "resume"]),
+  ...costAccepted,
 })
+
+export const studySuggestTopicsSchema = z.object(costAccepted)
+
+export const studyTopicCreateSchema = z.object({
+  title: z
+    .string("Give the topic a name.")
+    .transform(cleanTitle)
+    .pipe(
+      z
+        .string()
+        .min(1, "Give the topic a name.")
+        .max(TOPIC_TITLE_MAX, `Keep the name to ${TOPIC_TITLE_MAX} characters or fewer.`),
+    ),
+  body_area: z.enum(STUDY_BODY_AREA_CODES).nullable().default(null),
+})
+export type StudyTopicCreateInput = z.infer<typeof studyTopicCreateSchema>
+
+/** The only change a topic can be given. Removing one is a DELETE. */
+export const studyTopicKeepSchema = z.object({ status: z.literal("kept") })

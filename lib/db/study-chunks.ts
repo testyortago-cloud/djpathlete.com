@@ -133,6 +133,36 @@ export async function listStudyPassageIds(
   )
 }
 
+export interface TopicPassage {
+  id: string
+  course_id: string
+  file_id: string
+  position: number
+  text: string
+  body_areas: StudyBodyArea[]
+}
+
+/** Every passage of a business, to suggest topics from. Ordered by id, not for reading. */
+// ponytail: reads every word of every course to send the first 80 of each passage. Fine for a few thousand passages;
+// past that, cut the words in SQL.
+export async function listStudyTopicPassages(supabase: SupabaseClient, businessId: string): Promise<TopicPassage[]> {
+  return allPassages((from, to) =>
+    supabase
+      .from("study_chunks")
+      .select("id, course_id, file_id, position, text, body_areas")
+      .eq("business_id", businessId)
+      .order("id")
+      .range(from, to),
+  )
+}
+
+/** Whether any file of the business has been read. */
+export async function hasStudyPassages(supabase: SupabaseClient, businessId: string): Promise<boolean> {
+  const { data, error } = await supabase.from("study_chunks").select("id").eq("business_id", businessId).limit(1)
+  if (error) throw new Error(`[study] could not look for passages: ${error.message}`)
+  return (data ?? []).length > 0
+}
+
 /** Where one passage's picture is in the bucket. Null when it has none, or is not in this business. */
 export async function getStudyPicturePath(
   supabase: SupabaseClient,

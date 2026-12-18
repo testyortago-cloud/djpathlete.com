@@ -2,7 +2,13 @@
 import { describe, it, expect, vi } from "vitest"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { createStudyRecorder, expectAllScoped, hasOp } from "../../helpers/study-recorder"
-import { clearStudyChunksForFile, countStudyChunksByFile, matchStudyChunks } from "@/lib/db/study-chunks"
+import {
+  clearStudyChunksForFile,
+  countStudyChunksByFile,
+  hasStudyPassages,
+  listStudyTopicPassages,
+  matchStudyChunks,
+} from "@/lib/db/study-chunks"
 
 const BIZ = "11111111-1111-1111-1111-111111111111"
 const COURSE = "00000000-0000-0000-0000-0000000000c1"
@@ -76,5 +82,25 @@ describe("countStudyChunksByFile", () => {
     expectAllScoped(rec.queries, BIZ)
     for (const q of rec.queries) expect(hasOp(q, "eq", "course_id", COURSE)).toBe(true)
     expect(hasOp(rec.queries[1], "range", 1000, 1999)).toBe(true)
+  })
+})
+
+describe("the passages topics are suggested from", () => {
+  it("reads every passage of the business, past 1,000", async () => {
+    const rec = createStudyRecorder((q) => ({
+      data: Array(hasOp(q, "range", 0, 999) ? 1000 : 7).fill({}),
+      error: null,
+    }))
+    expect(await listStudyTopicPassages(rec.client as unknown as SupabaseClient, BIZ)).toHaveLength(1007)
+    expectAllScoped(rec.queries, BIZ)
+  })
+
+  it.each([
+    [[{ id: "p1" }], true],
+    [[], false],
+  ])("says whether there are any, for the business: %j", async (data, has) => {
+    const rec = createStudyRecorder(() => ({ data, error: null }))
+    expect(await hasStudyPassages(rec.client as unknown as SupabaseClient, BIZ)).toBe(has)
+    expectAllScoped(rec.queries, BIZ)
   })
 })

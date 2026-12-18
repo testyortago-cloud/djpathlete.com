@@ -6,6 +6,7 @@ import {
   studyModuleCreateSchema,
   studyLessonCreateSchema,
   studyReorderSchema,
+  studyTopicCreateSchema,
   studyFileKindSchema,
 } from "@/lib/validators/study"
 
@@ -68,4 +69,22 @@ describe("modules, lessons, reorder, file kind", () => {
     }
     expect(studyFileKindSchema.safeParse("audio").success).toBe(false)
   })
+})
+
+describe("studyTopicCreateSchema", () => {
+  const parse = (body: object) => studyTopicCreateSchema.safeParse(body)
+  it("cleans the spacing, and an area left out is none", () => {
+    expect(parse({ title: "  Hamstring \n  strain " }).data).toEqual({ title: "Hamstring strain", body_area: null })
+    expect(parse({ title: "x", body_area: "hip" }).data).toEqual({ title: "x", body_area: "hip" })
+  })
+  it("counts the 120 characters after cleaning", () => {
+    expect(parse({ title: ` ${"a".repeat(120)}   ` }).success).toBe(true)
+    expect(parse({ title: "a".repeat(121) }).success).toBe(false)
+  })
+  it.each([[{ title: "  " }], [{}], [{ title: "x", body_area: "calf" }], [{ title: "x", body_area: "" }]])(
+    "refuses %j",
+    (body) => {
+      expect(parse(body).success).toBe(false)
+    },
+  )
 })
