@@ -1,0 +1,66 @@
+// components/admin/study/ReportBody.tsx — a report's words, the same on the Report tab and on paper: modules, their
+// chapters, then the text. Only how sources look is up to the page. No heading is left alone at the foot of a printed
+// page, and no paragraph's sources go over to the next one.
+import type { ReactNode } from "react"
+import { HEADINGS } from "@/components/admin/study/WriteUpPanel"
+import type { OverviewSource } from "@/lib/study/overview-view"
+import type { ReportModuleView } from "@/lib/study/report-view"
+
+export function ReportBody({
+  modules,
+  anchor,
+  sources,
+}: {
+  modules: ReportModuleView[]
+  /** The id a link to a module goes to. */
+  anchor?: (id: string) => string
+  sources: (sources: OverviewSource[]) => ReactNode
+}) {
+  return modules.map((m) => (
+    <section key={m.id} className="mt-8 border-t border-border pt-6 wrap-anywhere first:mt-0">
+      {/* Below the bar at the top of the page when a link jumps here. */}
+      <h3 id={anchor?.(m.id)} className="scroll-mt-24 text-xl font-semibold break-after-avoid text-primary">
+        {m.title}
+      </h3>
+      {!m.chapters.length && (
+        <p className="mt-2 text-muted-foreground">Nothing in this module could be backed up by its files.</p>
+      )}
+      {m.chapters.map((chapter, i) => (
+        <section key={i} className="mt-6">
+          <h4 className="text-lg font-semibold break-after-avoid text-primary">{chapter.title}</h4>
+          {chapter.sections.map((s) => (
+            <div key={s.key} className="mt-4">
+              <h5 className="font-medium break-after-avoid text-primary">{HEADINGS[s.key] ?? s.key}</h5>
+              {s.key === "teaching" ? (
+                <div className="mt-2 space-y-4">
+                  {s.lines.map((paragraph, n) => (
+                    <Cited key={n} text={paragraph.text}>
+                      {sources(paragraph.sources)}
+                    </Cited>
+                  ))}
+                </div>
+              ) : (
+                <ul className="mt-2 list-disc space-y-3 pl-5">
+                  {s.lines.map((line, n) => (
+                    <li key={n}>
+                      <Cited text={line.text}>{sources(line.sources)}</Cited>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ))}
+        </section>
+      ))}
+    </section>
+  ))
+}
+
+function Cited({ text, children }: { text: string; children: ReactNode }) {
+  return (
+    <div className="space-y-1 print:break-inside-avoid">
+      <p>{text}</p>
+      {children}
+    </div>
+  )
+}

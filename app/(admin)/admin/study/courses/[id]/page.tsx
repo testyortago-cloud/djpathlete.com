@@ -8,7 +8,7 @@ import { listStudyModules } from "@/lib/db/study-modules"
 import { listStudyLessonsForCourse } from "@/lib/db/study-lessons"
 import { listStudyFiles } from "@/lib/db/study-files"
 import { listStudyPassageIds } from "@/lib/db/study-chunks"
-import { getStudyOutput, resolveStudySources } from "@/lib/db/study-outputs"
+import { getStudyOutput, resolveStudySources, type StudyOutputStatus } from "@/lib/db/study-outputs"
 import { CourseHeader } from "@/components/admin/study/CourseHeader"
 import { CourseOverview } from "@/components/admin/study/CourseOverview"
 import { CourseStructure } from "@/components/admin/study/CourseStructure"
@@ -17,6 +17,7 @@ import { toStudyFileView } from "@/lib/study/file-view"
 import { overviewChanges } from "@/lib/study/overview-changes"
 import { groupPassages } from "@/lib/study/overview-plan"
 import { citedIds, toOverviewView } from "@/lib/study/overview-view"
+import { toReportView } from "@/lib/study/report-view"
 import { processRefusal } from "@/lib/study/start-processing"
 import { createServiceRoleClient } from "@/lib/supabase"
 
@@ -30,22 +31,23 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
   const { businessId } = await resolveAdminTenant()
   const course = await getStudyCourse(businessId, id)
   if (!course) notFound()
-  const [modules, lessons, files, output] = await Promise.all([
+  const [modules, lessons, files, output, reportOutput] = await Promise.all([
     listStudyModules(businessId, id),
     listStudyLessonsForCourse(businessId, id),
     listStudyFiles(businessId, id),
     getStudyOutput(businessId, id, "overview"),
+    getStudyOutput(businessId, id, "report"),
   ])
   // While a new one is being written the page refreshes every 5 s and shows no notice, so there is nothing to compare.
-  const made = output?.status === "ready" || output?.status === "failed" ? output.content : null
-  const [sources, passages] = await Promise.all([
+  const madeIn = <C,>(row: { status: StudyOutputStatus; content: C | null } | null) =>
+    row?.status === "ready" || row?.status === "failed" ? row.content : null
+  const [made, madeReport] = [madeIn(output), madeIn(reportOutput)]
+  const [sources, reportSources, passages] = await Promise.all([
     resolveStudySources(businessId, citedIds(output?.content ?? null)),
-    made ? listStudyPassageIds(createServiceRoleClient(), businessId, id) : [],
+    resolveStudySources(businessId, citedIds(reportOutput?.content ?? null)),
+    made || madeReport ? listStudyPassageIds(createServiceRoleClient(), businessId, id) : [],
   ])
-  const overview = output && toOverviewView(output, sources)
-  const changes = made
-    ? overviewChanges(made.modules, groupPassages({ modules, lessons, files }, passages), modules)
-    : []
+  const now = groupPassages({ modules, lessons, files }, passages)
 
   return (
     <div className="space-y-6">
@@ -54,7 +56,13 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
         fileCount={files.length}
         readableCount={files.filter((f) => !processRefusal(f)).length}
       />
-      <CourseOverview courseId={course.id} overview={overview} changes={changes} />
+      <CourseOverview
+        courseId={course.id}
+        overview={output && toOverviewView(output, sources)}
+        changes={made ? overviewChanges(made.modules, now, modules) : []}
+        report={reportOutput && toReportView(reportOutput, reportSources)}
+        reportChanges={madeReport ? overviewChanges(madeReport.modules, now, modules) : []}
+      />
       <CourseStructure
         courseId={course.id}
         modules={modules.map(({ id, title }) => ({ id, title }))}

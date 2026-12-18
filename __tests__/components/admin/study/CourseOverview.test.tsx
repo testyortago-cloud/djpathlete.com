@@ -11,6 +11,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }))
 import { CourseOverview } from "@/components/admin/study/CourseOverview"
 import type { OverviewChange } from "@/lib/study/overview-changes"
 import type { OverviewView } from "@/lib/study/overview-view"
+import type { ReportView } from "@/lib/study/report-view"
 
 const URL = "/api/admin/study/courses/c1/generate"
 const line = (text: string, label = "a.pdf, page 4", href: string | null = "/files/f1?page=4") => ({
@@ -36,7 +37,7 @@ const finished: NonNullable<OverviewView["finished"]> = {
 }
 const view = (extra: Partial<OverviewView> = {}): OverviewView => ({ state: "ready", reason: null, finished, ...extra })
 const show = (overview: OverviewView | null, changes: OverviewChange[] = []) =>
-  render(<CourseOverview courseId="c1" overview={overview} changes={changes} />)
+  render(<CourseOverview courseId="c1" overview={overview} changes={changes} report={null} reportChanges={[]} />)
 
 function stubFetch(cost: object, postReply: Response = new Response("{}")) {
   const calls: { method: string; url: string; body: unknown }[] = []
@@ -145,7 +146,7 @@ describe("CourseOverview", () => {
     expect(screen.queryByRole("button")).toBeNull()
     act(() => void vi.advanceTimersByTime(10_000))
     expect(refresh).toHaveBeenCalledTimes(2)
-    rerender(<CourseOverview courseId="c1" overview={view()} changes={[]} />)
+    rerender(<CourseOverview courseId="c1" overview={view()} changes={[]} report={null} reportChanges={[]} />)
     act(() => void vi.advanceTimersByTime(10_000))
     expect(refresh).toHaveBeenCalledTimes(2)
   })
@@ -288,7 +289,9 @@ describe("a picture when a new overview arrives", () => {
   it("stays with its own point: a failed one does not hide another, an open one does not become another", () => {
     const { rerender } = show(withPoints(first, second))
     const arrive = (...lines: ReturnType<typeof point>[]) =>
-      rerender(<CourseOverview courseId="c1" overview={withPoints(...lines)} changes={[]} />)
+      rerender(
+        <CourseOverview courseId="c1" overview={withPoints(...lines)} changes={[]} report={null} reportChanges={[]} />,
+      )
     fireEvent.error(screen.getByRole("button", { name: "Enlarge: a.pdf, page 1" }).querySelector("img")!)
     expect(pictures()).toEqual(["Enlarge: a.pdf, page 2"])
 
@@ -318,11 +321,10 @@ describe("the switch", () => {
   // Radix opens a tab on mouse down.
   const open = (name: string) => fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0 })
   const SOON = {
-    Report: "Coming soon: a longer write-up to read from start to finish.",
     Listen: "Coming soon: the course read aloud, to listen to in the car.",
   }
 
-  it("opens on Overview, and the two still to come say so", () => {
+  it("opens on Overview, and the one still to come says so", () => {
     show(view())
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Report", "Listen", "Slides"])
     expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Overview")
@@ -413,6 +415,107 @@ describe("when the files have changed since it was made", () => {
     expect(screen.queryByText(NOTICE)).toBeNull()
     openSlides()
     expect(screen.getByRole("tabpanel").textContent).not.toBe("")
+    expect(screen.queryByText(NOTICE)).toBeNull()
+  })
+})
+
+describe("the Report tab", () => {
+  const NOTICE = "Your files have changed since this was made."
+  const report: NonNullable<ReportView["finished"]> = {
+    madeOn: "18 Dec 2026",
+    droppedLines: 1,
+    unreadFiles: 0,
+    modules: [
+      {
+        id: "m1",
+        title: "Module 1",
+        chapters: [
+          {
+            title: "Neck",
+            sections: [
+              { key: "teaching", lines: [line("First. Second.")] },
+              { key: "tests_and_exercises", lines: [line("Chin tuck."), line("Old test.", "Source removed", null)] },
+            ],
+          },
+        ],
+      },
+      { id: "none", title: "Other files", chapters: [] },
+    ],
+  }
+  const reportView = (extra: Partial<ReportView> = {}): ReportView => ({
+    state: "ready",
+    reason: null,
+    finished: report,
+    ...extra,
+  })
+  const changed: OverviewChange[] = [{ change: "changed", title: "Neck module" }]
+  const open = (name: string) => fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0 })
+  function showReport(made: ReportView | null, reportChanges: OverviewChange[] = []) {
+    render(<CourseOverview courseId="c1" overview={view()} changes={[]} report={made} reportChanges={reportChanges} />)
+    open("Report")
+    return screen.getByRole("tabpanel")
+  }
+
+  it("with none yet: the cost is the report's own, and is accepted before anything starts", async () => {
+    const calls = stubFetch(COST)
+    expect(showReport(null).textContent).toContain("A longer write-up of every file")
+    press("Make report")
+    const dialog = within(screen.getByRole("dialog", { name: "Make report" }))
+    await dialog.findByText("This will cost about $0.08.")
+    press("Make report", dialog)
+    await waitFor(() => expect(refresh).toHaveBeenCalled())
+    expect(calls).toEqual([
+      { method: "GET", url: `${URL}?kind=report`, body: undefined },
+      { method: "POST", url: URL, body: { kind: "report", confirm: true, mode: "new", shownUsd: 0.08 } },
+    ])
+  })
+
+  it("while writing: says so, and the page refreshes", () => {
+    vi.useFakeTimers()
+    showReport(reportView({ state: "writing", finished: null }))
+    expect(screen.getByRole("status").textContent).toMatch(/^Writing the report\./)
+    act(() => void vi.advanceTimersByTime(5_000))
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("failed: the reason, Try again, and the old report still there", () => {
+    const panel = showReport(reportView({ state: "failed", reason: "The AI balance is empty." }))
+    expect(screen.getByRole("alert").textContent).toBe("The AI balance is empty.")
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy()
+    expect(panel.textContent).toContain("First. Second.")
+  })
+
+  it("ready: a contents list that jumps to each module, then modules, chapters and text with sources", () => {
+    const panel = showReport(reportView())
+    const contents = within(screen.getByRole("navigation", { name: "In this report" })).getAllByRole("link")
+    expect(contents.map((a) => a.textContent)).toEqual(["Module 1", "Other files"])
+    for (const a of contents) {
+      const target = document.getElementById(a.getAttribute("href")!.slice(1))
+      expect(target!.textContent).toBe(a.textContent)
+    }
+    expect(screen.getAllByRole("heading").map((h) => `${h.tagName} ${h.textContent}`)).toEqual([
+      "H2 Study this course",
+      "H3 Module 1",
+      "H4 Neck",
+      "H5 What it teaches",
+      "H5 Tests and exercises",
+      "H3 Other files",
+    ])
+    expect(screen.getByText("First. Second.").closest("li")).toBeNull()
+    expect(screen.getByText("Chin tuck.").closest("li")).toBeTruthy()
+    expect(within(panel).getAllByRole("link", { name: "a.pdf, page 4" })).toHaveLength(2)
+    expect(screen.getByText("Source removed").closest("a")).toBeNull()
+    expect(panel.querySelector("img")).toBeNull()
+    expect(panel.textContent).toContain("1 line was left out because your files did not back it up.")
+    expect(screen.getByRole("link", { name: "Save as PDF" }).getAttribute("href")).toBe(
+      "/admin/study/courses/c1/report/print",
+    )
+  })
+
+  it("says when the files have changed since the report was made, and not on the overview", () => {
+    expect(showReport(reportView(), changed).textContent).toContain(`${NOTICE}Changed: Neck module`)
+    expect(screen.getAllByRole("button", { name: "Make again" })).toHaveLength(1)
+    open("Overview")
     expect(screen.queryByText(NOTICE)).toBeNull()
   })
 })

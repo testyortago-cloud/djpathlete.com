@@ -29,7 +29,7 @@ const view = (...pages: number[]): OverviewView => ({
 const page = (overview: OverviewView | null) => (
   <>
     <input aria-label="Notes" />
-    <CourseOverview courseId="c1" overview={overview} changes={[]} />
+    <CourseOverview courseId="c1" overview={overview} changes={[]} report={null} reportChanges={[]} />
   </>
 )
 /** As a mouse does it: Radix opens on mouse down, the browser focuses the tab, then comes the click. */

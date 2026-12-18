@@ -3,8 +3,7 @@
 // components/admin/study/PrintSlides.tsx — the deck on paper, one slide per landscape page. The print box opens by itself
 // once every picture is in.
 import { useEffect, useRef, useState } from "react"
-import { Printer } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { PrintBar } from "@/components/admin/study/PrintBar"
 import type { Slide } from "@/lib/study/slide-deck"
 import { cn } from "@/lib/utils"
 
@@ -53,24 +52,14 @@ export function PrintSlides({ slides }: { slides: Slide[] }) {
     }
   }, [])
 
-  // After the render that says so, so that a picture that failed is off the page by then.
-  useEffect(() => {
-    if (ready) window.print()
-  }, [ready])
-
   return (
     <div>
       <style>{PAGE}</style>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <p role="status" className="text-sm text-muted-foreground">
-          {ready
-            ? "If the print box did not open, press the button. Choose “Save as PDF” in it, and “Landscape” if it asks."
-            : "Getting the pictures ready. The print box opens by itself."}
-        </p>
-        <Button onClick={() => window.print()}>
-          <Printer aria-hidden="true" /> Print or save as PDF
-        </Button>
-      </div>
+      <PrintBar
+        ready={ready}
+        waiting="Getting the pictures ready. The print box opens by itself."
+        hint="Choose “Save as PDF” in it, and “Landscape” if it asks."
+      />
       <div className="overflow-x-auto print:overflow-visible">
         <div ref={deck} className="print-document space-y-6 print:space-y-0">
           {slides.map((slide, i) => (

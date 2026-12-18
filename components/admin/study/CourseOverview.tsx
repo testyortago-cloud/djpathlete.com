@@ -1,14 +1,12 @@
 "use client"
 
-// components/admin/study/CourseOverview.tsx — the ways to study a course, at the top of its page. The overview: making
-// one (the cost is shown first, and nothing is sent before it is accepted), how the run is going, and the last finished
-// one, with the picture and the sources of each point, and whether the files have changed since. The slides, in
-// CourseSlides.tsx, are drawn from it. The other two are still to come.
-import { useEffect, useRef, useState, type ReactNode } from "react"
+// components/admin/study/CourseOverview.tsx — the ways to study a course, at the top of its page. The overview, with the
+// picture and the sources of each point; the report, in CourseReport.tsx; and the slides, in CourseSlides.tsx, drawn from
+// the overview. Making either of the first two, and how that is going, is in WriteUpPanel.tsx. Listen is still to come.
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { toast } from "sonner"
-import { FileText, GraduationCap, Headphones, Presentation, RotateCcw, ScrollText } from "lucide-react"
+import { FileText, GraduationCap, Headphones, Presentation, ScrollText } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -20,29 +18,19 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { CourseReport } from "@/components/admin/study/CourseReport"
 import { CourseSlides } from "@/components/admin/study/CourseSlides"
 import { SourceLinks } from "@/components/admin/study/SourceLinks"
-import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
+import { FilesChanged, HEADINGS, isOutOfDate, WriteUpPanel } from "@/components/admin/study/WriteUpPanel"
 import type { OverviewChange } from "@/lib/study/overview-changes"
 import type { OverviewView } from "@/lib/study/overview-view"
+import type { ReportView } from "@/lib/study/report-view"
 
 type Finished = NonNullable<OverviewView["finished"]>
 type Sections = Finished["course"]
 type Point = Sections[number]["lines"][number]
 
-const HEADINGS: Record<string, string> = {
-  key_ideas: "Key ideas",
-  tests_and_exercises: "Tests and exercises",
-  rules_of_thumb: "Rules of thumb",
-}
-
 const SOON = [
-  {
-    value: "report",
-    name: "Report",
-    icon: FileText,
-    text: "Coming soon: a longer write-up to read from start to finish.",
-  },
   {
     value: "listen",
     name: "Listen",
@@ -52,6 +40,7 @@ const SOON = [
 ]
 const TABS = [
   { value: "overview", name: "Overview", icon: ScrollText },
+  { value: "report", name: "Report", icon: FileText },
   ...SOON,
   { value: "slides", name: "Slides", icon: Presentation },
 ]
@@ -66,19 +55,23 @@ export function CourseOverview({
   courseId,
   overview,
   changes,
+  report,
+  reportChanges,
 }: {
   courseId: string
   overview: OverviewView | null
   /** What is different in the course's files since the finished overview was made. */
   changes: OverviewChange[]
+  report: ReportView | null
+  /** The same since the finished report was made. */
+  reportChanges: OverviewChange[]
 }) {
   const router = useRouter()
-  const [asking, setAsking] = useState(false)
   const overviewTab = useRef<HTMLButtonElement>(null)
   const deck = useRef<HTMLDivElement>(null)
-  const writing = overview?.state === "writing"
+  const writing = overview?.state === "writing" || report?.state === "writing"
 
-  // The same refresh as file reading: every 5 s while it is being written, then it stops.
+  // The same refresh as file reading: every 5 s while one is being written, then it stops.
   useEffect(() => {
     if (!writing) return
     const timer = setInterval(() => router.refresh(), 5000)
@@ -86,12 +79,6 @@ export function CourseOverview({
   }, [writing, router])
 
   const finished = overview?.finished ?? null
-  const outOfDate = finished !== null && !writing && changes.length > 0
-  const makeAgain = (
-    <Button variant="outline" size="sm" onClick={() => setAsking(true)}>
-      Make again
-    </Button>
-  )
   return (
     <section aria-labelledby="study-ways" className="rounded-xl border border-border bg-white shadow-sm">
       <Tabs defaultValue="overview" className="gap-0">
@@ -118,34 +105,28 @@ export function CourseOverview({
         </div>
 
         <TabsContent value="overview" className="space-y-6 px-6 py-4 text-sm">
-          {!overview && (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="max-w-2xl text-muted-foreground">
-                A short summary of each module and of the whole course. Every point links to the page or moment it came
-                from.
-              </p>
-              <Button size="sm" onClick={() => setAsking(true)}>
-                Make overview
-              </Button>
-            </div>
-          )}
-          {overview?.state === "ready" && !outOfDate && <div className="flex justify-end">{makeAgain}</div>}
-          {writing && (
-            <p role="status" className="rounded-lg bg-surface px-4 py-3">
-              Writing the overview. This takes a few minutes.
-            </p>
-          )}
-          {overview?.state === "failed" && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-error/10 px-4 py-3">
-              <p role="alert">{overview.reason}</p>
-              <Button variant="outline" size="sm" onClick={() => setAsking(true)}>
-                <RotateCcw className="size-4" /> Try again
-              </Button>
-            </div>
-          )}
-          {/* After a failed run, Try again is just above. */}
-          {outOfDate && <FilesChanged changes={changes}>{overview?.state === "ready" && makeAgain}</FilesChanged>}
-          {finished && <FinishedOverview overview={finished} />}
+          <WriteUpPanel
+            courseId={courseId}
+            kind="overview"
+            view={overview}
+            changes={changes}
+            intro="A short summary of each module and of the whole course. Every point links to the page or moment it came from."
+            writing="Writing the overview. This takes a few minutes."
+          >
+            {(finished) => <FinishedOverview overview={finished} />}
+          </WriteUpPanel>
+        </TabsContent>
+        <TabsContent value="report" className="space-y-6 px-6 py-4 text-sm">
+          <WriteUpPanel
+            courseId={courseId}
+            kind="report"
+            view={report}
+            changes={reportChanges}
+            intro="A longer write-up of every file, to read from start to finish. Every paragraph links to the page or moment it came from."
+            writing="Writing the report. This can take up to 25 minutes. You can leave this page."
+          >
+            {(finished) => <CourseReport courseId={courseId} modules={finished.modules} />}
+          </WriteUpPanel>
         </TabsContent>
         {SOON.map(({ value, text }) => (
           <TabsContent key={value} value={value} className="px-6 py-4 text-sm text-muted-foreground">
@@ -153,7 +134,7 @@ export function CourseOverview({
           </TabsContent>
         ))}
         <TabsContent value="slides" className="space-y-4 px-6 py-4 text-sm">
-          {outOfDate && (
+          {overview && isOutOfDate(overview, changes) && (
             <FilesChanged changes={changes}>
               <p>To bring the slides up to date, make the overview again on the Overview tab.</p>
             </FilesChanged>
@@ -167,122 +148,12 @@ export function CourseOverview({
           />
         </TabsContent>
       </Tabs>
-
-      {asking && (
-        <CostDialog
-          url={`${STUDY_API}/courses/${courseId}/generate`}
-          onClose={() => setAsking(false)}
-          onStarted={() => {
-            setAsking(false)
-            router.refresh() // the block now says "Writing…", which starts the 5 s refresh
-          }}
-        />
-      )}
     </section>
   )
 }
 
-type Cost = { estimate: { usd: number; label: string }; unreadFiles: number; resumes: boolean }
-
-/** Mounted only while open, so each opening asks for the cost afresh. */
-function CostDialog({ url, onClose, onStarted }: { url: string; onClose: () => void; onStarted: () => void }) {
-  const [cost, setCost] = useState<Cost | null>(null)
-  const [problem, setProblem] = useState<string | null>(null)
-  const [changed, setChanged] = useState<string | null>(null)
-  const [sending, setSending] = useState(false)
-
-  useEffect(() => {
-    let closed = false
-    studyApi<Cost>(`${url}?kind=overview`, "GET").then(
-      (c) => !closed && setCost(c),
-      (err) => !closed && setProblem(messageOf(err)),
-    )
-    return () => {
-      closed = true
-    }
-  }, [url])
-
-  async function start({ estimate, resumes }: Cost) {
-    setSending(true)
-    try {
-      const mode = resumes ? "resume" : "new"
-      await studyApi(url, "POST", { kind: "overview", confirm: true, mode, shownUsd: estimate.usd })
-    } catch (err) {
-      // It would cost more than was shown: nothing was started. Show the new cost and wait for another press.
-      const now = (err as { data?: Partial<Cost> | null }).data
-      if (now?.estimate) {
-        setCost(now as Cost)
-        setChanged(messageOf(err))
-        setSending(false)
-        return
-      }
-      toast.error(messageOf(err))
-    }
-    // Refused or not, the page shows how it stands now: already being written, or why it could not start.
-    onStarted()
-  }
-
-  const unread = cost?.unreadFiles ?? 0
-  return (
-    <Dialog open onOpenChange={(open) => !open && !sending && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Make overview</DialogTitle>
-          <DialogDescription>
-            {problem ?? (cost ? `This will cost ${cost.estimate.label}.` : "Working out the cost…")}
-          </DialogDescription>
-        </DialogHeader>
-        {changed && (
-          <p role="alert" className="rounded-lg bg-warning/10 px-4 py-3 text-sm">
-            {changed}
-          </p>
-        )}
-        {unread > 0 && (
-          <p className="text-sm">
-            {unread === 1
-              ? "1 file has not been read yet, so it will not be in it."
-              : `${unread} files have not been read yet, so they will not be in it.`}
-          </p>
-        )}
-        <DialogFooter>
-          <Button variant="outline" disabled={sending} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button disabled={sending || !cost} onClick={() => cost && void start(cost)}>
-            Make overview
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-const CHANGES: [OverviewChange["change"], string][] = [
-  ["changed", "Changed"],
-  ["new", "Not in it yet"],
-  ["gone", "No files ready in"],
-]
-
-/** A notice, not an error: what was made is still there to read. `children` is what to do about it. */
-function FilesChanged({ changes, children }: { changes: OverviewChange[]; children: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning/10 px-4 py-3">
-      <div className="min-w-0 space-y-1 wrap-anywhere">
-        <p className="font-medium">Your files have changed since this was made.</p>
-        <ul role="list">
-          {CHANGES.map(([change, label]) => {
-            const titles = changes.filter((c) => c.change === change).map((c) => c.title)
-            return titles.length > 0 && <li key={change}>{`${label}: ${titles.join(", ")}`}</li>
-          })}
-        </ul>
-      </div>
-      {children}
-    </div>
-  )
-}
-
 function FinishedOverview({ overview }: { overview: Finished }) {
-  const { course, modules, madeOn, droppedLines, unreadFiles } = overview
+  const { course, modules } = overview
   return (
     <>
       {course.length > 0 && (
@@ -301,13 +172,6 @@ function FinishedOverview({ overview }: { overview: Finished }) {
           )}
         </div>
       ))}
-      <p className="border-t border-border pt-4 text-xs text-muted-foreground">
-        Made on {madeOn}.
-        {droppedLines > 0 &&
-          ` ${droppedLines} ${droppedLines === 1 ? "line was" : "lines were"} left out because your files did not back ${droppedLines === 1 ? "it" : "them"} up.`}
-        {unreadFiles > 0 &&
-          ` ${unreadFiles} ${unreadFiles === 1 ? "file was" : "files were"} not read yet when this was made.`}
-      </p>
     </>
   )
 }
