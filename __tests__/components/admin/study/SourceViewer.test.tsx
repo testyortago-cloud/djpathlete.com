@@ -97,7 +97,15 @@ describe("SourceViewer", () => {
 
   it("?t= scrolls to the line covering that second", () => {
     render(<SourceViewer courseId={C} fileName="Talk" data={loom} initialPage={null} initialSecond={100} />)
-    expect(scrolled).toEqual(["t-12"])
+    expect(scrolled).toEqual(["line-1"])
+  })
+
+  it("two lines at the same second are both shown, with ids of their own", () => {
+    const twice = { ...loom, segments: [...loom.segments, { start: 250, end: 260, text: "Same second." }] }
+    render(<SourceViewer courseId={C} fileName="Talk" data={twice} initialPage={null} initialSecond={250} />)
+    const ids = screen.getAllByRole("listitem").map((l) => l.id)
+    expect(new Set(ids).size).toBe(4)
+    expect(scrolled).toEqual(["line-3"])
   })
 
   it("lineAt picks the last line starting at or before the second", () => {

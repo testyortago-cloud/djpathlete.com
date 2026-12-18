@@ -10,7 +10,8 @@ import type { StudyFilePages, StudySegment } from "@/lib/study/file-pages"
 import { formatLoomTime, loomAtUrl } from "@/lib/study/loom"
 
 const pageId = (n: number) => `page-${n}`
-const lineId = (start: number) => `t-${start}`
+/** By position, not by time: two lines can start at the same second. */
+const lineId = (index: number) => `line-${index}`
 
 /** The line playing at `second`: the last one starting at or before it. */
 export function lineAt(segments: StudySegment[], second: number): StudySegment | null {
@@ -44,11 +45,11 @@ export function SourceViewer({
   const isLoom = data?.file.kind === "loom"
   const segments = data?.segments ?? []
   const current = isLoom && initialSecond !== null ? lineAt(segments, initialSecond) : null
-  const currentStart = current?.start ?? null
+  const currentIndex = current ? segments.indexOf(current) : null
   useEffect(() => {
-    if (currentStart !== null) document.getElementById(lineId(currentStart))?.scrollIntoView({ block: "center" })
+    if (currentIndex !== null) document.getElementById(lineId(currentIndex))?.scrollIntoView({ block: "center" })
     else if (initialPage) document.getElementById(pageId(initialPage))?.scrollIntoView({ block: "start" })
-  }, [initialPage, currentStart])
+  }, [initialPage, currentIndex])
 
   const pages = data?.pages ?? []
   const sections = data?.sections ?? []
@@ -156,12 +157,12 @@ export function SourceViewer({
           aria-label="Transcript"
           className="divide-y divide-border rounded-xl border border-border bg-white shadow-sm"
         >
-          {segments.map((s) => {
+          {segments.map((s, i) => {
             const at = loomAtUrl(data.file.source_url, s.start)
             return (
               <li
-                key={s.start}
-                id={lineId(s.start)}
+                key={i}
+                id={lineId(i)}
                 className={`flex scroll-mt-6 gap-4 px-4 py-3 text-sm ${s === current ? "bg-surface" : ""}`}
               >
                 {at ? (
