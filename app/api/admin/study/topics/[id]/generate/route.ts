@@ -70,8 +70,15 @@ export const POST = withAudit(
 
     const run = await claimStudyOutput(gate.businessId, { kind: "topic", topicId: id, mode, userId: gate.userId })
     if (!run) return conflict(resumes ? NOTHING_TO_CARRY_ON : ALREADY_RUNNING)
-    // Before it is sent: a page that could not be sent was still asked for.
-    if (topic.status === "suggested") await keepStudyTopic(gate.businessId, id)
+    // Before it is sent: a page that could not be sent was still asked for. The run is claimed by now, so it is sent
+    // even when this fails: left unsent, it would hold the page as "being written" for hours.
+    if (topic.status === "suggested") {
+      try {
+        await keepStudyTopic(gate.businessId, id)
+      } catch (err) {
+        console.error(`[study] topic ${id} could not be kept:`, err)
+      }
+    }
     const problem = await sendStudyOutput(gate.businessId, run)
     if (problem) return NextResponse.json({ error: problem }, { status: 502 })
     return NextResponse.json({ status: "queued" })

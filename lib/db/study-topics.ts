@@ -124,17 +124,22 @@ export async function addStudyTopic(
   return { topic: data as StudyTopic, result: "restored" }
 }
 
-/** Null when the topic is not in this business. */
+/**
+ * Only a suggestion is moved, so one that was removed a moment ago stays removed. Answers the topic when it is kept now,
+ * also when it was before; null when it was removed or is not in this business.
+ */
 export async function keepStudyTopic(businessId: string, id: string): Promise<StudyTopic | null> {
   const { data, error } = await getClient()
     .from("study_topics")
     .update({ status: "kept" })
     .eq("business_id", businessId)
     .eq("id", id)
+    .eq("status", "suggested")
     .select()
     .maybeSingle()
   if (error) fail("keepStudyTopic", error)
-  return (data as StudyTopic | null) ?? null
+  const topic = (data as StudyTopic | null) ?? (await getStudyTopic(businessId, id))
+  return topic?.status === "kept" ? topic : null
 }
 
 /** Deletes a typed topic, and marks a suggestion dismissed. Null when the topic is not in this business. */

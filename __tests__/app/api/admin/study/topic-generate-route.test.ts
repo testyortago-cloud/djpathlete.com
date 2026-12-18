@@ -143,6 +143,14 @@ describe("POST /topics/[id]/generate", () => {
     expect(keepMock.mock.calls).toEqual([[BIZ, ID]])
   })
 
+  it("sends the run even when the topic could not be kept, and logs it", async () => {
+    topicMock.mockResolvedValue({ id: ID, status: "suggested" })
+    keepMock.mockRejectedValue(new Error("database down"))
+    expect((await post()).status).toBe(200)
+    expect(enqueueMock.mock.calls).toEqual([[BIZ, "out-1", "run-1"]])
+    expect(vi.mocked(console.error).mock.calls.flat().map(String).join(" ")).toContain("database down")
+  })
+
   it.each([
     ["no confirm", { ...GO, confirm: undefined }],
     ["no mode", { ...GO, mode: undefined }],

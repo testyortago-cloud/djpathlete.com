@@ -139,8 +139,20 @@ describe("keep and remove", () => {
     expect(await keepStudyTopic(BIZ, ID)).toMatchObject({ id: ID })
     expect(firstArg(rec.queries[0], "update")).toEqual({ status: "kept" })
     expect(hasOp(rec.queries[0], "eq", "id", ID)).toBe(true)
+    expect(hasOp(rec.queries[0], "eq", "status", "suggested")).toBe(true)
     respond = () => ({ data: null, error: null })
     expect(await keepStudyTopic(BIZ, ID)).toBeNull()
+    expectAllScoped(rec.queries, BIZ)
+  })
+
+  it.each([
+    ["kept", true],
+    ["dismissed", false],
+  ])("changes nothing about one that is %s by now", async (status, answered) => {
+    respond = (q) => ({ data: firstArg(q, "update") ? null : row({ status }), error: null })
+    const topic = await keepStudyTopic(BIZ, ID)
+    expect(topic?.status).toBe(answered ? status : undefined)
+    expect(did("update").every((q) => hasOp(q, "eq", "status", "suggested"))).toBe(true)
     expectAllScoped(rec.queries, BIZ)
   })
 
