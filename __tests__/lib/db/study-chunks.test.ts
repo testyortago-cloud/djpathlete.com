@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from "vitest"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { createStudyRecorder, expectAllScoped, hasOp } from "../../helpers/study-recorder"
-import { countStudyChunksByFile, matchStudyChunks } from "@/lib/db/study-chunks"
+import { clearStudyChunksForFile, countStudyChunksByFile, matchStudyChunks } from "@/lib/db/study-chunks"
 
 const BIZ = "11111111-1111-1111-1111-111111111111"
 const COURSE = "00000000-0000-0000-0000-0000000000c1"
@@ -41,6 +41,24 @@ describe("matchStudyChunks", () => {
       }),
     ).rejects.toThrow(/nope/)
     expect(rpc.mock.calls[0][1]).toMatchObject({ p_areas: ["knee"], p_course_ids: [COURSE], p_limit: 5 })
+  })
+})
+
+describe("clearStudyChunksForFile", () => {
+  const FILE = "00000000-0000-0000-0000-0000000000f1"
+
+  it("deletes one file's passages, scoped by business and file", async () => {
+    const rec = createStudyRecorder(() => ({ data: null, error: null }))
+    await clearStudyChunksForFile(rec.client as unknown as SupabaseClient, BIZ, FILE)
+    expect(rec.queries).toHaveLength(1)
+    expectAllScoped(rec.queries, BIZ)
+    expect(hasOp(rec.queries[0], "delete")).toBe(true)
+    expect(hasOp(rec.queries[0], "eq", "file_id", FILE)).toBe(true)
+  })
+
+  it("throws on an error", async () => {
+    const rec = createStudyRecorder(() => ({ data: null, error: { message: "nope" } }))
+    await expect(clearStudyChunksForFile(rec.client as unknown as SupabaseClient, BIZ, FILE)).rejects.toThrow(/nope/)
   })
 })
 

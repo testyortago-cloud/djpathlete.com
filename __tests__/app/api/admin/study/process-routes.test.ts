@@ -18,6 +18,7 @@ const claimMock = vi.fn()
 const updateMock = vi.fn()
 const getCourseMock = vi.fn()
 const enqueueMock = vi.fn()
+const clearMock = vi.fn()
 
 vi.mock("@/lib/auth", async () => (await import("@/__tests__/helpers/study-route")).authModule())
 vi.mock("@/lib/permissions/guard", async () => (await import("@/__tests__/helpers/study-route")).guardModule())
@@ -31,6 +32,10 @@ vi.mock("@/lib/db/study-files", async (orig) => ({
   updateStudyFile: (...a: unknown[]) => updateMock(...a),
 }))
 vi.mock("@/lib/db/study-courses", () => ({ getStudyCourse: (...a: unknown[]) => getCourseMock(...a) }))
+vi.mock("@/lib/db/study-chunks", () => ({
+  clearStudyChunksForFile: (_db: unknown, ...a: unknown[]) => clearMock(...a),
+}))
+vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => ({}) }))
 vi.mock("@/lib/ai-task-queue", () => ({ enqueueStudyFileTask: (...a: unknown[]) => enqueueMock(...a) }))
 
 import { POST as processFile } from "@/app/api/admin/study/files/[id]/process/route"
@@ -215,6 +220,8 @@ describe("POST /courses/[id]/process", () => {
     expect(await res.json()).toEqual({ queued: 1, failed: 1 })
     expect(updateMock).toHaveBeenCalledWith(BIZ, ID, { status: "failed", status_reason: START_FAILED })
     expect(updateMock).toHaveBeenCalledTimes(1)
+    // Only the file that failed loses its passages.
+    expect(clearMock.mock.calls).toEqual([[BIZ, ID]])
   })
 
   it("502s when nothing could be enqueued", async () => {

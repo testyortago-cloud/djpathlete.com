@@ -473,14 +473,26 @@ describe("Reading files", () => {
       )
     })
 
-    it("ready: links to its source page, keeps Open in Loom, offers no paste", () => {
-      stubFetch(() => undefined)
+    it("ready: links to its source page, keeps Open in Loom, and Paste again replaces a wrong paste", async () => {
+      const calls = stubFetch(() => new Response(JSON.stringify({ status: "processing" }), { status: 200 }))
       render(<CourseStructure courseId={C} modules={[]} lessons={[]} files={[loomFile("a", { status: "ready" })]} />)
       expect(screen.getByRole("link", { name: "Talk a" }).getAttribute("href")).toBe(
         `/admin/study/courses/${C}/files/a`,
       )
       expect(screen.getByRole("link", { name: /Open in Loom/ })).toBeTruthy()
-      expect(screen.queryByRole("button", { name: /Paste/ })).toBeNull()
+      expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: "Paste again: Talk a" }))
+      const dialog = await screen.findByRole("dialog")
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "Transcript" }), {
+        target: { value: "0:00 A made-up line." },
+      })
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save and read" }))
+      await waitFor(() =>
+        expect(calls).toEqual([
+          { method: "PUT", url: "/api/admin/study/files/a/transcript", body: { text: "0:00 A made-up line." } },
+        ]),
+      )
+      await waitFor(() => expect(screen.getByText("Reading…")).toBeTruthy())
     })
   })
 

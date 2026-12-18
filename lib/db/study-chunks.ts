@@ -1,5 +1,5 @@
 // lib/db/study-chunks.ts — Study passages (migration 00306). Written only by functions/src/study/index-file.ts;
-// read here. Every call carries the business: the RPC filters on it first, and the count filters on it too.
+// read here, and cleared here when a file could not be sent to be read. Every call carries the business: the RPC filters on it first, and the count filters on it too.
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { StudyBodyArea } from "@/lib/study/body-areas"
 
@@ -45,6 +45,16 @@ export async function matchStudyChunks(
   })
   if (error) throw new Error(`[study] passage search failed: ${error.message}`)
   return (data ?? []) as StudyChunkMatch[]
+}
+
+/** TWIN of clearStudyChunks in functions/src/study/index-file.ts. Removes one file's passages. */
+export async function clearStudyChunksForFile(
+  supabase: SupabaseClient,
+  businessId: string,
+  fileId: string,
+): Promise<void> {
+  const { error } = await supabase.from("study_chunks").delete().eq("business_id", businessId).eq("file_id", fileId)
+  if (error) throw new Error(`[study] could not clear passages of file ${fileId}: ${error.message}`)
 }
 
 /** Passages per file in one course: { fileId: count }. A file with none is absent. */

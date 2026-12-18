@@ -6,6 +6,7 @@ const getFileMock = vi.fn()
 const claimMock = vi.fn()
 const updateMock = vi.fn()
 const enqueueMock = vi.fn()
+const clearMock = vi.fn()
 const saveMock = vi.fn()
 
 vi.mock("@/lib/auth", async () => (await import("@/__tests__/helpers/study-route")).authModule())
@@ -18,6 +19,10 @@ vi.mock("@/lib/db/study-files", async (orig) => ({
   claimStudyFilesForProcessing: (...a: unknown[]) => claimMock(...a),
   updateStudyFile: (...a: unknown[]) => updateMock(...a),
 }))
+vi.mock("@/lib/db/study-chunks", () => ({
+  clearStudyChunksForFile: (_db: unknown, ...a: unknown[]) => clearMock(...a),
+}))
+vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => ({}) }))
 vi.mock("@/lib/ai-task-queue", () => ({ enqueueStudyFileTask: (...a: unknown[]) => enqueueMock(...a) }))
 vi.mock("@/lib/firebase-admin", () => ({
   getAdminStorage: () => ({
@@ -101,12 +106,6 @@ describe("PUT /files/[id]/transcript", () => {
     expect((await put({ text: "a".repeat(200_000) })).status).toBe(200)
   })
 
-  it("409s a Loom being read right now, without replacing its transcript", async () => {
-    getFileMock.mockResolvedValue(loom({ status: "processing" }))
-    expect((await put()).status).toBe(409)
-    expect(saveMock).not.toHaveBeenCalled()
-  })
-
   it("200: saves the trimmed text at the path built from the row, claims, enqueues and audits", async () => {
     const res = await put({ text: `\n  ${TEXT}  \n` })
     expect(res.status).toBe(200)
@@ -116,7 +115,9 @@ describe("PUT /files/[id]/transcript", () => {
       resumable: false,
     })
     expect(claimMock).toHaveBeenCalledWith(BIZ, [ID], ["uploaded", "failed", "unreadable", "ready"])
-    expect(saveMock.mock.invocationCallOrder[0]).toBeLessThan(claimMock.mock.invocationCallOrder[0])
+    // Claim, save, queue: in that order.
+    const order = [claimMock, saveMock, enqueueMock].map((m) => m.mock.invocationCallOrder[0])
+    expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(enqueueMock).toHaveBeenCalledWith(BIZ, ID)
     expect(auditFor("study.loom_transcript_saved")).toMatchObject({
       outcome: "success",
@@ -124,9 +125,12 @@ describe("PUT /files/[id]/transcript", () => {
     })
   })
 
-  it("409s when the claim moved nothing (another read started in between)", async () => {
+  it("409s when the claim is refused (being read, or another paste got there first), writing nothing to Storage", async () => {
     claimMock.mockResolvedValue([])
     expect((await put()).status).toBe(409)
+    expect(saveMock).not.toHaveBeenCalled()
+    expect(updateMock).not.toHaveBeenCalled()
+    expect(clearMock).not.toHaveBeenCalled()
     expect(enqueueMock).not.toHaveBeenCalled()
   })
 
@@ -135,5 +139,34 @@ describe("PUT /files/[id]/transcript", () => {
     const res = await put()
     expect(res.status).toBe(502)
     expect(await errorOf(res)).toBe("We couldn't start reading this file. Press Try again.")
+  })
+
+  it("a ready Loom whose new paste cannot be queued ends failed, with its old passages cleared", async () => {
+    getFileMock.mockResolvedValue(loom({ status: "ready" }))
+    enqueueMock.mockRejectedValue(new Error("queue down"))
+    expect((await put()).status).toBe(502)
+    expect(clearMock.mock.calls).toEqual([[BIZ, ID]])
+    expect(updateMock).toHaveBeenCalledWith(BIZ, ID, {
+      status: "failed",
+      status_reason: "We couldn't start reading this file. Press Try again.",
+    })
+  })
+
+  it("a save that fails after the claim ends the file failed with a plain reason, and queues nothing", async () => {
+    saveMock.mockRejectedValue(new Error("storage down"))
+    const res = await put()
+    const reason = "We couldn't save the transcript. Paste it again."
+    expect(res.status).toBe(502)
+    expect(await errorOf(res)).toBe(reason)
+    expect(updateMock).toHaveBeenCalledWith(BIZ, ID, { status: "failed", status_reason: reason })
+    expect(clearMock.mock.calls).toEqual([[BIZ, ID]])
+    expect(enqueueMock).not.toHaveBeenCalled()
+  })
+
+  it("is still marked failed when its passages cannot be cleared", async () => {
+    clearMock.mockRejectedValue(new Error("db down"))
+    enqueueMock.mockRejectedValue(new Error("queue down"))
+    expect((await put()).status).toBe(502)
+    expect(updateMock).toHaveBeenCalledTimes(1)
   })
 })

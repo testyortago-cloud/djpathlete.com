@@ -394,7 +394,7 @@ function FileRow({
     ? null
     : file.status === "uploaded"
       ? "Paste the transcript"
-      : failed
+      : failed || file.status === "ready"
         ? "Paste again"
         : null
   const Icon = KIND_ICON[file.kind] ?? FileIcon

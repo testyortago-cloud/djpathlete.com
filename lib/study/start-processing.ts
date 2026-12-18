@@ -1,7 +1,9 @@
 // lib/study/start-processing.ts — what the two "read" routes share: which files may be sent, and sending the
 // ones already claimed (claimStudyFilesForProcessing) to the studyProcessFileTask queue.
 import { enqueueStudyFileTask } from "@/lib/ai-task-queue"
+import { clearStudyChunksForFile } from "@/lib/db/study-chunks"
 import { STUDY_READABLE_FROM, updateStudyFile, type StudyFile } from "@/lib/db/study-files"
+import { createServiceRoleClient } from "@/lib/supabase"
 
 export const START_FAILED = "We couldn't start reading this file. Press Try again."
 
@@ -30,6 +32,26 @@ export function processRefusal(file: Pick<StudyFile, "kind" | "status">): string
   return null
 }
 
+/**
+ * A claimed file that never reached the queue goes to "failed" with a plain reason, and loses the passages of an
+ * earlier reading (a ready Loom pasted again has some): a failed file is not searchable. Each step has its own catch:
+ * one failing must not stop the other, nor the rest of the files being sent. A file left "processing" here is never
+ * started, so the reaper fails it after 6 hours.
+ */
+export async function failClaimedFile(businessId: string, id: string, reason: string): Promise<void> {
+  // Passages first: once the file is "failed", Try again could already be writing new ones.
+  try {
+    await clearStudyChunksForFile(createServiceRoleClient(), businessId, id)
+  } catch (err) {
+    console.error(`[study] could not clear passages of file ${id}`, err)
+  }
+  try {
+    await updateStudyFile(businessId, id, { status: "failed", status_reason: reason })
+  } catch (err) {
+    console.error(`[study] could not mark file ${id} failed`, err)
+  }
+}
+
 /** Enqueue each claimed file. One that cannot be queued goes back to "failed" with a plain reason. */
 export async function sendClaimedFiles(businessId: string, ids: string[]): Promise<{ queued: number; failed: number }> {
   if (pointsAtDevClone()) {
@@ -43,11 +65,7 @@ export async function sendClaimedFiles(businessId: string, ids: string[]): Promi
     } catch (err) {
       failed++
       console.error(`[study] could not enqueue file ${id}`, err)
-      // Its own catch: one failed reset must not stop the rest being sent. A file left "processing" here is never
-      // started, so the reaper fails it with the same reason after 6 hours.
-      await updateStudyFile(businessId, id, { status: "failed", status_reason: START_FAILED }).catch((e: unknown) =>
-        console.error(`[study] could not mark file ${id} failed`, e),
-      )
+      await failClaimedFile(businessId, id, START_FAILED)
     }
   }
   return { queued: ids.length - failed, failed }
