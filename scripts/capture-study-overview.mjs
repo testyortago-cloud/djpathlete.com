@@ -3,6 +3,10 @@
 //   npm run dev        # port 3050, from the study worktree
 //   node scripts/capture-study-overview.mjs cost     # P3.2: a course with no overview yet, and the box with the cost
 //   node scripts/capture-study-overview.mjs switch   # P3.3: the switch on Overview and on Listen, wide and on a phone
+//   node scripts/capture-study-overview.mjs finished # P3.5: a finished overview, a picture shown large, and a phone
+//
+// "cost" and "switch" need a course with no overview yet; "finished" needs one that has been made. STUDY_COURSE=<id>
+// picks another course.
 //
 // LIGHT ONLY (admin). DEV CLONE ONLY. Read-only: opens the box and presses Cancel; it can start nothing.
 
@@ -14,7 +18,9 @@ import { annotate } from "./_annotate-lib.mjs"
 const DEV_REF = "anjvztjiokcgiyhobknq"
 const APP = process.env.APP ?? "http://localhost:3050"
 const SHOTS = process.argv[2]
-if (!["cost", "switch"].includes(SHOTS)) throw new Error('Say which shots: "cost" or "switch"')
+if (!["cost", "switch", "finished"].includes(SHOTS)) {
+  throw new Error('Say which shots: "cost", "switch" or "finished"')
+}
 const OUT = SHOTS === "cost" ? "screenshots/study-p3.2" : "screenshots/study-p3.3"
 const DSF = 2
 const BUSINESS = process.env.STUDY_BUSINESS ?? "95ea4120-dc97-4faf-a0f3-20eb7f9959e5"
@@ -98,23 +104,25 @@ async function costShots(page, block, make) {
   console.log("  02 done (closed with Cancel, nothing started)")
 }
 
+/** Takes the page as it stands and burns the notes in. */
+async function shoot(page, file, opts) {
+  await page.mouse.move(4, 4)
+  await page.waitForTimeout(400)
+  const raw = `${OUT}/.raw-${file}`
+  await page.screenshot({ path: raw })
+  await annotate(raw, `${OUT}/${file}`, {
+    ...opts,
+    markers: await Promise.all(opts.markers.map((m) => markerOn(...m))),
+  })
+  console.log(`  ${file} done`)
+}
+
 async function switchShots(page, block, make) {
   const tab = (name) => block.getByRole("tab", { name })
-  const shoot = async (file, opts) => {
-    await page.mouse.move(4, 4)
-    await page.waitForTimeout(400)
-    const raw = `${OUT}/.raw-${file}`
-    await page.screenshot({ path: raw })
-    await annotate(raw, `${OUT}/${file}`, {
-      ...opts,
-      markers: await Promise.all(opts.markers.map((m) => markerOn(...m))),
-    })
-    console.log(`  ${file} done`)
-  }
   const soon = block.getByRole("tabpanel")
   const before = { before: true }
 
-  await shoot("01-switch-on-overview.png", {
+  await shoot(page, "01-switch-on-overview.png", {
     title: "Four ways to study a course",
     subtitle: "The open one is dark. Overview works now.",
     markers: [
@@ -124,7 +132,7 @@ async function switchShots(page, block, make) {
     ],
   })
   await tab("Listen").click()
-  await shoot("02-listen-coming-soon.png", {
+  await shoot(page, "02-listen-coming-soon.png", {
     title: "The other three are coming",
     subtitle: "Report, Listen and Slides each say what they will be.",
     markers: [
@@ -137,7 +145,7 @@ async function switchShots(page, block, make) {
   await tab("Overview").click()
   const phone = { scale: 1.5 }
   await block.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 110))
-  await shoot("03-phone-overview.png", {
+  await shoot(page, "03-phone-overview.png", {
     ...phone,
     title: "On a phone",
     subtitle: "Two by two, so every name fits.",
@@ -147,11 +155,74 @@ async function switchShots(page, block, make) {
     ],
   })
   await tab("Listen").click()
-  await shoot("04-phone-listen.png", {
+  await shoot(page, "04-phone-listen.png", {
     ...phone,
     title: "On a phone: Listen",
     subtitle: "Coming soon.",
     markers: [[tab("Listen"), "Listen is open now.", before]],
+  })
+}
+
+/** Every picture on the screen has loaded, so none is caught half drawn. */
+const picturesLoaded = (page) =>
+  page.waitForFunction(() =>
+    [...document.querySelectorAll("img")]
+      .filter((i) => {
+        const box = i.getBoundingClientRect()
+        return box.width > 0 && box.bottom > 0 && box.top < innerHeight
+      })
+      .every((i) => i.complete && i.naturalWidth > 0),
+  )
+
+async function finishedShots(page, block) {
+  const before = { before: true }
+  const toTop = (locator, gap) =>
+    locator.evaluate((el, gap) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - gap), gap)
+  const rows = block.getByRole("listitem")
+  const withPicture = rows.filter({ has: page.getByRole("button", { name: /^Enlarge/ }) })
+  const picture = withPicture.first().getByRole("button", { name: /^Enlarge/ })
+  const source = withPicture.first().getByRole("link").first()
+
+  await toTop(block, 90)
+  await picturesLoaded(page)
+  await shoot(page, "05-finished-overview.png", {
+    title: "A finished overview",
+    subtitle: "The whole course first, then each module.",
+    markers: [
+      [block.getByRole("heading", { name: "The whole course" }), "Starts with the whole course.", before],
+      [picture, "The picture the point came from. Press it to see it large.", before],
+      [source, "Opens the file it came from.", before],
+    ],
+  })
+
+  await picture.click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("link", { name: "Open the source" }).waitFor()
+  await picturesLoaded(page)
+  await shoot(page, "06-picture-large.png", {
+    title: "A picture, shown large",
+    subtitle: "Read it without leaving the overview.",
+    markers: [
+      [dialog.getByRole("heading"), "The file it came from.", before],
+      [dialog.locator("p").first(), "The point it belongs to.", before],
+      [dialog.getByRole("link", { name: "Open the source" }), "Opens that file in full."],
+    ],
+  })
+  await page.keyboard.press("Escape")
+  await dialog.waitFor({ state: "detached" })
+  await picture.blur() // closing with the keyboard leaves its focus ring on
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await toTop(block, 90)
+  await picturesLoaded(page)
+  await shoot(page, "07-phone-finished.png", {
+    scale: 1.5,
+    title: "On a phone",
+    subtitle: "The picture sits above its point.",
+    markers: [
+      [picture, "Press it to see it large.", before],
+      [source, "Opens the file it came from.", before],
+    ],
   })
 }
 
@@ -179,9 +250,21 @@ try {
   })
   const block = page.getByRole("region", { name: "Study this course" })
   const make = block.getByRole("button", { name: "Make overview" })
-  await make.waitFor()
-  if (SHOTS === "cost") await costShots(page, block, make)
-  else await switchShots(page, block, make)
+  const again = block.getByRole("button", { name: "Make again" })
+  // Whatever the course's state, its block is on the page; only then is a missing button an answer, not a slow page.
+  await block.getByRole("tab", { name: "Overview" }).waitFor({ timeout: 30000 })
+  if (SHOTS === "finished") {
+    if (!(await again.count())) throw new Error('"finished" needs a course whose overview is made. This one has none.')
+    await finishedShots(page, block)
+  } else {
+    if (!(await make.count())) {
+      throw new Error(
+        `"${SHOTS}" needs a course with no overview yet. This one has been started or made: set STUDY_COURSE to another.`,
+      )
+    }
+    if (SHOTS === "cost") await costShots(page, block, make)
+    else await switchShots(page, block, make)
+  }
 } finally {
   for (const f of readdirSync(OUT).filter((f) => f.startsWith(".raw-"))) rmSync(join(OUT, f), { force: true })
   await browser.close()
