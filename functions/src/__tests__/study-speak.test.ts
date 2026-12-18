@@ -47,10 +47,10 @@ afterEach(() => {
 describe("cutPieces", () => {
   const line = (n: number, w = "word") => Array(n).fill(w).join(" ")
 
-  it("cuts only between lines, at most 1,200 words each, and loses nothing", () => {
-    const lines = [line(700), line(500), line(1), line(1199), line(2)]
+  it("cuts only between lines, at most 1,000 words each, and loses nothing", () => {
+    const lines = [line(700), line(300), line(1), line(999), line(2)]
     const pieces = cutPieces(lines)
-    expect(pieces.map((p) => p.words)).toEqual([1200, 1200, 2])
+    expect(pieces.map((p) => p.words)).toEqual([1000, 1000, 2])
     expect(pieces.map((p) => p.text).join("\n\n")).toBe(lines.join("\n\n"))
   })
 
@@ -77,7 +77,7 @@ describe("speakPiece", () => {
   it.each([
     ["far too short", () => tone(3), 28],
     ["empty", () => Buffer.alloc(0), 1],
-    ["as long as the voice can go, so cut off", () => tone(655), 1200],
+    ["as long as the voice can go, so cut off", () => tone(655), 1000],
   ])("a piece that is %s throws, with what it cost", async (_name, wav, words) => {
     openRouter(wav())
     const err = await speak(words).catch((e) => e)

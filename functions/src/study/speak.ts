@@ -13,8 +13,8 @@ import { toFlac } from "./video-source.js"
  */
 export const VOICE = { model: "google/gemini-3.8-flash-tts", name: "Sulafat", usdPerSecond: 0.0136 / 60 }
 
-/** About 8 minutes of speech. An answer stops at 16,384 tokens, about 11 minutes. */
-export const PIECE_WORDS = 1_200
+/** An answer stops at 16,384 tokens, about 11 minutes. The slowest chapter heard so far (111 words a minute) says this many in 9. */
+export const PIECE_WORDS = 1_000
 /** An answer this long was stopped there, so its last lines are missing. */
 const CUT_OFF_SECONDS = 16_384 / 25 - 1
 
