@@ -6,8 +6,10 @@
 //   node scripts/capture-study-overview.mjs finished # P3.5: a finished overview, a picture shown large, and a phone
 //   node scripts/capture-study-overview.mjs slides   # P4.3: the Slides tab, a phone, and a printed page (needs pdftoppm)
 //   node scripts/capture-study-overview.mjs changed  # P4.4: the notice that the files have changed, wide and on a phone
+//   node scripts/capture-study-overview.mjs report   # P4.1: the Report tab, a chapter, a phone, and a printed page (needs pdftoppm)
 //
-// "cost" and "switch" need a course with no overview yet; "finished", "slides" and "changed" need one that has been made.
+// "cost" and "switch" need a course with no overview yet; "finished", "slides" and "changed" need one that has been made,
+// and "report" needs a finished report too.
 // STUDY_COURSE=<id> picks another course.
 //
 // LIGHT ONLY (admin). DEV CLONE ONLY. It can start nothing: it opens the box and presses Cancel. Read-only, except
@@ -22,12 +24,16 @@ import { annotate } from "./_annotate-lib.mjs"
 const DEV_REF = "anjvztjiokcgiyhobknq"
 const APP = process.env.APP ?? "http://localhost:3050"
 const SHOTS = process.argv[2]
-if (!["cost", "switch", "finished", "slides", "changed"].includes(SHOTS)) {
-  throw new Error('Say which shots: "cost", "switch", "finished", "slides" or "changed"')
+if (!["cost", "switch", "finished", "slides", "changed", "report"].includes(SHOTS)) {
+  throw new Error('Say which shots: "cost", "switch", "finished", "slides", "changed" or "report"')
 }
 const OUT =
-  { cost: "screenshots/study-p3.2", slides: "screenshots/study-p4.3", changed: "screenshots/study-p4.4" }[SHOTS] ??
-  "screenshots/study-p3.3"
+  {
+    cost: "screenshots/study-p3.2",
+    slides: "screenshots/study-p4.3",
+    changed: "screenshots/study-p4.4",
+    report: "screenshots/study-p4.1",
+  }[SHOTS] ?? "screenshots/study-p3.3"
 const DSF = 2
 const BUSINESS = process.env.STUDY_BUSINESS ?? "95ea4120-dc97-4faf-a0f3-20eb7f9959e5"
 const COURSE = process.env.STUDY_COURSE ?? "5fe59ad0-4e42-422e-baa7-dff9a0574ba8"
@@ -232,6 +238,28 @@ async function finishedShots(page, block) {
   })
 }
 
+/** One page of a print page's PDF, at 150 dots an inch, as .raw-page.png. */
+async function printedPage(page, what, n, paperSize) {
+  const paper = await page.context().newPage()
+  await paper.addInitScript(() => (window.print = () => (window.printAsked = true)))
+  await paper.goto(`${APP}/admin/study/courses/${COURSE}/${what}/print`, { waitUntil: "domcontentloaded" })
+  await paper.waitForFunction(() => window.printAsked, null, { timeout: 60000 })
+  const pdf = join(OUT, ".raw-print.pdf")
+  await paper.pdf({ path: pdf, ...paperSize })
+  execFileSync("pdftoppm", [
+    "-r",
+    "150",
+    "-f",
+    `${n}`,
+    "-l",
+    `${n}`,
+    "-singlefile",
+    "-png",
+    pdf,
+    join(OUT, ".raw-page"),
+  ])
+}
+
 async function slideShots(page, block) {
   const before = { before: true }
   const toTop = () => block.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 80))
@@ -284,14 +312,8 @@ async function slideShots(page, block) {
     ],
   })
 
-  const paper = await page.context().newPage()
-  await paper.addInitScript(() => (window.print = () => (window.printAsked = true)))
-  await paper.goto(`${APP}/admin/study/courses/${COURSE}/slides/print`, { waitUntil: "domcontentloaded" })
-  await paper.waitForFunction(() => window.printAsked, null, { timeout: 60000 })
-  const pdf = join(OUT, ".raw-deck.pdf")
-  await paper.pdf({ path: pdf, format: "Letter", landscape: true })
-  // Page 2, at 150 dots an inch: the first picture of the first module.
-  execFileSync("pdftoppm", ["-r", "150", "-f", "2", "-l", "2", "-singlefile", "-png", pdf, join(OUT, ".raw-page")])
+  // Page 2: the first picture of the first module.
+  await printedPage(page, "slides", 2, { format: "Letter", landscape: true })
   const inches = (x, y) => ({ x: x * 150, y: y * 150 })
   await annotate(join(OUT, ".raw-page.png"), `${OUT}/04-printed-page.png`, {
     title: "One printed page",
@@ -385,6 +407,69 @@ async function changedShots(page, block) {
   console.log("  moved back, and the notice is gone")
 }
 
+async function reportShots(page, block) {
+  const before = { before: true }
+  const toTop = (locator, gap) =>
+    locator.evaluate((el, gap) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - gap), gap)
+  await block.getByRole("tab", { name: "Report" }).click()
+  const panel = block.getByRole("tabpanel")
+  const contents = panel.getByRole("navigation", { name: "In this report" })
+  const heading = (level, n = 0) => panel.getByRole("heading", { level }).nth(n)
+
+  await toTop(block, 90)
+  await shoot(page, "01-report-top.png", {
+    title: "The report, to read from start to finish",
+    subtitle: "Each module of the course, then one chapter for each file.",
+    markers: [
+      [contents.getByRole("link").first(), "What is in it. Press a name to jump there.", before],
+      [panel.getByRole("link", { name: "Save as PDF" }), "Opens the report for printing, in a new tab.", before],
+      [panel.getByRole("button", { name: "Make again" }), "Writes it again. It shows the cost first.", before],
+      [heading(3), "A module, then its chapters.", before],
+    ],
+  })
+
+  // The second module's first chapter, reached by its link in the contents.
+  await contents.getByRole("link").nth(1).click()
+  const chapter = panel
+    .locator("section section")
+    .filter({ has: page.getByText("What it teaches") })
+    .nth(1)
+  await toTop(heading(3, 1), 100)
+  await shoot(page, "02-chapter.png", {
+    title: "One chapter",
+    subtitle: "Facts from the same page are joined into a paragraph.",
+    markers: [
+      [chapter.getByRole("heading", { level: 4 }), "The chapter is named after its file.", before],
+      [chapter.locator("p").first(), "A paragraph.", before],
+      [chapter.getByRole("link").first(), "Where it came from. Opens the file at that page.", before],
+    ],
+  })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await toTop(block, 90)
+  await shoot(page, "03-phone.png", {
+    scale: 1.5,
+    title: "On a phone",
+    subtitle: "The same report, one column.",
+    markers: [
+      [contents.getByRole("link").first(), "Press a name to jump there.", before],
+      [panel.getByRole("link", { name: "Save as PDF" }), "Opens the report for printing.", before],
+    ],
+  })
+
+  await printedPage(page, "report", 1, { preferCSSPageSize: false, format: "A4" })
+  const inches = (x, y) => ({ x: x * 150, y: y * 150 })
+  await annotate(join(OUT, ".raw-page.png"), `${OUT}/04-printed-page.png`, {
+    title: "The first printed page",
+    subtitle: "No menu and no buttons. Sources are plain words, so they can be read on paper.",
+    markers: [
+      { ...inches(0.45, 0.85), caption: "The course, and the day the report was made." },
+      { ...inches(0.45, 3.35), caption: "A paragraph, with its source under it." },
+    ],
+  })
+  console.log("  04-printed-page.png done")
+}
+
 const browser = await launchChromium()
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: DSF })
 mkdirSync(OUT, { recursive: true })
@@ -412,7 +497,9 @@ try {
   const again = block.getByRole("button", { name: "Make again" })
   // Whatever the course's state, its block is on the page; only then is a missing button an answer, not a slow page.
   await block.getByRole("tab", { name: "Overview" }).waitFor({ timeout: 30000 })
-  const shotsOfFinished = { finished: finishedShots, slides: slideShots, changed: changedShots }[SHOTS]
+  const shotsOfFinished = { finished: finishedShots, slides: slideShots, changed: changedShots, report: reportShots }[
+    SHOTS
+  ]
   if (shotsOfFinished) {
     if (!(await again.count())) throw new Error(`"${SHOTS}" needs a course whose overview is made. This one has none.`)
     await shotsOfFinished(page, block)
