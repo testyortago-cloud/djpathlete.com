@@ -74,7 +74,7 @@ const FIRST_SECTIONS: SectionSpec[] = [
   },
   {
     key: "hands_on",
-    about: `Hands-on options for the topic: massage, trigger point release, stretches and movements, only as the passages describe them, such as how one is done, its dose or when to use it. One thing per line, and every line names the option. Leave out an option when no passage says any of that about it. Up to ${LINE_LIMITS.hands_on} lines.`,
+    about: `Hands-on options for the topic: massage, trigger point release, stretches and movements, only as the passages describe them, such as how one is done, its dose or when to use it. One thing per line, and every line names the option. Leave out an option when no passage says any of that about it: its name alone, as on a slide with only a title, is not enough. Up to ${LINE_LIMITS.hands_on} lines.`,
   },
   {
     key: "refer",
@@ -103,6 +103,13 @@ const SECOND_SECTIONS: SectionSpec[] = [
 
 const MAX_ABOUT_WORDS = 10
 const goodName = (name: string) => /^\D+$/.test(name) && name.split(/\s+/).length <= MAX_ABOUT_WORDS
+
+/**
+ * A passage this short is a slide with only a title, such as an exercise's name, and the model does write lines from
+ * those. ponytail: a count of words; a real instruction of 8 words on a slide of its own is lost with them.
+ */
+const NAME_WORDS = 8
+const onlyNames = (text: string) => text.trim().split(/\s+/).length <= NAME_WORDS
 
 const samePassages = (a: TopicLine, b: TopicLine) =>
   a.cites.length === b.cites.length && a.cites.every((id) => b.cites.includes(id))
@@ -201,7 +208,9 @@ export function generateTopic(supabase: SupabaseClient, run: StudyRun, limitMs?:
     for (const key of ["summary", "hands_on", "refer"] as const) {
       for (const line of linesOf(first.sections, key)) {
         const parts = shared.get(line) ?? [line]
-        if (!parts.length) dropped++
+        const cites = parts.flatMap((p) => p.cites)
+        const said = key !== "hands_on" || !cites.every((id) => onlyNames(passagesById.get(id)!.text))
+        if (!parts.length || !said) dropped++
         else sections[parts.length > 1 && key !== "refer" ? "agree" : key].push(joined(parts))
       }
     }

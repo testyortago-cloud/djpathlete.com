@@ -61,7 +61,7 @@ function library(courses: number, { output = {}, passages = 2 }: { output?: Row;
         course_id: id,
         file_id: `f-${id}`,
         position,
-        text: `Passage ${position} of ${id}.`,
+        text: `Passage ${position} of ${id}. It says how it is done, and when.`,
         page_number: 1,
         start_seconds: null,
       })),
@@ -406,6 +406,27 @@ describe("where they differ", () => {
     ["answers twice", { verdicts: [{ line: 1, conflict: true }, { line: 1, conflict: false }] }], // prettier-ignore
   ])("leaves out one when the last check %s", async (_name, answer) => {
     expect(await differing([GOOD], { conflict: () => answer })).toMatchObject({ differ: [], dropped: 2 })
+  })
+})
+
+describe("hands-on options", () => {
+  it("leaves out one whose passages hold only a name, and keeps one with a passage that says more", async () => {
+    const { client, row, tables } = library(1, { passages: 3 })
+    const [one, two, how] = tables.study_chunks
+    one.text = "All Fours Belly Lift"
+    two.text = "All Fours Belly Lift\nw/Alternate Arm Lift"
+    how.text = "All Fours Belly Lift\n• Round the upper back and exhale fully, 5 breaths"
+    model({
+      first: {
+        summary: [line("It is easy to forget.", "P1")],
+        hands_on: [line("Belly lifts are options.", "P1", "P2"), line("Exhale fully in a belly lift.", "P1", "P3")],
+      },
+    })
+    expect(await generateTopic(client, RUN)).toBe("ready")
+    expect(texts(content(row).sections.hands_on)).toEqual(["Exhale fully in a belly lift."])
+    // Only there: a short slide can well be a fact.
+    expect(texts(content(row).sections.summary)).toEqual(["It is easy to forget."])
+    expect(row.dropped_lines).toBe(1)
   })
 })
 
