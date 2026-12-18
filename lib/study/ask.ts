@@ -86,7 +86,7 @@ const SECTIONS: SectionSpec[] = [
   {
     key: "answer",
     about:
-      "The answer to the question that was asked, the most direct point first. Up to 8 lines, fewer when fewer answer it. Leave out what is only related to the question.",
+      "The answer to the question that was asked, the most direct point first. Up to 8 lines, and no more than it takes to answer it. Leave out what is only related to the question, also details and measurements that he did not ask about.",
   },
 ]
 
