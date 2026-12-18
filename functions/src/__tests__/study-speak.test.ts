@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from "vitest"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -117,6 +117,53 @@ describe("speakPiece", () => {
     })
   })
 
+  describe("a request that was paid for but never arrived", () => {
+    /** Speech's headers arrive, then the body breaks off. */
+    const broken = (id: string) =>
+      new Response(new ReadableStream({ pull: (c) => c.error(new Error("broke off")) }), {
+        headers: { "x-generation-id": id },
+      })
+    const bills: Record<string, number> = { lost: 0.03, lost2: 0.02, good: 0.01 }
+    function answers(...speech: (() => Response)[]) {
+      fetchMock.mockImplementation(async (url: string) => {
+        const id = /generation\?id=(.*)/.exec(url)?.[1]
+        return id ? new Response(JSON.stringify({ data: { total_cost: bills[id] } })) : speech.shift()!()
+      })
+    }
+    const good = () => new Response(new Uint8Array(tone(3)), { headers: { "x-generation-id": "good" } })
+
+    it("is counted when the next try is good", async () => {
+      answers(() => broken("lost"), good)
+      expect((await speak(5)).costUsd).toBeCloseTo(0.04, 10)
+    })
+
+    it("is counted for every try when none is good", async () => {
+      answers(
+        () => broken("lost"),
+        () => broken("lost2"),
+      )
+      expect(costOfError(await speak(5).catch((e) => e))).toBeCloseTo(0.05, 10)
+    })
+
+    it("is logged, with a guess and how many, when not even its headers came", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {})
+      answers(() => {
+        throw new Error("no connection")
+      }, good)
+      expect((await speak(27)).costUsd).toBe(0.01)
+      expect(error.mock.calls).toEqual([
+        ["[study] 1 speech request(s) of 27 words got no answer and may be charged, about $0.00306"],
+      ])
+    })
+
+    it("a refusal is not counted as one", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {})
+      answers(() => new Response("busy", { status: 503 }), good)
+      expect((await speak(5)).costUsd).toBe(0.01)
+      expect(error).not.toHaveBeenCalled()
+    })
+  })
+
   it("a 402 throws at once, with its status", async () => {
     fetchMock.mockImplementation(async () => new Response("no credit", { status: 402 }))
     expect((await speak(5).catch((e) => e)).status).toBe(402)
@@ -124,18 +171,23 @@ describe("speakPiece", () => {
   })
 })
 
-it("joined pieces are as long as their lengths added up, in mono mp3", async () => {
+it("joined pieces are as long as their lengths and pauses added up, in mono mp3", async () => {
   const lengths = [2.37, 5.91, 1.04, 3.333]
-  const pieces: string[] = []
+  const pieces: { path: string; pause: number }[] = []
   let total = 0
   for (const [i, s] of lengths.entries()) {
     openRouter(tone(s))
     const path = join(dir, `p${i}.flac`)
     total += (await speakPiece({ text: "x", words: 1 }, path, signal)).seconds
-    pieces.push(path)
+    const pause = i === 1 ? 1 : 0
+    total += pause
+    pieces.push({ path, pause })
   }
   const mp3 = join(dir, "all.mp3")
   await joinSpeech(pieces, mp3)
+  const silences = ["-i", mp3, "-af", "silencedetect=n=-50dB:d=0.5", "-f", "null", "-"]
+  const { stderr } = spawnSync(ffmpegPath as unknown as string, silences, { encoding: "utf8" })
+  expect([...stderr.matchAll(/silence_start: ([\d.]+)/g)].map((m) => Math.round(Number(m[1]) * 10) / 10)).toEqual([8.3])
   expect((await probeVideo(mp3)).seconds).toBeCloseTo(total, 0)
   expect(Math.abs((await probeVideo(mp3)).seconds! - total)).toBeLessThan(0.1)
   expect(readFileSync(mp3).length / total).toBeGreaterThan(7_500) // 64 kbps is 8,000 bytes a second

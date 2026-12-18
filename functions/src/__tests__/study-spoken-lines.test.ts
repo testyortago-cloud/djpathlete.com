@@ -53,6 +53,12 @@ describe("keepsFacts", () => {
     ["Load the hip.", "Load the hip 3 times.", false],
     ["The left hip", "The right hip", false],
     ["The left hip", "The hip", false],
+    ["3 sets of 3 reps", "3 sets", false],
+    ["Hold 10 s, 10 reps", "Hold for 10 seconds", false],
+    ["3 sets of 3 reps", "3 sets of three reps", true],
+    ["Hold 10 s", "Hold for 10 seconds, then another 10", false],
+    ["1 set of 1 rep", "1 set", false],
+    ["Left knee bent, left foot flat", "Left knee bent, foot flat", false],
   ])("%s, said as %s: %s", (line, spoken, kept) => {
     expect(keepsFacts(line, spoken)).toBe(kept)
   })
@@ -80,7 +86,7 @@ describe("toSpokenLines", () => {
   })
 
   it.each([
-    ["a missing line", [GOOD[0]], [GOOD[0].text, "Hold ≤30 s."], 1],
+    ["a missing line", [GOOD[0]], LINES.map((l) => l.text), 2],
     ["an empty line", [GOOD[0], { line: 2, text: "  " }], [GOOD[0].text, "Hold ≤30 s."], 1],
     ["too many lines", [...GOOD, { line: 3, text: "More." }], LINES.map((l) => l.text), 2],
     ["one number twice", [GOOD[0], { ...GOOD[1], line: 1 }], LINES.map((l) => l.text), 2],
@@ -88,6 +94,17 @@ describe("toSpokenLines", () => {
   ])("%s falls back", async (_name, answer, lines, fallbacks) => {
     model(answer)
     expect(await speak()).toMatchObject({ lines, fallbacks })
+  })
+
+  it("two lines joined into one move every later line, so the whole chapter falls back", async () => {
+    const all = ["Warm up well.", "Load it slowly.", "Stop when it hurts.", "Rest well."]
+    const said = ["Warm up well.", "Load it slowly, and stop when it hurts.", "Rest well."]
+    model(said.map((text, i) => ({ line: i + 1, text })))
+    const out = await toSpokenLines(
+      all.map((text) => ({ text, cites: ["p1"] })),
+      passages,
+    )
+    expect(out).toMatchObject({ lines: all, fallbacks: 4 })
   })
 
   it("a line already right for the ear is not checked again, and is no fallback", async () => {

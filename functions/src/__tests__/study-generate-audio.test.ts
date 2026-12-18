@@ -17,6 +17,7 @@ import {
   AUDIO_FAILED,
   generateAudio,
   REPORT_FIRST,
+  UPLOAD_WAITS_MS,
   type AudioContent,
   type AudioDraft,
 } from "../study/generate-audio.js"
@@ -27,6 +28,7 @@ import { probeVideo } from "../study/video-source.js"
 import { BIZ, course, error402, reply, RUN, type Row } from "./study-write-up-fakes.js"
 
 COST_WAITS_MS.splice(0, COST_WAITS_MS.length, 0)
+UPLOAD_WAITS_MS.fill(0)
 const FOLDER = `study/${BIZ}/c1/audio/`
 const RUN_2 = { ...RUN, runToken: "run-2" }
 
@@ -188,8 +190,8 @@ describe("generateAudio", () => {
       writeFileSync(mp3, bucket.saves.get(audio_path)!.data)
       const real = (await probeVideo(mp3)).seconds!
       expect(Math.abs(seconds - real)).toBeLessThan(0.1)
-      // The three pieces last 2⅓, 2⅔ and 3 s, in whatever order they were asked for.
-      expect(seconds).toBeCloseTo(8, 1)
+      // The three pieces last 2⅓, 2⅔ and 3 s, in whatever order they were asked for, with a second between chapters.
+      expect(seconds).toBeCloseTo(10, 1)
     } finally {
       rmSync(dir, { recursive: true })
     }
@@ -197,7 +199,7 @@ describe("generateAudio", () => {
     let start = 0
     for (const c of chapters) {
       expect(c.start_seconds).toBeCloseTo(start, 1)
-      start += lengths.get(c.title)!
+      start += lengths.get(c.title)! + 1
     }
   })
 
@@ -227,7 +229,8 @@ describe("generateAudio", () => {
     tables.study_files.length = 0
     expect(await generateAudio(client, RUN)).toBe("ready")
     expect(contentOf(row).fallback_lines).toBe(1) // the other line came back as it was
-    expect(contentOf(row).chapters[0].lines[3].text).toBe("Test 1, 2×10.")
+    // The report's words, with only the symbol said.
+    expect(contentOf(row).chapters[0].lines[3].text).toBe("Test 1, 2 times 10.")
   })
 
   it.each([
@@ -329,6 +332,55 @@ describe("generateAudio", () => {
     expect(await generateAudio(client, RUN, 1_500)).toBe("failed")
     expect(row.error).toBe(WRITING_TOOK_TOO_LONG)
     expect(draftOf(row).chapters.flatMap((c) => c.pieces)).toHaveLength(1)
+    expect(row.cost_usd).toBeCloseTo(2 * 0.003 + 0.01, 10)
+    expect(vi.mocked(console.error).mock.calls.flat().join("\n")).toContain("1 speech request(s) of")
+  })
+
+  it("at the time limit, what is arriving is counted once each", async () => {
+    const { client, row } = audioOf([1, 2, 3].map((n) => chapter(n)))
+    voice(
+      (_n, _text, signal) =>
+        new Response(
+          new ReadableStream({
+            start: (c) => signal.addEventListener("abort", () => c.error(signal.reason), { once: true }),
+          }),
+          { headers: { "x-generation-id": "g" } },
+        ),
+    )
+    expect(await generateAudio(client, RUN, 1_000)).toBe("failed")
+    expect(row.error).toBe(WRITING_TOOK_TOO_LONG)
+    expect(row.cost_usd).toBeCloseTo(3 * (0.003 + 0.01), 10)
+  })
+
+  it.each([
+    [2, "ready"],
+    [3, "failed"],
+  ])("Storage refusing a paid piece %i times: %s, and it is never spoken twice", async (times, outcome) => {
+    const { client, row } = audioOf([chapter(1)])
+    const file = bucket.bucket.file
+    let left = times
+    bucket.bucket.file = (path, at) => {
+      const real = file(path, at)
+      const save: typeof real.save = async (...args) => {
+        if (path.includes("/pieces/") && left-- > 0) throw new Error("bucket busy")
+        return real.save(...args)
+      }
+      return { ...real, save }
+    }
+    expect(await generateAudio(client, RUN)).toBe(outcome)
+    expect(spoken).toHaveLength(1)
+    expect(row.cost_usd).toBeCloseTo(0.013, 10)
+  })
+
+  it("the tidy-up never touches a file that came after the list was made", async () => {
+    const next = `${FOLDER}pieces/run-2-aa.flac`
+    const { client } = audioOf([chapter(1)], {}, (q) => {
+      if (q.payload?.status === "ready") void bucket.bucket.file(next).save("next run")
+      return undefined
+    })
+    bucket.bucket.file(`${FOLDER}old.mp3`).save("old")
+    expect(await generateAudio(client, RUN)).toBe("ready")
+    expect(bucket.paths()).toEqual([next, `${FOLDER}run-1.mp3`])
   })
 
   it.each([

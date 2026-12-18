@@ -10,6 +10,7 @@ import type { ReportContent } from "./generate-report.js"
 import { loadPassages } from "./load-passages.js"
 import { studyBucket } from "./output.js"
 import { Replaced, runOutput, sourceHash, type Output, type StudyRun, type WriteUpOutcome } from "./run-write-up.js"
+import { sayUnits } from "./say-units.js"
 import { cutPieces, pieceHash, speakPiece, VOICE, type Piece } from "./speak.js"
 import { toSpokenLines } from "./spoken-lines.js"
 import { joinSpeech, probeVideo, withWorkDir } from "./video-source.js"
@@ -55,6 +56,12 @@ export const REPORT_FIRST = "Make the report first. The audio is made from it."
 export const AUDIO_FAILED = "Something went wrong making this audio. Press Try again."
 
 const AT_ONCE = 3
+/** Silence between two chapters, so a listener hears that a new one starts. */
+const CHAPTER_PAUSE_SECONDS = 1
+/** How far the joined file may be from the sum of its parts. Less than one pause, so a missing one is noticed. */
+const MAX_DRIFT_SECONDS = 0.5
+/** Before each further try of an upload. */
+export const UPLOAD_WAITS_MS = [500, 2_000]
 /** Said before a chapter's two lists. What it teaches comes straight after its title. */
 const JOINS: Record<string, string> = {
   tests_and_exercises: "Tests and exercises.",
@@ -89,7 +96,7 @@ function scriptOf({ title, sections }: AudioChapter, spoken: string[]): AudioLin
     heading(/[.!?]$/.test(title) ? title : `${title}.`),
     ...sections.flatMap((s) => [
       ...(JOINS[s.key] ? [heading(JOINS[s.key])] : []),
-      ...s.lines.map(({ cites }) => ({ text: rest.shift()!, cites })),
+      ...s.lines.map(({ cites }) => ({ text: sayUnits(rest.shift()!), cites })),
     ]),
   ]
 }
@@ -109,9 +116,11 @@ async function eachAtOnce<T>(items: T[], work: (item: T, i: number) => Promise<v
   }
   await Promise.all(Array.from({ length: AT_ONCE }, worker))
   if (failures.length) {
+    // Everything stopped by the time limit fails with one and the same error, which already carries all their costs.
+    const [first, ...others] = new Set(failures)
     throw addCost(
-      failures[0],
-      failures.slice(1).reduce((usd: number, err) => usd + costOfError(err), 0),
+      first,
+      others.reduce((usd: number, err) => usd + costOfError(err), 0),
     )
   }
 }
@@ -135,13 +144,28 @@ async function remove(path: string): Promise<void> {
   }
 }
 
-/** Everything the course's audio runs left behind, except the file in use: pieces, the audio before, a lost run's. */
-async function removeAllBut(folder: string, inUse: string): Promise<void> {
+/** Everything the course's audio runs left behind: pieces, the audio before, a lost run's. Empty when it cannot be read. */
+async function filesIn(folder: string): Promise<string[]> {
   try {
     const [files] = await studyBucket().getFiles({ prefix: folder })
-    await Promise.all(files.filter((f) => f.name !== inUse).map((f) => remove(f.name)))
+    return files.map((f) => f.name)
   } catch (err) {
-    console.error("[study] could not tidy the audio folder", folder, err)
+    console.error("[study] could not list the audio folder", folder, err)
+    return []
+  }
+}
+
+/** What is uploaded has been paid for, so one slip of Storage does not throw it away. */
+async function upload(path: string, bytes: Buffer, contentType: string): Promise<void> {
+  for (let tries = 0; ; tries++) {
+    try {
+      await studyBucket().file(path).save(bytes, { contentType, resumable: false })
+      return
+    } catch (err) {
+      if (tries >= UPLOAD_WAITS_MS.length) throw err
+      console.warn("[study] an audio file could not be saved, trying again", path, err)
+      await new Promise((resolve) => setTimeout(resolve, UPLOAD_WAITS_MS[tries]))
+    }
   }
 }
 
@@ -223,9 +247,7 @@ export function generateAudio(supabase: SupabaseClient, run: StudyRun, limitMs?:
           `[study] audio ${outputId}, piece ${i + 1} of ${pieces.length}: ${words} words, ${seconds.toFixed(1)} s, $${costUsd.toFixed(5)}`,
         )
         const path = `${folder}pieces/${runToken}-${hash.slice(0, 16)}.flac`
-        await studyBucket()
-          .file(path)
-          .save(await readFile(local(hash)), { contentType: "audio/flac", resumable: false })
+        await upload(path, await readFile(local(hash)), "audio/flac")
         spoken.set(hash, { hash, path, seconds, words })
         try {
           await save()
@@ -237,7 +259,8 @@ export function generateAudio(supabase: SupabaseClient, run: StudyRun, limitMs?:
       })
 
       let seconds = 0
-      const timed = chapters.map((c) => {
+      const timed = chapters.map((c, i) => {
+        if (i) seconds += CHAPTER_PAUSE_SECONDS
         const start_seconds = seconds
         for (const p of piecesOf(c)) seconds += spoken.get(p.hash)!.seconds
         return { title: c.title, start_seconds, lines: scriptOf(c, rewritten.get(c.source_hash)!.lines) }
@@ -245,19 +268,24 @@ export function generateAudio(supabase: SupabaseClient, run: StudyRun, limitMs?:
 
       const mp3 = join(dir, "audio.mp3")
       await joinSpeech(
-        chapters.flatMap(piecesOf).map((p) => local(p.hash)),
+        chapters.flatMap((c, i) =>
+          piecesOf(c).map((p, n, own) => ({
+            path: local(p.hash),
+            pause: n === own.length - 1 && i < chapters.length - 1 ? CHAPTER_PAUSE_SECONDS : 0,
+          })),
+        ),
         mp3,
         signal,
       )
       const whole = (await probeVideo(mp3, { signal })).seconds ?? 0
       // Never a file with a gap, or with chapters that point at the wrong place.
-      if (Math.abs(whole - seconds) > 1) {
-        throw new Error(`[study] the joined audio is ${whole} s, its pieces ${seconds} s`)
+      if (Math.abs(whole - seconds) > MAX_DRIFT_SECONDS) {
+        throw new Error(`[study] the joined audio is ${whole} s, its pieces and pauses ${seconds} s`)
       }
       const audio_path = `${folder}${runToken}.mp3`
-      await studyBucket()
-        .file(audio_path)
-        .save(await readFile(mp3), { contentType: "audio/mpeg", resumable: false })
+      // Listed while this run still holds the row, so no file of a later run can be among them.
+      const leftovers = await filesIn(folder)
+      await upload(audio_path, await readFile(mp3), "audio/mpeg")
       return {
         content: {
           audio_path,
@@ -267,7 +295,7 @@ export function generateAudio(supabase: SupabaseClient, run: StudyRun, limitMs?:
           fallback_lines: chapters.reduce((n, c) => n + rewritten.get(c.source_hash)!.fallback_lines, 0),
         },
         dropped: 0,
-        settled: (saved) => (saved ? removeAllBut(folder, audio_path) : remove(audio_path)),
+        settled: async (saved) => void (await Promise.all((saved ? leftovers : [audio_path]).map(remove))),
       }
     })
   }

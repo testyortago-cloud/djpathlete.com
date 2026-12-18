@@ -2,7 +2,7 @@
 import { rm, writeFile } from "node:fs/promises"
 import { OPENROUTER_BASE_URL } from "../ai/openrouter.js"
 import { addCost } from "./ask-model.js"
-import { askAudio, openRouterKey } from "./ask-audio.js"
+import { askAudio, openRouterKey, type FailedTry } from "./ask-audio.js"
 import { countWords } from "./output.js"
 import { sourceHash } from "./run-write-up.js"
 import { toFlac } from "./video-source.js"
@@ -64,8 +64,27 @@ async function billedCost(generationId: string | null): Promise<number | null> {
       // Asked again after the next wait.
     }
   }
-  console.warn("[study] OpenRouter did not say what a piece of speech cost; worked out from its length")
+  console.warn("[study] OpenRouter did not say what a piece of speech cost; worked out instead")
   return null
+}
+
+/**
+ * What was paid for speech that never arrived. A try with no headers has no name to look its bill up by: that one is
+ * only logged, since it may not have been charged.
+ */
+async function lostCost(failed: FailedTry[], words: number): Promise<number> {
+  const guess = speechCost((words / 120) * 60)
+  let usd = 0
+  for (const { generationId, refused } of failed) {
+    if (generationId && !refused) usd += (await billedCost(generationId)) ?? guess
+  }
+  const silent = failed.filter((f) => !f.generationId && !f.refused).length
+  if (silent) {
+    console.error(
+      `[study] ${silent} speech request(s) of ${words} words got no answer and may be charged, about $${(silent * guess).toFixed(5)}`,
+    )
+  }
+  return usd
 }
 
 /** Speaks one piece into `flacPath`. Throws when it is empty, far too short or cut off, with what it cost all the same. */
@@ -74,13 +93,16 @@ export async function speakPiece(
   flacPath: string,
   signal: AbortSignal,
 ): Promise<{ seconds: number; costUsd: number }> {
+  const failed: FailedTry[] = []
   const { wav, generationId } = await askAudio(
     "text-to-speech",
     "/audio/speech",
     { model: VOICE.model, voice: VOICE.name, input: text, response_format: "wav" },
     async (res) => ({ wav: Buffer.from(await res.arrayBuffer()), generationId: res.headers.get("x-generation-id") }),
-    { signal, timeoutMs: REQUEST_TIMEOUT_MS },
-  )
+    { signal, timeoutMs: REQUEST_TIMEOUT_MS, onFail: (f) => failed.push(f) },
+  ).catch(async (err) => {
+    throw addCost(err, await lostCost(failed, words))
+  })
   // Until it is measured: 24,000 samples a second, 2 bytes each.
   let seconds = wav.length / 48_000
   let problem: unknown
@@ -98,7 +120,7 @@ export async function speakPiece(
   } finally {
     await rm(wavPath, { force: true })
   }
-  const costUsd = (await billedCost(generationId)) ?? speechCost(seconds)
+  const costUsd = ((await billedCost(generationId)) ?? speechCost(seconds)) + (await lostCost(failed, words))
   if (problem) throw addCost(problem, costUsd)
   return { seconds, costUsd }
 }

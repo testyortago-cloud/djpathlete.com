@@ -245,11 +245,17 @@ export async function toFlac(wavPath: string, flacPath: string, signal?: AbortSi
   return (await probeVideo(flacPath, { signal })).seconds ?? 0
 }
 
-/** Pieces from toFlac, one after another with nothing between them, as one mono 64 kbps mp3. */
-export async function joinSpeech(pieces: string[], mp3Path: string, signal?: AbortSignal): Promise<void> {
+/** Pieces from toFlac, one after another, each with `pause` seconds of silence after it, as one mono 64 kbps mp3. */
+export async function joinSpeech(
+  pieces: { path: string; pause: number }[],
+  mp3Path: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const padded = pieces.map(({ pause }, i) => `[${i}:a]${pause ? `apad=pad_dur=${pause}` : "anull"}[p${i}];`).join("")
+  const all = pieces.map((_, i) => `[p${i}]`).join("")
   const args = [
-    ...["-y", ...pieces.flatMap((p) => ["-i", p])],
-    ...["-filter_complex", `${pieces.map((_, i) => `[${i}:a]`).join("")}concat=n=${pieces.length}:v=0:a=1[out]`],
+    ...["-y", ...pieces.flatMap((p) => ["-i", p.path])],
+    ...["-filter_complex", `${padded}${all}concat=n=${pieces.length}:v=0:a=1[out]`],
     ...["-map", "[out]", "-ac", "1", "-c:a", "libmp3lame", "-b:a", "64k", mp3Path],
   ]
   await mustRun("join the speech", args, AUDIO_TIMEOUT_MS, signal)

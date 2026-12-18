@@ -49,7 +49,7 @@ const UNITS =
 const TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ")
 
 /** Every number in a text, whether in digits or (up to 99) in words. */
-function numbersIn(text: string): Set<number> {
+function numbersIn(text: string): number[] {
   const found: number[] = []
   let tens = 0
   const plain = text.normalize("NFKC").toLowerCase()
@@ -62,21 +62,25 @@ function numbersIn(text: string): Set<number> {
     else if (ten >= 0) found.push((ten + 2) * 10)
     tens = ten >= 0 ? (ten + 2) * 10 : 0
   }
-  return new Set(found)
+  return found
 }
-const sidesIn = (text: string) => new Set(text.toLowerCase().match(/\b(?:left|right)\b/g))
+const sidesIn = (text: string): string[] => text.toLowerCase().match(/\b(?:left|right)\b/g) ?? []
 
 /**
- * The same numbers and sides in both. The support check cannot see this: it compares a line with its passages, and a
- * line that only left its dose out is still true. "One" may be new, since it is also an ordinary word.
+ * The same numbers and sides in both, each as many times: "3 sets" is not "3 sets of 3". The support check cannot see
+ * this: it compares a line with its passages, and a line that only left its dose out is still true. "One" may be new,
+ * since it is also an ordinary word.
  */
 export function keepsFacts(line: string, spoken: string): boolean {
-  const same = <T>(a: Set<T>, b: Set<T>, free?: T) =>
-    [...a].every((v) => b.has(v)) && [...b].every((v) => a.has(v) || v === free)
+  const same = <T>(a: T[], b: T[], free?: T) =>
+    [...new Set([...a, ...b])].every((v) => {
+      const more = b.filter((x) => x === v).length - a.filter((x) => x === v).length
+      return more === 0 || (more > 0 && v === free)
+    })
   return same(numbersIn(line), numbersIn(spoken), 1) && same(sidesIn(line), sidesIn(spoken))
 }
 
-/** The answer's lines by number. Empty when the numbering cannot be trusted: any line may then be another's. */
+/** The answer's lines by number. Empty unless 1 to n came back, once each: any line may then be another's. */
 function readLines(content: string, n: number): Map<number, string> {
   const list = parseJsonObject(content)?.lines
   const lines = new Map<number, string>()
@@ -85,7 +89,7 @@ function readLines(content: string, n: number): Map<number, string> {
     if (typeof line !== "number" || !Number.isInteger(line) || line < 1 || line > n || lines.has(line)) return new Map()
     lines.set(line, typeof l?.text === "string" ? l.text.trim() : "")
   }
-  return lines
+  return lines.size === n ? lines : new Map()
 }
 
 /** One spoken line for each line given, in order. `fallbacks` is how many are the report's own words after all. */
