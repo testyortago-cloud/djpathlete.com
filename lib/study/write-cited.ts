@@ -43,7 +43,10 @@ export interface CheckedLines {
   costUsd: number
 }
 
-/** For scripts/study-check-lines.ts only: the deployed function must never log what these carry. */
+/**
+ * For scripts/study-check-lines.ts, and for lib/study/ask.ts, which only looks whether a check went wrong. What is
+ * deployed must never log what these carry.
+ */
 export interface WriteWatch {
   /** Every line as written, before any is dropped or the check is paid for. */
   onWritten?: (written: Section[]) => void

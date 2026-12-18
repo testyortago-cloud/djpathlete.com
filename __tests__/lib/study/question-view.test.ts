@@ -1,0 +1,77 @@
+// @vitest-environment node
+import { it, expect } from "vitest"
+import type { StudySource } from "@/lib/db/study-outputs"
+import { toQuestionView } from "@/lib/study/question-view"
+
+const source = (courseId: string, page: number): StudySource => ({
+  courseId,
+  fileId: `f-${courseId}`,
+  fileName: `${courseId}.pdf`,
+  page,
+  seconds: null,
+  pictureOf: courseId === "c1" ? "p1" : null,
+})
+const asked = {
+  question: "How long?",
+  body_areas: [],
+  course_ids: [],
+  last_asked_at: "2026-12-18T10:00:00.000Z",
+  answer: {
+    lines: [
+      { text: "Hold for 30 seconds.", cites: ["p1", "p2"], course_ids: ["c1", "c2"] },
+      { text: "Rest a minute.", cites: ["gone"], course_ids: ["removed"] },
+    ],
+    left_out: [
+      { text: "Hold for 45 seconds.", cites: ["p1"], reason: "unsupported" as const },
+      { text: "Made up.", cites: ["invented handle P9"], reason: "unknown_source" as const },
+      // Kept above with the other courses' passages: not a point that was lost.
+      { text: "Hold for 30 seconds.", cites: ["p3"], reason: "unsupported" as const },
+    ],
+  },
+}
+const courses = [
+  { id: "c1", title: "Shoulder" },
+  { id: "c2", title: "Neck" },
+]
+const sources = new Map([
+  ["p1", source("c1", 4)],
+  ["p2", source("c2", 2)],
+])
+
+it("shows the points with their courses, sources and pictures, and only how many were left out", () => {
+  expect(toQuestionView(asked, courses, sources)).toEqual({
+    question: "How long?",
+    askedOn: "18 Dec 2026",
+    covered: true,
+    filtered: false,
+    points: [
+      {
+        text: "Hold for 30 seconds.",
+        courses: ["Shoulder", "Neck"],
+        sources: [
+          {
+            label: "c1.pdf, page 4",
+            href: "/admin/study/courses/c1/files/f-c1?page=4",
+            pictureUrl: "/api/admin/study/passages/p1/picture",
+          },
+          { label: "c2.pdf, page 2", href: "/admin/study/courses/c2/files/f-c2?page=2", pictureUrl: null },
+        ],
+      },
+      {
+        text: "Rest a minute.",
+        courses: ["A course you removed"],
+        sources: [{ label: "Source removed", href: null, pictureUrl: null }],
+      },
+    ],
+    leftOut: 2,
+  })
+})
+
+it.each([
+  [{ body_areas: ["knee" as const] }, true],
+  [{ course_ids: ["c1"] }, true],
+  [{}, false],
+])("says whether only some courses or areas were asked: %j", (filter, filtered) => {
+  const view = toQuestionView({ ...asked, ...filter, answer: { lines: [], left_out: [] } }, courses, sources)
+  expect(view).toMatchObject({ covered: false, filtered, points: [], leftOut: 0 })
+})

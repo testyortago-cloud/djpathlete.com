@@ -122,7 +122,7 @@ export async function checkSupport(
   lines: CitedLine[],
   passagesById: ReadonlyMap<string, { text: string }>,
   signal?: AbortSignal,
-  /** For scripts/study-check-lines.ts only: the deployed function must never log what it carries. */
+  /** As `onBatch` of WriteWatch (write-cited.ts): what is deployed must never log what it carries. */
   onBatch?: (batch: CheckedBatch) => void,
 ): Promise<{ kept: CitedLine[]; dropped: DroppedLine[]; costUsd: number }> {
   // A line whose passage is not here cannot be checked, so it is never sent and never kept.
