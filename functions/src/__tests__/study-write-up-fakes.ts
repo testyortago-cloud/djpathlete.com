@@ -113,7 +113,9 @@ export const reply = (content: unknown, cost: number) => ({
   choices: [{ message: { content: JSON.stringify(content) }, finish_reason: "stop" }],
   usage: { cost },
 })
-export const isCheck = (body: { model: string }) => body.model.includes("haiku")
+/** Both checks, of lines (Sonnet) and of differences (Haiku). Sonnet writes as well, so the model does not tell. */
+export const isCheck = (body: { messages: { content: unknown }[] }) =>
+  String(body.messages[0].content).startsWith("You check ")
 const userText = (body: { messages: { role: string; content: unknown }[] }) =>
   JSON.stringify(body.messages.find((m) => m.role === "user")!.content)
 

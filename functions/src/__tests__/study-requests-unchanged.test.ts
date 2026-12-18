@@ -1,5 +1,6 @@
 // The overview's and the report's requests, and the checker's, as hashes taken before topic pages were added
 // (commit e0226c01). Their wording was measured on the real model: change it on purpose, and then change these.
+// The checker's (every second one) were taken again when Sonnet took over the check; the writers' are the first ones.
 import { createHash } from "node:crypto"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
@@ -32,14 +33,14 @@ describe("requests that must stay byte-identical", () => {
       "overview",
       [
         "6548b67cae5e1c63",
-        "bb7afe0d6d9372df",
+        "db4fc4c0325f5cf3",
         "c315c25720396235",
-        "8ce1670638217307",
+        "671030fa93b6dea8",
         "2635256df50e4fcf",
-        "28069408c7f1ecd2",
+        "f90042e7dd52e71d",
       ],
     ],
-    ["report", ["37d9d5cb599280d7", "bb7afe0d6d9372df", "7a2d06242dc3119d", "8ce1670638217307"]],
+    ["report", ["37d9d5cb599280d7", "db4fc4c0325f5cf3", "7a2d06242dc3119d", "671030fa93b6dea8"]],
   ])("the %s's", async (kind, expected) => {
     model()
     const { client } = course(2, { kind })

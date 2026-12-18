@@ -1,15 +1,16 @@
 // functions/src/study/support-check.ts — a second model reads each generated line beside the passages it cites and
 // says whether they really say it. Fails closed: only a clear yes keeps a line.
-import { MODEL_HAIKU } from "../ai/anthropic.js"
+import { MODEL_HAIKU, MODEL_SONNET } from "../ai/anthropic.js"
 import { buildResponseFormat } from "../ai/openrouter-request.js"
 import { toOpenRouterModel } from "../ai/openrouter.js"
-import { addCost, askStudyModel, HAIKU_PRICE, insideBlock, parseJsonObject } from "./ask-model.js"
+import { addCost, askStudyModel, HAIKU_PRICE, insideBlock, parseJsonObject, SONNET_PRICE } from "./ask-model.js"
 import type { CitedLine, DroppedLine } from "./citations.js"
 import { saysNewNumberOrSide } from "./numbers-and-sides.js"
 
-/** Small, so that an answer that cannot be trusted costs few lines. Calls go one after another: each takes about 2 s. */
+/** Small, so that an answer that cannot be trusted costs few lines. Calls go one after another: 2 s each, 11 s at most so far. */
 export const SUPPORT_BATCH_SIZE = 5
 
+/** Measured on the real model with exactly these words (P5.5, 18 December 2026); a test holds them. */
 const SYSTEM = `You check lines written from a sports-rehab course against the course itself.
 Each numbered line comes with the passages it names as its sources. For each line, answer one question: do those passages say this?
 
@@ -18,6 +19,10 @@ Answer false when:
 - any number, side (left or right), dose, sets, reps, load, time, frequency, angle or body part differs from the passages, or is not in them. A changed number is never supported, however small the change.
 - the line adds a fact, reason, warning or recommendation the passages do not give, even if it is true.
 - the line is more certain or more general than the passages, or turns their meaning around.
+- the line joins two things by a cause or a link, such as "so", "since" or "because", and its passages only give them side by side.
+- its passages say it with a doubt, such as "may", "might" or "I'd argue", and the line states it as certain.
+- a number or dose in the line belongs to something else in the passages: another exercise, measure, stage, muscle or group of people.
+- the line is about a muscle, condition or other subject that its own passages do not name.
 - you are not sure.
 Judge a line only by its own passages, never by another line's passages or by what you know.
 
@@ -79,24 +84,34 @@ const block = (line: CitedLine, n: number, passagesById: ReadonlyMap<string, { t
 ${line.cites.map((id) => `<source>\n${insideBlock(passagesById.get(id)!.text)}\n</source>`).join("\n")}
 </line>`
 
+/** Who answers, and how. Sonnet's thinking cannot be turned off, so it has room for it. */
+const SONNET = {
+  request: { model: toOpenRouterModel(MODEL_SONNET), max_tokens: 4000, reasoning: { effort: "low" } },
+  price: SONNET_PRICE,
+}
+/** As in read-image.ts: without `enabled: false` Haiku spends its budget on hidden reasoning. */
+const HAIKU = {
+  request: { model: toOpenRouterModel(MODEL_HAIKU), max_tokens: 1000, reasoning: { enabled: false } },
+  price: HAIKU_PRICE,
+}
+
+type Checker = typeof SONNET | typeof HAIKU
+
 /** One call: `n` numbered blocks in `user`, and a yes or no under `key` for each. */
 async function askVerdicts(
-  { system, user, n, key }: { system: string; user: string; n: number; key: string },
+  { by, system, user, n, key }: { by: Checker; system: string; user: string; n: number; key: string },
   signal?: AbortSignal,
 ) {
   const body = {
-    model: toOpenRouterModel(MODEL_HAIKU),
-    max_tokens: 1000,
-    // As in read-image.ts: without this Haiku spends its budget on hidden reasoning.
-    reasoning: { enabled: false },
+    ...by.request,
     response_format: buildResponseFormat(verdictsSchema(key)),
     messages: [
       { role: "system", content: system },
       { role: "user", content: user },
     ],
   }
-  const { content, costUsd } = await askStudyModel(body, HAIKU_PRICE, signal)
-  return { content, costUsd, verdicts: readVerdicts(content, n, key) }
+  const { content, cutOff, costUsd } = await askStudyModel(body, by.price, signal)
+  return { content, costUsd, verdicts: cutOff ? null : readVerdicts(content, n, key) }
 }
 
 /**
@@ -132,7 +147,7 @@ export async function checkSupport(
     const user = batch.map((l, j) => block(l, j + 1, passagesById)).join("\n")
     let answer: Awaited<ReturnType<typeof askVerdicts>>
     try {
-      answer = await askVerdicts({ system: SYSTEM, user, n: batch.length, key: "supported" }, signal)
+      answer = await askVerdicts({ by: SONNET, system: SYSTEM, user, n: batch.length, key: "supported" }, signal)
     } catch (err) {
       throw addCost(err, costUsd)
     }
@@ -190,7 +205,7 @@ export async function checkDifferences(
   for (const item of items) {
     const user = `Question: ${insideBlock(item.about)}\n${item.sides.map((s, i) => block(s, i + 1, passagesById)).join("\n")}`
     try {
-      const answer = await askVerdicts({ system: DIFFERENCE_SYSTEM, user, n: 1, key: "conflict" }, signal)
+      const answer = await askVerdicts({ by: HAIKU, system: DIFFERENCE_SYSTEM, user, n: 1, key: "conflict" }, signal)
       costUsd += answer.costUsd
       if (!answer.verdicts) console.warn("[study] a check of a difference could not be trusted; it was left out")
       if (answer.verdicts?.get(1)) kept.push(item)

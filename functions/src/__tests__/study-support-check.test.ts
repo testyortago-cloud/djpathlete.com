@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const createMock = vi.fn()
@@ -6,7 +7,7 @@ vi.mock("../ai/openrouter.js", async (importOriginal) => ({
   getOpenRouterClient: () => ({ chat: { completions: { create: createMock } } }),
 }))
 
-import { checkSupport } from "../study/support-check.js"
+import { checkDifferences, checkSupport } from "../study/support-check.js"
 
 const passages = new Map([
   ["a", { text: "Hold the plank for 30 seconds." }],
@@ -114,7 +115,7 @@ describe("checkSupport", () => {
     expect(sent(1)).toContain('<line n="1">\n<text>line f</text>')
   })
 
-  it("sends each line with the full text of its own passages, to Haiku with reasoning off", async () => {
+  it("sends each line with the full text of its own passages, to Sonnet with its least thinking and room for it", async () => {
     createMock.mockResolvedValue(answer(allTrue(2)))
     await checkSupport([line("one", "a", "b"), line("two", "b")], passages)
     const [first, second] = sent().split("</line>")
@@ -122,9 +123,34 @@ describe("checkSupport", () => {
     expect(first).toContain("Rest one minute between sets.")
     expect(second).not.toContain("plank")
     const body = createMock.mock.calls[0][0]
-    expect(body.model).toBe("anthropic/claude-haiku-5.5")
-    expect(body.reasoning).toEqual({ enabled: false })
+    expect(body.model).toBe("anthropic/claude-sonnet-5.5")
+    expect(body.reasoning).toEqual({ effort: "low" })
+    expect(body.max_tokens).toBe(4000)
     expect(body.response_format.json_schema.schema.required).toEqual(["verdicts"])
+  })
+
+  it("asks with the very words that were measured (P5.5)", async () => {
+    createMock.mockResolvedValue(answer(allTrue(1)))
+    await checkSupport([line("one", "a")], passages)
+    const system = createMock.mock.calls[0][0].messages[0].content as string
+    expect(createHash("sha256").update(system).digest("hex").slice(0, 16)).toBe("b0962972c5d21dd0")
+  })
+
+  it("leaves the check of a difference as it was, to the byte", async () => {
+    createMock.mockResolvedValue(answer('{"verdicts":[{"line":1,"conflict":true}]}'))
+    await checkDifferences([{ about: "how long", sides: [line("one", "a"), line("two", "b")] }], passages)
+    const hash = createHash("sha256").update(JSON.stringify(createMock.mock.calls[0][0])).digest("hex")
+    expect(hash.slice(0, 16)).toBe("68f975e7f0e77fa2")
+  })
+
+  it("drops a batch whose answer was cut off, even when it can be read", async () => {
+    const cut = answer(allTrue(5))
+    cut.choices[0].finish_reason = "length"
+    createMock.mockResolvedValueOnce(cut).mockResolvedValueOnce(answer(allTrue(1)))
+    const lines = Array.from({ length: 6 }, (_, i) => line(`line ${letter(i)}`, "a"))
+    const out = await checkSupport(lines, passages)
+    expect(out.kept).toEqual([lines[5]])
+    expect(out.costUsd).toBeCloseTo(0.002, 10)
   })
 
   it("tells the model that a changed number, side, dose, time or body part is not supported", async () => {
@@ -209,6 +235,6 @@ describe("checkSupport", () => {
       Array.from({ length: 6 }, () => line("x", "a")),
       passages,
     )
-    expect(out.costUsd).toBeCloseTo(0.002 + 0.001 + 0.0005, 10)
+    expect(out.costUsd).toBeCloseTo(0.002 + 0.02 + 0.01, 10)
   })
 })
