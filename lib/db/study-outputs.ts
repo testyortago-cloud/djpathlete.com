@@ -1,6 +1,7 @@
 // lib/db/study-outputs.ts — what Study has written from a course (migration 00307): one row per course and kind.
 // Tenant-scoped like study-courses.ts. The writing itself is functions/src/study/generate-overview.ts.
 import { createServiceRoleClient } from "@/lib/supabase"
+import type { StudyFileKind } from "@/lib/validators/study"
 import type { OverviewContent } from "@/lib/study/overview-plan"
 
 export type StudyOutputKind = "overview" | "report" | "audio" | "slides"
@@ -60,9 +61,10 @@ export async function getStudyOutput(
 }
 
 /**
- * Starts a run, or answers null when one is already going. The database decides: the update moves only a row that is
+ * Starts a run, or answers null when one is already going (or, for "resume", when there is nothing to carry on). The database decides: the update moves only a row that is
  * not running, and the unique (course_id, kind) lets only one first run in. So two clicks at once start one run.
- * "resume" keeps the draft and adds to the cost; "new" starts both again. content is never touched here.
+ * "new" clears the draft and starts the cost again. "resume" keeps both, and moves only a failed row that has a draft:
+ * its price is for what is left, so it must never start a whole run. content is never touched here.
  */
 export async function claimStudyOutput(
   businessId: string,
@@ -77,9 +79,24 @@ export async function claimStudyOutput(
   const runToken = crypto.randomUUID()
   const run = { status: "queued", run_token: runToken, error: null, created_by: userId }
 
+  if (mode === "resume") {
+    const resumed = await db
+      .from("study_outputs")
+      .update(run)
+      .eq("business_id", businessId)
+      .eq("course_id", courseId)
+      .eq("kind", kind)
+      .eq("status", "failed")
+      .not("draft", "is", null)
+      .select("id")
+    if (resumed.error) fail("claimStudyOutput", resumed.error)
+    const row = (resumed.data as { id: string }[] | null)?.[0]
+    return row ? { id: row.id, runToken } : null
+  }
+
   const restarted = await db
     .from("study_outputs")
-    .update(mode === "new" ? { ...run, draft: null, cost_usd: 0, dropped_lines: 0 } : run)
+    .update({ ...run, draft: null, cost_usd: 0, dropped_lines: 0 })
     .eq("business_id", businessId)
     .eq("course_id", courseId)
     .eq("kind", kind)
@@ -132,22 +149,23 @@ export async function resolveStudySources(businessId: string, passageIds: string
     if (error) fail("resolveStudySources", error)
     passages.push(...((data ?? []) as typeof passages))
   }
-  const names = new Map<string, string>()
+  const files = new Map<string, { original_name: string; kind: StudyFileKind }>()
   for (const ids of inBatches([...new Set(passages.map((p) => p.file_id))])) {
     const { data, error } = await db
       .from("study_files")
-      .select("id, original_name")
+      .select("id, original_name, kind")
       .eq("business_id", businessId)
       .in("id", ids)
     if (error) fail("resolveStudySources", error)
-    for (const f of (data ?? []) as { id: string; original_name: string }[]) names.set(f.id, f.original_name)
+    for (const f of (data ?? []) as { id: string; original_name: string; kind: StudyFileKind }[]) files.set(f.id, f)
   }
   return new Map(
     passages.flatMap(({ id, file_id, page_number, start_seconds }) => {
-      const fileName = names.get(file_id)
-      return fileName === undefined
-        ? []
-        : [[id, { fileId: file_id, fileName, page: page_number, seconds: start_seconds }] as const]
+      const file = files.get(file_id)
+      if (!file) return []
+      // A picture is stored as a one-page file; "page 1" of a photo says nothing.
+      const page = file.kind === "image" ? null : page_number
+      return [[id, { fileId: file_id, fileName: file.original_name, page, seconds: start_seconds }] as const]
     }),
   )
 }

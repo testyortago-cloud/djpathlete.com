@@ -41,7 +41,7 @@ function stubFetch(cost: object, postReply: Response = new Response("{}")) {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET"
     calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined })
-    return method === "GET" ? new Response(JSON.stringify(cost)) : postReply
+    return method === "GET" ? new Response(JSON.stringify(cost)) : postReply.clone()
   })
   return calls
 }
@@ -72,7 +72,7 @@ describe("CourseOverview", () => {
     press("Make overview", dialog)
     await waitFor(() => expect(refresh).toHaveBeenCalled())
     expect(calls.slice(1)).toEqual([
-      { method: "POST", url: URL, body: { kind: "overview", confirm: true, mode: "new" } },
+      { method: "POST", url: URL, body: { kind: "overview", confirm: true, mode: "new", shownUsd: 0.08 } },
     ])
     expect(screen.queryByRole("dialog")).toBeNull()
   })
@@ -113,6 +113,27 @@ describe("CourseOverview", () => {
     press("Make overview", within(screen.getByRole("dialog")))
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("Already being written."))
     expect(refresh).toHaveBeenCalled()
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("a cost that went up stays in the dialog, shown afresh, and needs another press", async () => {
+    const error = "The cost has changed. Please check it again."
+    const now = { error, estimate: { usd: 0.2, label: "about $0.20" }, unreadFiles: 2, resumes: false }
+    const calls = stubFetch(COST, new Response(JSON.stringify(now), { status: 409 }))
+    show(null)
+    press("Make overview")
+    const dialog = within(screen.getByRole("dialog"))
+    await dialog.findByText("This will cost about $0.08.")
+    press("Make overview", dialog)
+    await dialog.findByText("This will cost about $0.20.")
+    expect(dialog.getByRole("alert").textContent).toBe(error)
+    expect(dialog.getByText(/^2 files have not been read yet/)).toBeTruthy()
+    expect(calls.map((c) => c.method)).toEqual(["GET", "POST"])
+    expect(refresh).not.toHaveBeenCalled()
+
+    press("Make overview", dialog)
+    await waitFor(() => expect(calls).toHaveLength(3))
+    expect(calls[2].body).toMatchObject({ shownUsd: 0.2 })
   })
 
   it("while writing: says so and refreshes every 5 s, then stops", () => {
@@ -135,7 +156,9 @@ describe("CourseOverview", () => {
     const dialog = within(await screen.findByRole("dialog"))
     await dialog.findByText("This will cost about $0.08.")
     press("Make overview", dialog)
-    await waitFor(() => expect(calls.at(-1)).toMatchObject({ method: "POST", body: { mode: "resume" } }))
+    await waitFor(() =>
+      expect(calls.at(-1)).toMatchObject({ method: "POST", body: { mode: "resume", shownUsd: 0.08 } }),
+    )
   })
 
   it("ready: the course first, then each module, with sources linked and gone ones not", () => {

@@ -1,5 +1,5 @@
 // components/admin/study/study-api.ts — the one fetch helper the Study screens share. A failed call throws the
-// route's own `error` text, so a toast can show it as is, with the answer's `status` on it.
+// route's own `error` text, so a toast can show it as is, with the answer's `status` and whole body (`data`) on it.
 export const STUDY_API = "/api/admin/study"
 export const GENERIC_ERROR = "Something went wrong. Try again."
 
@@ -11,7 +11,10 @@ export async function studyApi<T = unknown>(url: string, method: string, body?: 
   })
   const data = await res.json().catch(() => null)
   if (!res.ok) {
-    throw Object.assign(new Error((data as { error?: string } | null)?.error ?? GENERIC_ERROR), { status: res.status })
+    throw Object.assign(new Error((data as { error?: string } | null)?.error ?? GENERIC_ERROR), {
+      status: res.status,
+      data,
+    })
   }
   return data as T
 }

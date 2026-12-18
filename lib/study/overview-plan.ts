@@ -84,17 +84,23 @@ export async function loadOverviewPlan(
   }
 }
 
+const wordsIn = (parts: OverviewPart[]) => parts.reduce((n, p) => n + p.words, 0)
+
 /** Output tokens allowed for, thinking included. */
 const MODULE_TOKENS = 6_000
 const COURSE_TOKENS = 4_000
 
-/** The cost of the modules not already in `draft` (pass null for a fresh run), plus the course overview. */
+/**
+ * The cost of the modules not already in `draft` (pass null for a fresh run), plus the course overview. The course
+ * overview reads only the passages the modules cite; which ones is not known yet, so the whole course is counted: it
+ * can never read more than that.
+ */
 export function estimateOverview(parts: OverviewPart[], draft: OverviewContent | null): { usd: number; label: string } {
   const left = parts.filter(
     (p) => !draft?.modules.some((m) => m.module_id === p.module_id && m.source_hash === p.source_hash),
   )
   return estimateGenerationCost({
-    passageWords: left.reduce((n, p) => n + p.words, 0),
+    passageWords: wordsIn(left) + wordsIn(parts),
     outputTokens: left.length * MODULE_TOKENS + COURSE_TOKENS,
   })
 }

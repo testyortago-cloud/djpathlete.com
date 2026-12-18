@@ -1,11 +1,12 @@
 // app/api/admin/study/courses/[id]/generate/route.ts — a course's overview. GET says what it would cost and spends
-// nothing; POST starts it, and only with `confirm: true`, which the dialog sends after showing that cost.
+// nothing; POST starts it, and only with `confirm: true` and the cost the dialog showed. If it would now cost more (a
+// file finished being read meanwhile), POST refuses and answers the new cost for the dialog to show.
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { withAudit } from "@/lib/audit/with-audit"
 import type { AuditAction } from "@/lib/audit/actions"
 import { getStudyCourse } from "@/lib/db/study-courses"
-import { claimStudyOutput, getStudyOutput } from "@/lib/db/study-outputs"
+import { claimStudyOutput, getStudyOutput, type StudyOutput } from "@/lib/db/study-outputs"
 import { estimateOverview, loadOverviewPlan } from "@/lib/study/overview-plan"
 import { idTarget, notFound, parseBody, parseWith, studyGate } from "@/lib/study/route-guard"
 import { sendStudyOutput } from "@/lib/study/start-generating"
@@ -14,7 +15,12 @@ import { studyGenerateQuerySchema, studyGenerateSchema } from "@/lib/validators/
 const OVERVIEW_STARTED: AuditAction = "study.overview_started"
 const conflict = (error: string) => NextResponse.json({ error }, { status: 409 })
 const ALREADY_RUNNING = "The overview is already being written."
+const NOTHING_TO_CARRY_ON = "This overview has changed since you opened this. Please check it again."
+const COST_CHANGED = "The cost has changed. Please check it again."
 const NOTHING_READ = "None of this course's files have been read yet."
+
+/** What Try again would carry on from; null when the next run starts from nothing. claimStudyOutput has the same rule. */
+const draftToResume = (output: StudyOutput | null) => (output?.status === "failed" ? output.draft : null)
 
 export async function GET(request: Request, ctx: { params: Promise<{ id: string }> }) {
   const gate = await studyGate(request)
@@ -31,12 +37,11 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
     getStudyOutput(gate.businessId, id, kind),
   ])
   if (!plan.parts.length) return conflict(NOTHING_READ)
-  // Only a failed run is carried on. "Make again" on a finished overview starts from nothing.
-  const resumes = output?.status === "failed"
+  const draft = draftToResume(output)
   return NextResponse.json({
-    estimate: estimateOverview(plan.parts, resumes ? output.draft : null),
+    estimate: estimateOverview(plan.parts, draft),
     unreadFiles: plan.unreadFiles,
-    resumes,
+    resumes: draft !== null,
   })
 }
 
@@ -49,12 +54,28 @@ export const POST = withAudit(
     if (!z.guid().safeParse(id).success) return notFound()
     const body = await parseBody(request, studyGenerateSchema)
     if (body instanceof Response) return body
-    const { kind, mode } = body.data
+    const { kind, mode, shownUsd } = body.data
     if (!(await getStudyCourse(gate.businessId, id))) return notFound()
-    if (!(await loadOverviewPlan(gate.businessId, id)).parts.length) return conflict(NOTHING_READ)
+    const [plan, output] = await Promise.all([
+      loadOverviewPlan(gate.businessId, id),
+      getStudyOutput(gate.businessId, id, kind),
+    ])
+    if (!plan.parts.length) return conflict(NOTHING_READ)
+
+    const resumes = mode === "resume"
+    const draft = resumes ? draftToResume(output) : null
+    if (resumes && !draft) return conflict(NOTHING_TO_CARRY_ON)
+    const estimate = estimateOverview(plan.parts, draft)
+    // A cent dearer or more. The tiny step keeps floating point from hiding an exact cent.
+    if (estimate.usd - shownUsd >= 0.01 - 1e-9) {
+      return NextResponse.json(
+        { error: COST_CHANGED, estimate, unreadFiles: plan.unreadFiles, resumes },
+        { status: 409 },
+      )
+    }
 
     const run = await claimStudyOutput(gate.businessId, { courseId: id, kind, mode, userId: gate.userId })
-    if (!run) return conflict(ALREADY_RUNNING)
+    if (!run) return conflict(resumes ? NOTHING_TO_CARRY_ON : ALREADY_RUNNING)
     const problem = await sendStudyOutput(gate.businessId, run)
     if (problem) return NextResponse.json({ error: problem }, { status: 502 })
     return NextResponse.json({ status: "queued" })

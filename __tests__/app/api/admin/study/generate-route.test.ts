@@ -51,7 +51,12 @@ const PLAN = {
   ],
   unreadFiles: 6,
 }
-const GO = { kind: "overview", confirm: true, mode: "new" }
+/** What PLAN costs from nothing, and with module 1 already written. */
+const FULL = 0.2824
+const LEFT = 0.19135
+const GO = { kind: "overview", confirm: true, mode: "new", shownUsd: FULL }
+const DRAFT = { modules: [{ module_id: "m1", source_hash: "h1" }], course: null, unread_files: 0 }
+const RESUME = { ...GO, mode: "resume", shownUsd: LEFT }
 const path = (id: string) => `/courses/${id}/generate`
 const post = (body: unknown = GO, id = COURSE) => POST(req("POST", path(id), body) as never, params({ id }))
 const get = (query = "?kind=overview", id = COURSE) =>
@@ -83,7 +88,7 @@ describe("GET /courses/[id]/generate", () => {
     const res = await get()
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({
-      estimate: { usd: expect.closeTo(0.223, 10), label: "about $0.23" },
+      estimate: { usd: expect.closeTo(FULL, 10), label: "about $0.29" },
       unreadFiles: 6,
       resumes: false,
     })
@@ -94,11 +99,20 @@ describe("GET /courses/[id]/generate", () => {
   })
 
   it("after a failure, counts only the modules left", async () => {
-    const draft = { modules: [{ module_id: "m1", source_hash: "h1" }], course: null, unread_files: 0 }
-    getOutputMock.mockResolvedValue({ status: "failed", draft })
+    getOutputMock.mockResolvedValue({ status: "failed", draft: DRAFT })
     const body = await (await get()).json()
     expect(body.resumes).toBe(true)
-    expect(body.estimate.usd).toBeCloseTo(0.13195, 10)
+    expect(body.estimate.usd).toBeCloseTo(LEFT, 10)
+  })
+
+  it.each([
+    ["failed before anything was saved", { status: "failed", draft: null }],
+    ["finished", { status: "ready", draft: null }],
+  ])("a run that %s is not carried on", async (_name, output) => {
+    getOutputMock.mockResolvedValue(output)
+    const body = await (await get()).json()
+    expect(body.resumes).toBe(false)
+    expect(body.estimate.usd).toBeCloseTo(FULL, 10)
   })
 
   it("404s a malformed id, and another business's course", async () => {
@@ -127,7 +141,8 @@ describe("POST /courses/[id]/generate", () => {
   expectGuards(() => post(), [getCourseMock, claimMock, enqueueMock])
 
   it.each(["new", "resume"])("starts a %s run, sends it once, and audits", async (mode) => {
-    const res = await post({ ...GO, mode })
+    getOutputMock.mockResolvedValue({ status: "failed", draft: DRAFT })
+    const res = await post(mode === "new" ? GO : RESUME)
     expect(res.status).toBe(200)
     expect(claimMock).toHaveBeenCalledWith(BIZ, { courseId: COURSE, kind: "overview", mode, userId: USER_ID })
     expect(enqueueMock.mock.calls).toEqual([[BIZ, ID, "run-1"]])
@@ -142,7 +157,11 @@ describe("POST /courses/[id]/generate", () => {
     ["confirm false", { ...GO, confirm: false }],
     ["confirm as text", { ...GO, confirm: "true" }],
     ["another kind", { ...GO, kind: "audio" }],
-    ["no mode", { kind: "overview", confirm: true }],
+    ["no mode", { ...GO, mode: undefined }],
+    ["no shown cost", { ...GO, shownUsd: undefined }],
+    ["a shown cost below 0", { ...GO, shownUsd: -1 }],
+    ["a shown cost that is not a number", { ...GO, shownUsd: "0.29" }],
+    ["an endless shown cost", { ...GO, shownUsd: Infinity }],
     ["no body", undefined],
   ])("400s %s, and spends nothing", async (_name, body) => {
     expect((await post(body ?? null)).status).toBe(400)
@@ -164,6 +183,55 @@ describe("POST /courses/[id]/generate", () => {
     expect(res.status).toBe(409)
     expect(await errorOf(res)).toBe(NOTHING_READ)
     expect(claimMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["new", { ...GO, shownUsd: FULL - 0.01 }, FULL, false],
+    ["resume", { ...RESUME, shownUsd: LEFT - 0.01 }, LEFT, true],
+  ])("409s a %s run that now costs a cent more than was shown, with the new cost", async (_m, body, usd, resumes) => {
+    getOutputMock.mockResolvedValue({ status: "failed", draft: DRAFT })
+    const res = await post(body)
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({
+      error: "The cost has changed. Please check it again.",
+      estimate: { usd: expect.closeTo(usd, 10), label: expect.any(String) },
+      unreadFiles: 6,
+      resumes,
+    })
+    expect(claimMock).not.toHaveBeenCalled()
+    expect(enqueueMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["is the same", FULL],
+    ["went up by less than a cent", FULL - 0.009],
+    ["went down", FULL + 0.2],
+  ])("starts when the cost %s", async (_name, shownUsd) => {
+    expect((await post({ ...GO, shownUsd })).status).toBe(200)
+    expect(enqueueMock).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ["finished", { status: "ready", draft: null }],
+    ["being written", { status: "generating", draft: DRAFT }],
+    ["failed with nothing saved", { status: "failed", draft: null }],
+    ["gone", null],
+  ])("409s carrying on a run that is %s, starting nothing, whatever cost was shown", async (_name, output) => {
+    getOutputMock.mockResolvedValue(output)
+    const res = await post({ ...RESUME, shownUsd: 99 })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({
+      error: "This overview has changed since you opened this. Please check it again.",
+    })
+    expect(claimMock).not.toHaveBeenCalled()
+    expect(enqueueMock).not.toHaveBeenCalled()
+  })
+
+  it("409s carrying on a run someone else moved first", async () => {
+    getOutputMock.mockResolvedValue({ status: "failed", draft: DRAFT })
+    claimMock.mockResolvedValue(null)
+    expect((await post(RESUME)).status).toBe(409)
+    expect(enqueueMock).not.toHaveBeenCalled()
   })
 
   it("409s when one is already being written, sending nothing", async () => {

@@ -40,9 +40,9 @@ async function main() {
 
   const { parts, unreadFiles } = await loadOverviewPlan(businessId, courseId)
   const before = await getStudyOutput(businessId, courseId, "overview")
-  // A queued run already cleared or kept its draft when it was started.
-  const carriesOn = before?.status === "failed" || before?.status === "queued"
-  const { usd, label } = estimateOverview(parts, carriesOn ? before.draft : null)
+  // A failed run with something saved is carried on; a queued one cleared or kept its draft when it was started.
+  const draft = before?.status === "failed" || before?.status === "queued" ? before.draft : null
+  const { usd, label } = estimateOverview(parts, draft)
   console.log(`[study:generate-local] ${title}`)
   console.log(
     `  ${parts.length} module(s), ${parts.reduce((n, p) => n + p.words, 0)} words, ${unreadFiles} unread file(s)`,
@@ -60,7 +60,7 @@ async function main() {
       : await claimStudyOutput(businessId, {
           courseId,
           kind: "overview",
-          mode: carriesOn ? "resume" : "new",
+          mode: draft ? "resume" : "new",
           userId: null,
         })
   if (!run) throw new Error("an overview of this course is already being written")

@@ -97,12 +97,13 @@ export function CourseOverview({ courseId, overview }: { courseId: string; overv
   )
 }
 
-type Cost = { estimate: { label: string }; unreadFiles: number; resumes: boolean }
+type Cost = { estimate: { usd: number; label: string }; unreadFiles: number; resumes: boolean }
 
 /** Mounted only while open, so each opening asks for the cost afresh. */
 function CostDialog({ url, onClose, onStarted }: { url: string; onClose: () => void; onStarted: () => void }) {
   const [cost, setCost] = useState<Cost | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  const [changed, setChanged] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
 
   useEffect(() => {
@@ -116,11 +117,20 @@ function CostDialog({ url, onClose, onStarted }: { url: string; onClose: () => v
     }
   }, [url])
 
-  async function start() {
+  async function start({ estimate, resumes }: Cost) {
     setSending(true)
     try {
-      await studyApi(url, "POST", { kind: "overview", confirm: true, mode: cost!.resumes ? "resume" : "new" })
+      const mode = resumes ? "resume" : "new"
+      await studyApi(url, "POST", { kind: "overview", confirm: true, mode, shownUsd: estimate.usd })
     } catch (err) {
+      // It would cost more than was shown: nothing was started. Show the new cost and wait for another press.
+      const now = (err as { data?: Partial<Cost> | null }).data
+      if (now?.estimate) {
+        setCost(now as Cost)
+        setChanged(messageOf(err))
+        setSending(false)
+        return
+      }
       toast.error(messageOf(err))
     }
     // Refused or not, the page shows how it stands now: already being written, or why it could not start.
@@ -137,6 +147,11 @@ function CostDialog({ url, onClose, onStarted }: { url: string; onClose: () => v
             {problem ?? (cost ? `This will cost ${cost.estimate.label}.` : "Working out the cost…")}
           </DialogDescription>
         </DialogHeader>
+        {changed && (
+          <p role="alert" className="rounded-lg bg-warning/10 px-4 py-3 text-sm">
+            {changed}
+          </p>
+        )}
         {unread > 0 && (
           <p className="text-sm">
             {unread === 1
@@ -148,7 +163,7 @@ function CostDialog({ url, onClose, onStarted }: { url: string; onClose: () => v
           <Button variant="outline" disabled={sending} onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={sending || !cost} onClick={() => void start()}>
+          <Button disabled={sending || !cost} onClick={() => cost && void start(cost)}>
             Make overview
           </Button>
         </DialogFooter>

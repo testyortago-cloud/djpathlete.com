@@ -43,4 +43,6 @@ export const studyGenerateSchema = z.object({
   kind: studyGenerateKind,
   confirm: z.literal(true, "Confirm the cost first."),
   mode: z.enum(["new", "resume"]),
+  /** The cost the dialog showed. The route refuses to start anything dearer. z.number() refuses NaN and Infinity. */
+  shownUsd: z.number("Confirm the cost first.").min(0, "Confirm the cost first."),
 })

@@ -14,7 +14,13 @@ let files: Row[] = []
 function respond(q: RecordedQuery) {
   const keep = (r: Row) =>
     q.ops.every(([m, [col, v]]) =>
-      m === "eq" ? r[col as string] === v : m === "in" ? (v as unknown[]).includes(r[col as string]) : true,
+      m === "eq"
+        ? r[col as string] === v
+        : m === "in"
+          ? (v as unknown[]).includes(r[col as string])
+          : m === "not"
+            ? r[col as string] !== null
+            : true,
     )
   if (q.table === "study_chunks") return { data: chunks.filter(keep), error: null }
   if (q.table === "study_files") return { data: files.filter(keep), error: null }
@@ -103,6 +109,26 @@ describe("claimStudyOutput", () => {
     expect(rows[0].content).toEqual({ finished: true })
   })
 
+  it.each([
+    ["ready", row({ status: "ready", draft: null })],
+    ["ready, with a draft left on it", row({ status: "ready" })],
+    ["queued", row({ status: "queued" })],
+    ["generating", row({ status: "generating" })],
+    ["failed, with no draft", row({ draft: null })],
+  ])("resume refuses a row that is %s, and leaves it alone", async (_name, start) => {
+    rows = [{ ...start }]
+    expect(await claim("resume")).toBeNull()
+    expect(rows).toEqual([start])
+  })
+
+  it("resume never makes a first row, and two at once start one run", async () => {
+    expect(await claim("resume")).toBeNull()
+    expect(rows).toEqual([])
+    rows = [row()]
+    expect((await Promise.all([claim("resume"), claim("resume")])).filter(Boolean)).toHaveLength(1)
+    expectAllScoped(rec.queries, BIZ)
+  })
+
   it("never takes over another business's row", async () => {
     rows = [row({ business_id: "biz-2" })]
     expect(await claim()).toBeNull()
@@ -138,8 +164,8 @@ describe("resolveStudySources", () => {
     }))
     chunks.push({ id: "theirs", business_id: "biz-2", file_id: "f1", page_number: 1, start_seconds: null })
     files = [
-      { id: "f1", business_id: BIZ, original_name: "a.pdf" },
-      { id: "f2", business_id: BIZ, original_name: "Lesson 2" },
+      { id: "f1", business_id: BIZ, original_name: "a.pdf", kind: "pdf" },
+      { id: "f2", business_id: BIZ, original_name: "Lesson 2", kind: "loom" },
     ]
     const out = await resolveStudySources(BIZ, [...ids, "p1", "theirs"])
     expect(out.size).toBe(249)
@@ -152,6 +178,23 @@ describe("resolveStudySources", () => {
       .map((q) => (q.ops.find(([m]) => m === "in")![1][1] as string[]).length)
     expect(asked).toEqual([100, 100, 51])
     expectAllScoped(rec.queries, BIZ)
+  })
+
+  it("a picture has no page number, a PDF keeps its own", async () => {
+    chunks = ["photo", "doc"].map((f) => ({
+      id: `p-${f}`,
+      business_id: BIZ,
+      file_id: f,
+      page_number: 1,
+      start_seconds: null,
+    }))
+    files = [
+      { id: "photo", business_id: BIZ, original_name: "photo.jpg", kind: "image" },
+      { id: "doc", business_id: BIZ, original_name: "a.pdf", kind: "pdf" },
+    ]
+    const out = await resolveStudySources(BIZ, ["p-photo", "p-doc"])
+    expect(out.get("p-photo")!.page).toBeNull()
+    expect(out.get("p-doc")!.page).toBe(1)
   })
 
   it("asks nothing when nothing is cited", async () => {

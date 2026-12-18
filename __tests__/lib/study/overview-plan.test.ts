@@ -106,15 +106,15 @@ describe("estimateOverview", () => {
       unread_files: 0,
     }) as OverviewContent
 
-  it("allows 6,000 tokens a module and 4,000 for the course", () => {
-    // 20,000 words = 27,000 tokens; 16,000 written.
-    // Writing: 0.054 + 0.160. Checking: (54,000 + 16,000) x $0.10/M + 4,000 x $0.50/M = 0.007 + 0.002.
-    expect(estimateOverview(parts, null)).toEqual({ usd: expect.closeTo(0.223, 10), label: "about $0.23" })
+  it("allows 6,000 tokens a module and 4,000 for the course, which may read every passage again", () => {
+    // 20,000 words for the modules and 20,000 for the course = 54,000 tokens; 16,000 written.
+    // Writing: 0.108 + 0.160. Checking: (108,000 + 16,000) x $0.10/M + 4,000 x $0.50/M = 0.0124 + 0.002.
+    expect(estimateOverview(parts, null)).toEqual({ usd: expect.closeTo(0.2824, 10), label: "about $0.29" })
   })
 
   it("leaves out a module the draft already has, unless its passages changed", () => {
-    // 13,500 tokens read, 10,000 written: 0.027 + 0.1 + 0.0037 + 0.00125.
-    expect(estimateOverview(parts, draft("m1", "h1")).usd).toBeCloseTo(0.13195, 10)
-    expect(estimateOverview(parts, draft("m1", "old")).usd).toBeCloseTo(0.223, 10)
+    // 10,000 + 20,000 words = 40,500 tokens read, 10,000 written: 0.081 + 0.1 + 0.0091 + 0.00125.
+    expect(estimateOverview(parts, draft("m1", "h1")).usd).toBeCloseTo(0.19135, 10)
+    expect(estimateOverview(parts, draft("m1", "old")).usd).toBeCloseTo(0.2824, 10)
   })
 })
