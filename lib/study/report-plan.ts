@@ -82,8 +82,11 @@ export async function loadReportPlan(
 
 /** The other two lists of a chapter are capped at 16 and 8 lines. */
 const LIST_LINES = 24
-/** Output tokens a line, thinking included: the same allowance as the overview's 8,000 for 36 lines. */
-const TOKENS_PER_LINE = 225
+/**
+ * Output tokens a line, thinking included. 8 chapters of 296 lines used about 70 a line, going by their cost
+ * (18 December 2026); this leaves room for a run that thinks more.
+ */
+const TOKENS_PER_LINE = 120
 
 /** The cost of the chapters not already in `draft` (pass null for a fresh run). */
 export function estimateReport(parts: ReportPart[], draft: ReportContent | null): { usd: number; label: string } {

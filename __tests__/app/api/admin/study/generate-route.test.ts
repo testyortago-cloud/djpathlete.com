@@ -267,8 +267,8 @@ describe("the report, through the same route", () => {
   const word = "word ".repeat(1_000)
   const passage = (id: string) => ({ id: `${id}-0`, file_id: id, position: 0, text: word })
   const done = { modules: [{ chapters: [{ source_hash: sourceHash(["f1-0"]) }] }], unread_files: 0 }
-  // Two chapters of 1,000 words: 1,350 tokens read and 44 lines of 225 written, each.
-  const EACH = 0.0027 + 0.099 + 0.00126 + 0.0012375
+  // Two chapters of 1,000 words: 1,350 tokens read and 44 lines of 120 tokens written, each.
+  const EACH = 0.0027 + 0.0528 + 0.000798 + 0.00066
   const REPORT = { kind: "report", confirm: true, mode: "new", shownUsd: 2 * EACH }
   beforeEach(() => {
     const files = ["f1", "f2"].map((id) => ({ id, kind: "pdf", lesson_id: null }))
@@ -279,7 +279,7 @@ describe("the report, through the same route", () => {
   it("GET shows its own cost, from its own row", async () => {
     const res = await get("?kind=report")
     expect(await res.json()).toEqual({
-      estimate: { usd: expect.closeTo(2 * EACH, 10), label: "about $0.21" },
+      estimate: { usd: expect.closeTo(2 * EACH, 10), label: "about $0.12" },
       unreadFiles: 1,
       resumes: false,
     })

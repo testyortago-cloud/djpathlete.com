@@ -59,15 +59,15 @@ describe("estimateReport", () => {
     ({ modules: [{ chapters: [{ source_hash }] }], unread_files: 0 }) as unknown as ReportContent
 
   it("allows for every line each chapter may have, by its length", () => {
-    // 11,000 words = 14,850 tokens read. Lines: 20 + 24 and 40 + 24 = 108, at 225 tokens = 24,300 written.
-    // Writing: 0.0297 + 0.243. Checking: (29,700 + 24,300) x $0.10/M + 6,075 x $0.50/M = 0.0054 + 0.0030375.
-    expect(estimateReport(parts, null).usd).toBeCloseTo(0.2811375, 10)
+    // 11,000 words = 14,850 tokens read. Lines: 20 + 24 and 40 + 24 = 108, at 120 tokens = 12,960 written.
+    // Writing: 0.0297 + 0.1296. Checking: (29,700 + 12,960) x $0.10/M + 3,240 x $0.50/M = 0.004266 + 0.00162.
+    expect(estimateReport(parts, null).usd).toBeCloseTo(0.165186, 10)
   })
 
   it("leaves out a chapter the draft already has, unless its passages changed", () => {
-    // 10,000 words = 13,500 tokens, 64 lines = 14,400 tokens: 0.027 + 0.144 + 0.00414 + 0.0018.
-    expect(estimateReport(parts, draft("h1")).usd).toBeCloseTo(0.17694, 10)
-    expect(estimateReport(parts, draft("old")).usd).toBeCloseTo(0.2811375, 10)
+    // 10,000 words = 13,500 tokens, 64 lines = 7,680 tokens: 0.027 + 0.0768 + 0.003468 + 0.00096.
+    expect(estimateReport(parts, draft("h1")).usd).toBeCloseTo(0.108228, 10)
+    expect(estimateReport(parts, draft("old")).usd).toBeCloseTo(0.165186, 10)
   })
 
   it("the writer has the same limits", () => {
