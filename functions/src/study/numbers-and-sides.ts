@@ -17,8 +17,8 @@ const ORDINAL = new RegExp(
   String.raw`(?<!(?:\d|\/|\b(?:per|an?|each|every))[\s-]*(?=second))\b(?:(${ORDINALS.join("|")})(?<!second(?=s))s?|quarters?)\b`,
   "g",
 )
-/** What is numbered: "phase II", "phase 2" and "the second phase" are the same. */
-const NUMBERED = /\b(?:phase|grade|type|stage|level|tier|step|week|day|rib)s?\s*$/i
+/** "Grades I-": what makes the I, IV or V after it a number. */
+const NUMBERED = /\b(?:phase|gr(?:ade)?|type|stage|level|tier|step)s?\s+(?:[IV\d]+\s*(?:[-–—/,&]|and|or|to)\s*)*$/i
 const ROMAN = ["I", "II", "III", "IV", "V"]
 
 /** "one hundred and twenty" is 120; "two three" is 2 and 3. */
@@ -63,13 +63,13 @@ function valuesOf(words: string): number[] {
  */
 function inDigits(text: string): string {
   return text
-    .replace(/[#@~^]/g, " ")
+    .replace(/[#@~^]|\b(?:https?:\/\/|www\.)\S+/g, " ")
     .replace(/(?<=\d)[⁰¹²³⁴-⁹]+/g, " ") // a footnote mark
     .replace(/(\d*)\s?([½¼¾])/g, (_, whole: string, part: string) => ` ${Number(whole) + HALVES[part]} `)
     .normalize("NFKC")
     .replace(/\b([CTLS]) (?=\d{1,2}\b)/g, "$1")
     .replace(/\b(?:I{1,3}|IV|V)\b/g, (n, at: number, all: string) =>
-      n.length > 1 || NUMBERED.test(all.slice(0, at)) ? String(ROMAN.indexOf(n) + 1) : n,
+      n.startsWith("II") || NUMBERED.test(all.slice(0, at)) ? String(ROMAN.indexOf(n) + 1) : n,
     )
     .toLowerCase()
     .replace(/(\d),(?=\d{3}(?!\d))/g, "$1")
@@ -85,10 +85,9 @@ function inDigits(text: string): string {
     .replace(/\b(once|twice|thrice)\b/g, (word) => `#${["once", "twice", "thrice"].indexOf(word) + 1}`)
     .replace(/(\d+) and a half\b/g, "$1.5")
     .replace(ORDINAL, (_, place?: string) => `@${place ? ORDINALS.indexOf(place) + 1 : 4}`)
-    .replace(/(?<=^|[\s(])(?<![\d°%]\s*)(?:[-–−]|(?<!\bor )(?:minus|negative) )(?=[\d#.])/g, "~")
+    .replace(/(?<=^|[\s(])(?<![\d°%]\s*)(?:[-–−]|(?<!\bor )minus )(?=[\d#.])/g, "~")
 }
 
-/** Digits at the end of a word are no plain number: "c5", "co2". */
 const TOKEN = /([a-z]+)(\d+(?:\.\d+)?)|(~?)([#@]?)(\d+(?:\.\d+)?|(?<!\w)\.\d+)(\^?)/g
 
 /** Right after a number: what makes even a small one a dose. */
@@ -98,28 +97,33 @@ const DOSE =
 /** "1-2 min" and "60 to 120 seconds" are the same: the unit counts for both ends. */
 const TIME = /^(?:\s*(?:to|or|[-–—])\s*#?\d+(?:\.\d+)?)?[\s-]*(?:(min(?:ute)?s?)|s(?:ec(?:ond)?s?)?)\b/
 
+/** Only degrees can be below zero; before anything else a dash is a dash. */
+const DEGREES = /^[^a-z]*(?:to [^a-z]*)?(?:°|deg)/
+
+/** Where the number belongs to the letters before it, so that it is no plain number: a vertebra, "co2", "vo2". */
+const NAME = /^(?:[ctlsho]|co|vo)$/
+
 const numbersIn = (text: string) => {
   const plain = inDigits(text)
   return [...plain.matchAll(TOKEN)].map((m) => {
     const [all, word, end, below, mark, digits, place] = m
     const value = Number(end ?? digits)
     const after = plain.slice(m.index + all.length)
-    const before = plain.slice(0, m.index)
-    const time = !word && mark !== "@" && TIME.exec(after)
-    const seconds = time ? [`${time[1] ? value * 60 : value} s`] : []
-    const own = word ? `${word}${value}` : place || mark === "@" ? `@${value}` : `${value}`
-    // "1^" may also be written "1", and the 2 of "phase 2" or the 3 of "2/3" as "second" and "third".
-    const alsoPlain = place || (word && !/^[ctls]$/.test(word)) ? [`${value}`] : []
-    const alsoPlace = !word && !mark && (NUMBERED.test(before) || before.endsWith("/")) ? [`@${value}`] : []
+    const dose = DOSE.test(after)
+    const time = mark !== "@" && TIME.exec(after)
+    const keys = time ? [`${time[1] ? value * 60 : value} s`] : []
+    if (word) keys.push(word + value)
+    if (place || mark === "@") keys.push(`@${value}`)
+    if (mark !== "@" && !NAME.test(word)) keys.push(`${value}`)
     return {
-      /** In a line: any one of these must be in a passage. */
-      needs: below ? [`-${value}`] : [own, ...alsoPlain, ...alsoPlace, ...seconds],
+      /** In a line: one of these must be in a passage. "Phase 2" may be "the second phase", "2 sets" may not. */
+      needs: below && DEGREES.test(after) ? [`-${value}`] : dose || word ? keys : [...keys, `@${value}`],
       /** In a passage: what it backs. "-3 sets" may be a list's dash. */
-      backs: below ? [`-${value}`, own] : [own, ...seconds],
+      backs: below ? [`-${value}`, ...keys] : keys,
       value,
-      /** Written as a word or as digits. "@" is a place in words. */
+      /** "#" for a word, "@" for a place in words, "" for digits. */
       mark,
-      dose: DOSE.test(after),
+      dose,
     }
   })
 }
@@ -157,7 +161,7 @@ const IN_A_PICTURE = new RegExp(
     String.raw`\b(?:top|bottom)[\s-]+(?:left|right)\s+and\b`,
     String.raw`\b(?:top|bottom|upper|lower|middle|far)[\s-]+(?:left|right)${ENDS}`,
     String.raw`\bviewer['’]s\s+(?:left|right)\b`,
-    String.raw`\b(?:left|right)(?:[\s-](?:hand|side))?[\s-]+(?:corner|edge|panel|column|half|portion|image|photo|photograph|picture|illustration|drawing)\b`,
+    String.raw`\b(?:left|right)(?:[\s-](?:hand|side))?[\s-]+(?:corner|edge|panel|column|image|photo|photograph|picture|illustration|drawing)\b`,
     String.raw`\b(?:left|right)[\s-]+side\s+of\s+the\s+(?:image|photo|picture|slide|frame|screen|drawing)\b`,
     String.raw`\bon\s+the\s+(?:left|right)(?:\s+side)?(?=,|\s+(?:is|are|an?|the|there)\b)(?!(?:\W+\w+){0,3}\W+${BODY}\b)`,
     String.raw`\bfrom\s+left\s+to\s+right(?=\s*[:,])`,

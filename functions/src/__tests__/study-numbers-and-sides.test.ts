@@ -188,6 +188,7 @@ describe("what only looks like the number", () => {
     ["Start at -5 degrees.", "5 degrees"],
     // The letter of a vertebra goes over a slash, never over a comma or "and".
     ["It attaches at C3.", "C4, 3 sets"],
+    ["It attaches at C2.", "The second photo"],
     ["It attaches at C3.", "C4 and 3 sets"],
   ])("stops %j from %j", (line, passage) => expect(stops(line, passage)).toBe(true))
 
@@ -224,6 +225,63 @@ describe("a side of the body beside words about place", () => {
     ["The right diaphragm is larger.", "On the right, the diaphragm is larger."],
     ["The left hip sits higher.", "On the left the hip sits higher."],
     ["Pain on the right side.", "Pain in the lower right side."],
+  ])("lets through %j from %j", (line, passage) => expect(stops(line, passage)).toBe(false))
+})
+
+describe("a passage is read generously", () => {
+  it.each([
+    ["It attaches to ribs 5-12.", "5th-12th ribs"],
+    ["Ribs 11 and 12 float.", "The 11th and 12th ribs float"],
+    ["Rest in weeks 2 to 4.", "2nd to 4th week: rest"],
+    ["Phases 2 and 3 add load.", "The second and third phase add load"],
+    ["Tape metatarsal 5.", "5th metatarsal: tape"],
+    ["Run in month 3.", "3rd month: run"],
+    ["Rest after set 2.", "Rest after the second set"],
+    ["Add load in session 2.", "Second session: add load"],
+    ["Grades 2-5 are weak.", "Grades II-V are weak"],
+    ["Stay at RPE 8.", "RPE8"],
+    ["Stay at RPE 7 to 8.", "RPE7-8"],
+    ["Start in week 4.", "Week4"],
+    ["Do 10 reps.", "Reps10"],
+    ["Hold 30 seconds.", "Hold30s"],
+    ["Give IV fluids.", "Intravenous fluids"],
+    ["Rest –30 seconds.", "Rest 30 seconds"],
+    ["Breathe into the left side.", "Breathe into the left half of the chest"],
+  ])("lets through %j from %j", (line, passage) => expect(stops(line, passage)).toBe(false))
+
+  it("but an IV is no 4", () => expect(stops("Do 4 sets.", "IV fluids")).toBe(true))
+})
+
+describe("rehab shorthand", () => {
+  it.each([
+    ["Ribs 1 and 2 lift in a pump handle motion.", "1st & 2nd ribs - pump handle"],
+    ["Ribs 8 to 10 open like a bucket handle.", "8th-10th ribs: bucket handle"],
+    ["The muscle attaches from T7 to T12.", "Attach: T7-12"],
+    ["The disc at L5-S1 is affected most.", "L5/S1 disc most common"],
+    ["Check the joints at C1 and C2.", "C1/2 joints: check"],
+    ["Start running in week 6.", "Wk6: start run"],
+    ["Weeks 4 to 8 are for strength.", "4-8wks strength"],
+    ["The first phase lasts 2 weeks.", "Phase1 (2wks)"],
+    ["Phase 3 adds jumps.", "PHASE III: + jumps"],
+    ["Grade 1 and 2 strains heal fastest.", "Gr I/II strains heal quickest"],
+    ["A grade 2 sprain needs 4 to 6 weeks.", "Grade II sprain 4-6/52"],
+    ["Keep the effort at RPE 7 or 8.", "@RPE7/8"],
+    ["Work at an RPE of 6.", "3x8 @6RPE"],
+    ["Lower for 3 seconds, pause for 1 and lift for 1.", "Tempo 3-1-1"],
+    ["Do three sets of twelve reps.", "3x12"],
+    ["Do 4 sets of 6 to 8 reps.", "4x6-8reps"],
+    ["Do 2 to 3 sets of 15 on each leg.", "2-3x15ea leg"],
+    ["Work at 80 to 85% of 1RM.", "@80-85%1RM"],
+    ["Add 5% each week.", "+5%/wk"],
+    ["Raise the arm to 120 degrees.", "Shoulder flex to 120deg"],
+    ["Extension goes from -10 degrees to 0.", "Ext –10° to 0°"],
+    ["Bend the knee between 30 and 60 degrees.", "Knee flex30-60°"],
+    ["Carry a 24 kg kettlebell for 40 m.", "KB24kg carry 40m"],
+    ["Start with a 10 lb plate.", "10lb plate to start"],
+    ["Rest for 90 seconds between sets.", "Rest1.5min btw sets"],
+    ["Hold for 45 seconds, 5 times.", "5x45sec holds"],
+    ["Train it 3 times a week for 12 weeks.", "3x/wk x12wks"],
+    ["The fifth metatarsal and toe 1 take the load.", "Load: MT5 + 1st toe"],
   ])("lets through %j from %j", (line, passage) => expect(stops(line, passage)).toBe(false))
 })
 
