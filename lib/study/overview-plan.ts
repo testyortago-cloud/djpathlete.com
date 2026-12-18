@@ -87,7 +87,7 @@ export async function loadOverviewPlan(
 const wordsIn = (parts: OverviewPart[]) => parts.reduce((n, p) => n + p.words, 0)
 
 /** Output tokens allowed for, thinking included. */
-const MODULE_TOKENS = 6_000
+export const MODULE_TOKENS = 6_000
 const COURSE_TOKENS = 4_000
 
 /**

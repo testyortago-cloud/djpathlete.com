@@ -8,31 +8,17 @@
 import { config as loadEnv } from "dotenv"
 loadEnv({ path: ".env.local", quiet: true })
 
-import { createClient } from "@supabase/supabase-js"
 import { generateOverview } from "../functions/src/study/generate-overview"
 import { claimStudyOutput, getStudyOutput } from "../lib/db/study-outputs"
 import { estimateOverview, loadOverviewPlan } from "../lib/study/overview-plan"
-
-const DEV_HOST = "anjvztjiokcgiyhobknq.supabase.co"
+import { devCloneDb } from "./lib/study-dev-clone"
 
 async function main() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""
-  const host = (() => {
-    try {
-      return new URL(url).hostname
-    } catch {
-      return "(no NEXT_PUBLIC_SUPABASE_URL)"
-    }
-  })()
-  if (host !== DEV_HOST) throw new Error(`DEV CLONE ONLY: refusing, .env.local points at ${host}`)
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!key) throw new Error("SUPABASE_SERVICE_ROLE_KEY is not set in .env.local")
-
+  const db = devCloneDb()
   const at = process.argv.indexOf("--course")
   const courseId = at === -1 ? undefined : process.argv[at + 1]
   if (!courseId) throw new Error("--course needs a course id")
 
-  const db = createClient(url, key)
   const { data, error } = await db.from("study_courses").select("title, business_id").eq("id", courseId).maybeSingle()
   if (error) throw new Error(`could not read the course: ${error.message}`)
   if (!data) throw new Error(`no course ${courseId}`)
