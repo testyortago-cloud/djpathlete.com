@@ -425,6 +425,19 @@ describe("the tidying", () => {
     expect((await suggestTopics([ten("knee"), ten("hip")], [])).topics).toHaveLength(1)
   })
 
+  it("joins the courses of two kept candidates of one name", async () => {
+    byArea({ Knee: answer([find("ACL tear")]), "Hip and groin": answer([find("ACL  Tear", [5, 6])]) })
+    const { topics } = await suggestTopics([ten("knee"), ten("hip")], [])
+    expect(topics).toEqual([{ title: "ACL tear", body_area: "knee", course_ids: ["c1", "c2"] }])
+  })
+
+  it("stops every call on time, and never tries one again: the wait between tries has no limit", async () => {
+    await run()
+    const options = [...createMock.mock.calls, ...tidyMock.mock.calls].map((call) => call[1])
+    expect(options).toHaveLength(3)
+    for (const o of options) expect(o).toEqual({ signal: expect.any(AbortSignal), maxRetries: 0 })
+  })
+
   it("takes nothing new for an answer", async () => {
     tidyMock.mockResolvedValue(raw('{"topics":[],"nothing_new":true}'))
     expect(await run()).toMatchObject({ topics: [], balanceEmpty: false })

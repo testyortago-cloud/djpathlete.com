@@ -16,7 +16,7 @@ const MAX_TOPICS = 12
 const CALLS_AT_ONCE = 3
 /** A group smaller than this can back a topic with one passage; any other needs two. */
 const SMALL_GROUP = 10
-/** A call is stopped after this long. */
+/** A call is stopped after this long, and is not tried again. */
 const CALL_MS = 60_000
 const TIDY_MS = 90_000
 /** Every area's group and the one for no area, then the tidying. The route's maxDuration leaves room for it (tested). */
@@ -177,7 +177,11 @@ async function ask(
       messages: [{ role: "user", content: prompt }],
     }
     const signal = AbortSignal.timeout(model.ms)
-    const res = (await getOpenRouterClient().chat.completions.create(body as never, { signal })) as ModelReply
+    const res = (await getOpenRouterClient().chat.completions.create(body as never, {
+      signal,
+      // The library would wait as long as the provider asks before it tries again, and `signal` does not end that wait.
+      maxRetries: 0,
+    })) as ModelReply
     costUsd =
       res.usage?.cost ??
       ((res.usage?.prompt_tokens ?? 0) * model.price.input + (res.usage?.completion_tokens ?? 0) * model.price.output) /
@@ -321,5 +325,11 @@ export async function suggestTopics(
   const chosen = answer ? tidied(answer.topics, candidates) : []
   console.log(`[study] topics, tidying: ${chosen.length} of ${candidates.length} chosen`)
   const finished = chosen.length > 0 || (answer?.nothingNew && answer.topics.length === 0)
-  return { topics: finished ? chosen.filter(onlyNewTitles(existing)) : null, failedAreas, balanceEmpty, costUsd }
+  if (!finished) return { topics: null, failedAreas, balanceEmpty, costUsd }
+  // Two of one name are one topic, with the courses of both.
+  const topics = chosen.filter(onlyNewTitles(existing)).map((topic) => {
+    const named = chosen.filter((t) => titleKey(t.title) === titleKey(topic.title))
+    return { ...topic, course_ids: [...new Set(named.flatMap((t) => t.course_ids))] }
+  })
+  return { topics, failedAreas, balanceEmpty, costUsd }
 }
