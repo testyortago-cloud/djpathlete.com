@@ -10,7 +10,10 @@ let rows: Row[] = []
 let chunks: Row[] = []
 let files: Row[] = []
 
-/** study_outputs as Postgres would treat it: an update moves the rows its filters match, and (course, kind) is unique. */
+/**
+ * study_outputs as Postgres would treat it: an update moves the rows its filters match, and (course, kind) and (topic)
+ * are unique, where a row with no course, or no topic, clashes with none.
+ */
 function respond(q: RecordedQuery) {
   const keep = (r: Row) =>
     q.ops.every(([m, [col, v]]) =>
@@ -26,7 +29,10 @@ function respond(q: RecordedQuery) {
   if (q.table === "study_files") return { data: files.filter(keep), error: null }
   const inserted = firstArg(q, "insert") as Row | undefined
   if (inserted) {
-    if (rows.some((r) => r.course_id === inserted.course_id && r.kind === inserted.kind)) {
+    const clashes = (r: Row) =>
+      (r.course_id && r.course_id === inserted.course_id && r.kind === inserted.kind) ||
+      (r.topic_id && r.topic_id === inserted.topic_id)
+    if (rows.some(clashes)) {
       return { data: null, error: { code: "23505", message: "duplicate key" } }
     }
     rows.push({ id: `out-${rows.length + 1}`, ...inserted })
@@ -39,7 +45,13 @@ function respond(q: RecordedQuery) {
 let rec = createStudyRecorder(respond)
 vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => rec.client }))
 
-import { claimStudyOutput, failStudyOutput, getStudyOutput, resolveStudySources } from "@/lib/db/study-outputs"
+import {
+  claimStudyOutput,
+  failStudyOutput,
+  getStudyOutput,
+  getStudyTopicOutput,
+  resolveStudySources,
+} from "@/lib/db/study-outputs"
 
 const claim = (mode: "new" | "resume" = "new") =>
   claimStudyOutput(BIZ, { courseId: COURSE, kind: "overview", mode, userId: "u1" })
@@ -155,6 +167,40 @@ it("an overview and a report of one course are two rows, and starting or failing
   expect(await claimStudyOutput(BIZ, { ...report, mode: "new" })).not.toBeNull()
   expect(rows[0]).toEqual(row({ status: "generating" }))
   expect(await getStudyOutput(BIZ, COURSE, "report")).toMatchObject({ kind: "report", status: "queued" })
+})
+
+describe("a topic's page", () => {
+  const page = (topicId: string, mode: "new" | "resume" = "new") =>
+    claimStudyOutput(BIZ, { kind: "topic", topicId, mode, userId: "u1" })
+
+  it("is a row for the topic and no course, one a topic, and two starts at once make one run", async () => {
+    const runs = await Promise.all([page("t1"), page("t1"), page("t2")])
+    expect(runs.map(Boolean).filter(Boolean)).toHaveLength(2)
+    expect(rows.map((r) => [r.kind, r.topic_id, "course_id" in r])).toEqual([
+      ["topic", "t1", false],
+      ["topic", "t2", false],
+    ])
+    expectAllScoped(rec.queries, BIZ)
+  })
+
+  it("starting one again, or carrying it on, moves only its own row", async () => {
+    const topic = (id: string, extra: Row = {}) => ({ ...row(extra), id, kind: "topic", course_id: null, topic_id: id })
+    const others = [row(), topic("t2")]
+    rows = [...others.map((r) => ({ ...r })), topic("t1")]
+    expect(await page("t1", "resume")).not.toBeNull()
+    expect(rows[2]).toMatchObject({ status: "queued", draft: { half: true }, cost_usd: 0.02 })
+    rows[2].status = "ready"
+    expect(await page("t1")).toMatchObject({ id: "t1" })
+    expect(rows[2]).toMatchObject({ status: "queued", draft: null, cost_usd: 0, content: { finished: true } })
+    expect(rows.slice(0, 2)).toEqual(others)
+  })
+
+  it("is read by its topic and business, and never as a course's", async () => {
+    rows = [{ ...row(), kind: "topic", course_id: null, topic_id: "t1" }]
+    expect(await getStudyTopicOutput(BIZ, "t1")).toMatchObject({ id: "out-1" })
+    expect(await getStudyTopicOutput("biz-2", "t1")).toBeNull()
+    expect(await getStudyOutput(BIZ, COURSE, "overview")).toBeNull()
+  })
 })
 
 it("failStudyOutput fails only the run it was given, and only while it is still waiting", async () => {

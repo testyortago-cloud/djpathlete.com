@@ -1,15 +1,16 @@
-// lib/db/study-outputs.ts — what Study has written from a course (migration 00307): one row per course and kind.
+// lib/db/study-outputs.ts — what Study has written: one row per course and kind (migration 00307), and one per topic (00309).
 // Tenant-scoped like study-courses.ts. The writing itself is functions/src/study/generate-write-up.ts.
 import { createServiceRoleClient } from "@/lib/supabase"
 import type { StudyFileKind } from "@/lib/validators/study"
 import type { AudioContent, AudioDraft } from "@/lib/study/audio-plan"
 import type { OverviewContent } from "@/lib/study/overview-plan"
 import type { ReportContent } from "@/lib/study/report-plan"
+import type { TopicContent, TopicDraft } from "@/lib/study/topic-plan"
 
-export type StudyOutputKind = "overview" | "report" | "audio" | "slides"
+export type StudyOutputKind = "overview" | "report" | "audio" | "slides" | "topic"
 export type StudyOutputStatus = "queued" | "generating" | "ready" | "failed"
 
-/** What each kind with a writer keeps in content. The slides have none: they are drawn from the overview. */
+/** What each kind made from a course keeps in content. The slides have none: they are drawn from the overview. */
 interface WriteUpContents {
   overview: OverviewContent
   report: ReportContent
@@ -41,6 +42,19 @@ export interface StudyOutput<K extends WriteUpKind = "overview"> {
   created_at: string
   updated_at: string
 }
+
+/** A topic's page: the same row, for a topic and no course. */
+export interface StudyTopicOutput extends Omit<StudyOutput, "course_id" | "kind" | "content" | "draft"> {
+  topic_id: string
+  kind: "topic"
+  content: TopicContent | null
+  draft: TopicDraft | null
+}
+
+/** What a run is for. */
+type StudyOutputSubject =
+  | { kind: Exclude<StudyOutputKind, "topic">; courseId: string }
+  | { kind: "topic"; topicId: string }
 
 /** Where a cited passage is: its file, and the page or the second. */
 export interface StudySource {
@@ -79,22 +93,31 @@ export async function getStudyOutput<K extends WriteUpKind>(
   return (data as StudyOutput<K> | null) ?? null
 }
 
+export async function getStudyTopicOutput(businessId: string, topicId: string): Promise<StudyTopicOutput | null> {
+  const { data, error } = await getClient()
+    .from("study_outputs")
+    .select("*")
+    .eq("business_id", businessId)
+    .eq("topic_id", topicId)
+    .maybeSingle()
+  if (error) fail("getStudyTopicOutput", error)
+  return (data as StudyTopicOutput | null) ?? null
+}
+
 /**
  * Starts a run, or answers null when one is already going (or, for "resume", when there is nothing to carry on). The
- * database decides: the update moves only a row that is not running, and the unique (course_id, kind) lets only one
- * first run in. So two clicks at once start one run.
+ * database decides: the update moves only a row that is not running, and the unique (course_id, kind), or (topic_id),
+ * lets only one first run in. So two clicks at once start one run.
  * "new" clears the draft and starts the cost again. "resume" keeps both, and moves only a failed row that has a draft:
  * its price is for what is left, so it must never start a whole run. content is never touched here.
  */
 export async function claimStudyOutput(
   businessId: string,
-  {
-    courseId,
-    kind,
-    mode,
-    userId,
-  }: { courseId: string; kind: StudyOutputKind; mode: "new" | "resume"; userId: string | null },
+  { mode, userId, ...subject }: { mode: "new" | "resume"; userId: string | null } & StudyOutputSubject,
 ): Promise<{ id: string; runToken: string } | null> {
+  const { kind } = subject
+  const [column, subjectId] =
+    subject.kind === "topic" ? (["topic_id", subject.topicId] as const) : (["course_id", subject.courseId] as const)
   const db = getClient()
   const runToken = crypto.randomUUID()
   const run = { status: "queued", run_token: runToken, error: null, created_by: userId }
@@ -104,7 +127,7 @@ export async function claimStudyOutput(
       .from("study_outputs")
       .update(run)
       .eq("business_id", businessId)
-      .eq("course_id", courseId)
+      .eq(column, subjectId)
       .eq("kind", kind)
       .eq("status", "failed")
       .not("draft", "is", null)
@@ -118,7 +141,7 @@ export async function claimStudyOutput(
     .from("study_outputs")
     .update({ ...run, draft: null, cost_usd: 0, dropped_lines: 0 })
     .eq("business_id", businessId)
-    .eq("course_id", courseId)
+    .eq(column, subjectId)
     .eq("kind", kind)
     .in("status", ["ready", "failed"])
     .select("id")
@@ -128,7 +151,7 @@ export async function claimStudyOutput(
 
   const first = await db
     .from("study_outputs")
-    .insert({ ...run, business_id: businessId, course_id: courseId, kind })
+    .insert({ ...run, business_id: businessId, [column]: subjectId, kind })
     .select("id")
     .single()
   // 23505: the row is there, so it is being written, or another click just started it.

@@ -50,6 +50,18 @@ export async function listStudyTopics(businessId: string): Promise<StudyTopic[]>
   }
 }
 
+/** In any status. Null when the topic is not in this business. */
+export async function getStudyTopic(businessId: string, id: string): Promise<StudyTopic | null> {
+  const { data, error } = await getClient()
+    .from("study_topics")
+    .select("*")
+    .eq("business_id", businessId)
+    .eq("id", id)
+    .maybeSingle()
+  if (error) fail("getStudyTopic", error)
+  return (data as StudyTopic | null) ?? null
+}
+
 /**
  * Answers how many were saved and how many could not be: one that fails does not lose the others. One that is there by
  * now (two runs at once) is left as it is, and is in neither number.
@@ -128,9 +140,7 @@ export async function keepStudyTopic(businessId: string, id: string): Promise<St
 /** Deletes a typed topic, and marks a suggestion dismissed. Null when the topic is not in this business. */
 export async function removeStudyTopic(businessId: string, id: string): Promise<StudyTopic | null> {
   const db = getClient()
-  const found = await db.from("study_topics").select("*").eq("business_id", businessId).eq("id", id).maybeSingle()
-  if (found.error) fail("removeStudyTopic", found.error)
-  const topic = found.data as StudyTopic | null
+  const topic = await getStudyTopic(businessId, id)
   if (!topic) return null
   const typed = topic.course_ids.length === 0
   const { error } = typed

@@ -122,6 +122,13 @@ const KNOWN_UNRESOLVED: {
       filters: ["platform", "source_blog_post_id", "source_newsletter_id", "approval_status"],
     },
   },
+  {
+    file: "lib/db/study-outputs.ts",
+    reason: "filter column is not a constant: column",
+    count: 2,
+    // claimStudyOutput picks `column` from "topic_id" | "course_id" (00309), for its two updates.
+    checkedAs: { table: "study_outputs", orders: [], filters: ["topic_id", "course_id"] },
+  },
 ]
 
 /**
