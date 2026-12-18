@@ -24,7 +24,19 @@ describe("sayUnits", () => {
     ["superior and/or anterior", "superior and or anterior"],
     ["five pre/post tasks", "five pre and post tasks"],
     ["hamstring/quadriceps ratio", "hamstring to quadriceps ratio"],
-    ["labrum, lat/teres major, clavicle/AC joint", "labrum, lat, teres major, clavicle, AC joint"],
+    ["3 sets of 10 reps/side", "3 sets of 10 reps per side"],
+    ["8 reps/leg, 2 sets/arm", "8 reps per leg, 2 sets per arm"],
+    ["20 kg/hand", "20 kilograms per hand"],
+    ["3 sessions/month", "3 sessions per month"],
+    ["20 mg/kg", "20 milligrams per kilogram"],
+    ["180 foot strikes/min", "180 foot strikes per minute"],
+    ["Hold 30 sec/side", "Hold 30 seconds per side"],
+    ["30s/side, 10/side, 1 rep/side", "30 seconds per side, 10 per side, 1 rep per side"],
+    ["10 slow controlled squats/leg", "10 slow controlled squats per leg"],
+    ["5%/week and 12 hops/foot/day", "5 percent per week and 12 hops per foot per day"],
+    ["2 g/kg/day", "2 grams per kilogram per day"],
+    ["4 breaths/rep, 6 reps/set, 40 throws/session", "4 breaths per rep, 6 reps per set, 40 throws per session"],
+    ["2 falls/year, 90 steps/minute, 3 bouts/hr", "2 falls per year, 90 steps per minute, 3 bouts per hour"],
   ])("%s is said: %s", (line, said) => {
     expect(sayUnits(line)).toBe(said)
     expect(sayUnits(said)).toBe(said)
@@ -37,6 +49,12 @@ describe("sayUnits", () => {
     "1RM at 8-12 reps",
     "see example.com/rehab",
     "vitamin D3 in 5 stages",
+    "labrum, lat/teres major, clavicle/AC joint",
+    "internal/external rotation ratio",
+    "2 weeks of shoulder/arm pain",
+    "3 sets for the hips/leg and 2 arm/leg raises",
+    "the rep/set scheme",
+    "10 reps/position",
   ])("leaves alone: %s", (line) => {
     expect(sayUnits(line)).toBe(line)
   })
