@@ -51,4 +51,10 @@ describe("lib/ai/embeddings — OpenRouter", () => {
     const { embedText } = await import("@/lib/ai/embeddings")
     await expect(embedText("x")).rejects.toThrow(/384/)
   })
+
+  it("a refused call carries its status, so that an empty balance (402) can be told from the rest", async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 402, text: async () => "insufficient credits" })
+    const { embedTexts } = await import("@/lib/ai/embeddings")
+    await expect(embedTexts(["x"])).rejects.toMatchObject({ status: 402 })
+  })
 })

@@ -101,4 +101,10 @@ describe("OpenRouter embeddings", () => {
     await expect(embedText("x")).rejects.toThrow(/OPENROUTER_API_KEY/)
     expect(fetchMock).not.toHaveBeenCalled()
   })
+
+  it("a refused call carries its status, so that an empty balance (402) can be told from the rest", async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 402, text: async () => "insufficient credits" })
+    const { embedTexts } = await import("../embeddings.js")
+    await expect(embedTexts(["x"])).rejects.toMatchObject({ status: 402 })
+  })
 })

@@ -12,6 +12,7 @@ export function fakeDb(
   failOn?: (q: { table: string; op: string; payload?: Row }) => string | undefined,
 ) {
   const queries: { table: string; op: string; payload?: Row; eq: Row }[] = []
+  const searches: { name: string; p_course_ids: string[]; p_query: string }[] = []
   const client = {
     from(table: string) {
       const q: (typeof queries)[number] = { table, op: "select", eq: {} }
@@ -44,8 +45,17 @@ export function fakeDb(
       }
       return b
     },
+    /** The passage search: every passage it may answer, in the table's order, the best first. */
+    rpc(name: string, args: { p_business_id: string; p_course_ids: string[]; p_query: string; p_limit: number }) {
+      searches.push({ name, ...args })
+      const hit = (tables.study_chunks ?? []).filter(
+        (r) => r.business_id === args.p_business_id && args.p_course_ids.includes(r.course_id as string),
+      )
+      const data = hit.slice(0, args.p_limit).map((r, i) => ({ ...r, score: 1 / (61 + i) }))
+      return Promise.resolve({ data, error: null })
+    },
   }
-  return { client: client as unknown as SupabaseClient, queries }
+  return { client: client as unknown as SupabaseClient, queries, searches }
 }
 
 /** A course of `modules` modules, one ready file each with two passages. Module ids m1, m2, … */

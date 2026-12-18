@@ -68,7 +68,9 @@ async function requestEmbeddings(input: string[]): Promise<number[][]> {
       continue
     }
     if (!res.ok) {
-      throw new Error(`OpenRouter embeddings failed (${res.status}): ${(await res.text()).slice(0, 300)}`)
+      const message = `OpenRouter embeddings failed (${res.status}): ${(await res.text()).slice(0, 300)}`
+      // The status is how a caller tells an empty balance (402) from the rest.
+      throw Object.assign(new Error(message), { status: res.status })
     }
 
     const body = (await res.json()) as {

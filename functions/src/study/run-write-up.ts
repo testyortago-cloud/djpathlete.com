@@ -1,6 +1,7 @@
 // functions/src/study/run-write-up.ts — one run of one study_outputs row: the claim, the time limit, the saves and how it
 // ends (runOutput). What is made is up to its kind: an overview or a report is written from the course's passages through
-// runWriteUp (generate-overview.ts, generate-report.ts); the audio is made from the finished report (generate-audio.ts).
+// runWriteUp (generate-overview.ts, generate-report.ts); the audio is made from the finished report (generate-audio.ts);
+// a topic's page is written from all the courses (generate-topic.ts).
 // One study_outputs row holds it all (migration 00307): `draft` is saved after every part, so a run
 // that stops is carried on and not paid for twice; `content` changes only when the whole run is done.
 import { createHash } from "node:crypto"
@@ -8,9 +9,9 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { costOfError } from "./ask-model.js"
 import { studyFailureReason, StudyReadError } from "./failure-reason.js"
 import { loadPassages, type LoadedPassage } from "./load-passages.js"
-import { writeCitedLines, type Section, type SectionSpec } from "./write-cited.js"
+import { writeCitedLines, type Section, type SectionSpec, type SourcePassage } from "./write-cited.js"
 
-export type WriteUpKind = "overview" | "report" | "audio"
+export type WriteUpKind = "overview" | "report" | "audio" | "topic"
 export type WriteUpOutcome = "ready" | "failed" | "skipped"
 
 /** Which row to write, and the run's own key. */
@@ -55,6 +56,12 @@ function byModule(passages: LoadedPassage[]): ModulePart[] {
   }))
 }
 
+/** One model call and its check. `name` is for the log, so no words of the course in it. */
+type Write = (
+  name: string,
+  from: { passages: SourcePassage[]; instruction: string; sections: SectionSpec[]; maxTokens: number },
+) => Promise<{ sections: Section[]; dropped: number }>
+
 /** What a write-up is given to work with. */
 export interface WriteUpRun<C> {
   /** What an earlier run saved, for this one to carry on from. */
@@ -62,11 +69,7 @@ export interface WriteUpRun<C> {
   passages: LoadedPassage[]
   modules: ModulePart[]
   unread_files: number
-  /** One model call and its check. `name` is for the log, so no words of the course in it. */
-  write: (
-    name: string,
-    from: { passages: LoadedPassage[]; instruction: string; sections: SectionSpec[]; maxTokens: number },
-  ) => Promise<{ sections: Section[]; dropped: number }>
+  write: Write
   saveDraft: (draft: C, dropped: number) => Promise<void>
 }
 
@@ -80,7 +83,8 @@ export interface WriteUp<C> {
 
 /** What any kind's run is given. `D` is what it keeps in draft. */
 export interface OutputRun<D> {
-  courseId: string
+  /** What it is made from: the topic for a topic's page, the course for every other kind (migration 00309). */
+  subjectId: string
   /** What an earlier run saved, for this one to carry on from. */
   earlier: D | null
   /** Fires at the time limit. */
@@ -134,9 +138,11 @@ export async function runOutput<C, D>(
     .eq("kind", kind)
     .eq("status", "queued")
     .eq("run_token", runToken)
-    .select("course_id, draft, cost_usd")
+    .select("course_id, topic_id, draft, cost_usd")
   if (claim.error) throw new Error(`[study] could not start ${kind} ${outputId}: ${claim.error.message}`)
-  const row = claim.data?.[0] as { course_id: string; draft: D | null; cost_usd: number } | undefined
+  const row = claim.data?.[0] as
+    | { course_id: string | null; topic_id: string | null; draft: D | null; cost_usd: number }
+    | undefined
   if (!row) {
     console.log(`[study] ${kind} ${outputId} already started by another run or replaced, skipping`)
     return "skipped"
@@ -170,7 +176,8 @@ export async function runOutput<C, D>(
 
   try {
     const done = await compose({
-      courseId: row.course_id,
+      // The table's CHECK: a row has one of the two.
+      subjectId: (row.topic_id ?? row.course_id)!,
       earlier: row.draft,
       signal: stop.signal,
       spend: (usd, by) => {
@@ -222,7 +229,24 @@ export async function runOutput<C, D>(
   }
 }
 
-/** A run of a kind that is written, line by line, from the course's passages. */
+/** Every writing call of a run goes through this: it stops at the time limit, records what it cost and logs its counts. */
+export function writer(
+  kind: WriteUpKind,
+  outputId: string,
+  { signal, spend }: Pick<OutputRun<unknown>, "signal" | "spend">,
+): Write {
+  return async (name, from) => {
+    signal.throwIfAborted()
+    const out = await writeCitedLines({ ...from, signal })
+    spend(out.costUsd, out.model)
+    // Counts only: the words of a course never go in the log.
+    const counts = Object.entries(out.dropped).map(([reason, n]) => `${reason} ${n}`)
+    console.log(`[study] ${kind} ${outputId}, ${name}: kept ${linesIn(out).length}, left out: ${counts.join(", ")}`)
+    return { sections: out.sections, dropped: sum(out.dropped) }
+  }
+}
+
+/** A run of a kind that is written, line by line, from a course's passages. */
 export function runWriteUp<C>(
   supabase: SupabaseClient,
   run: StudyRun,
@@ -230,7 +254,7 @@ export function runWriteUp<C>(
   limitMs?: number,
 ): Promise<WriteUpOutcome> {
   const { businessId, outputId } = run
-  const fromPassages: Output<C, C>["compose"] = async ({ courseId, earlier, signal, spend, saveDraft }) => {
+  const fromPassages: Output<C, C>["compose"] = async ({ subjectId: courseId, earlier, signal, spend, saveDraft }) => {
     const unread_files = await countUnreadFiles(supabase, businessId, courseId)
     const passages = await loadPassages(supabase, { businessId, courseId })
     if (!passages.length) throw new StudyReadError(NOTHING_READ)
@@ -239,15 +263,7 @@ export function runWriteUp<C>(
       passages,
       modules: byModule(passages),
       unread_files,
-      write: async (name, from) => {
-        signal.throwIfAborted()
-        const out = await writeCitedLines({ ...from, signal })
-        spend(out.costUsd, out.model)
-        // Counts only: the words of a course never go in the log.
-        const counts = Object.entries(out.dropped).map(([reason, n]) => `${reason} ${n}`)
-        console.log(`[study] ${kind} ${outputId}, ${name}: kept ${linesIn(out).length}, left out: ${counts.join(", ")}`)
-        return { sections: out.sections, dropped: sum(out.dropped) }
-      },
+      write: writer(kind, outputId, { signal, spend }),
       saveDraft,
     })
   }

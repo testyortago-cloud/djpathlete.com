@@ -21,7 +21,8 @@ const FILES_PER_QUERY = 100
 
 type Page = PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>
 
-async function readAll<T>(what: string, page: (from: number, to: number) => Page): Promise<T[]> {
+/** Every row of a query. `page` must order it, so that no row is missed between pages. */
+export async function readAll<T>(what: string, page: (from: number, to: number) => Page): Promise<T[]> {
   const out: T[] = []
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await page(from, from + PAGE - 1)

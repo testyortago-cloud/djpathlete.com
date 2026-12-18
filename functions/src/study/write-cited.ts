@@ -16,12 +16,18 @@ export interface SourcePassage {
   text: string
   page_number: number | null
   start_seconds: number | null
+  /** A short code for the passage's course, when the writer must tell the courses apart. Never a title: those are typed in. */
+  course?: string
 }
 
-/** `key` is a short code (letters, digits, underscores); `about` tells the model what belongs in the section. */
+/**
+ * `key` is a short code (letters, digits, underscores); `about` tells the model what belongs in the section. A section
+ * with `sides` holds differences, each with a line for every side; they come back as lines that carry `side_of`.
+ */
 export interface SectionSpec {
   key: string
   about: string
+  sides?: true
 }
 
 export type Section = { key: string; lines: CitedLine[] }
@@ -66,26 +72,35 @@ Rules:
 Sections, by key:
 ${sections.map((s) => `- ${s.key}: ${s.about}`).join("\n")}
 
-Answer with strict JSON only, no markdown: an object with exactly these keys, each a list of {"text": string, "cites": string[]}.`
+Answer with strict JSON only, no markdown: an object with exactly these keys, each a list of {"text": string, "cites": string[]}.${sections
+    .filter((s) => s.sides)
+    .map((s) => ` "${s.key}" is a list of {"about": string, "sides": [{"text": string, "cites": string[]}]} instead.`)
+    .join("")}`
+
+const LINES_SCHEMA = {
+  type: "array",
+  items: {
+    type: "object",
+    additionalProperties: false,
+    required: ["text", "cites"],
+    properties: { text: { type: "string" }, cites: { type: "array", items: { type: "string" } } },
+  },
+}
+const DIFFERENCES_SCHEMA = {
+  type: "array",
+  items: {
+    type: "object",
+    additionalProperties: false,
+    required: ["about", "sides"],
+    properties: { about: { type: "string" }, sides: LINES_SCHEMA },
+  },
+}
 
 const answerSchema = (sections: SectionSpec[]) => ({
   type: "object",
   additionalProperties: false,
   required: sections.map((s) => s.key),
-  properties: Object.fromEntries(
-    sections.map((s) => [
-      s.key,
-      {
-        type: "array",
-        items: {
-          type: "object",
-          additionalProperties: false,
-          required: ["text", "cites"],
-          properties: { text: { type: "string" }, cites: { type: "array", items: { type: "string" } } },
-        },
-      },
-    ]),
-  ),
+  properties: Object.fromEntries(sections.map((s) => [s.key, s.sides ? DIFFERENCES_SCHEMA : LINES_SCHEMA])),
 })
 
 /**
@@ -96,13 +111,23 @@ function readAnswer(content: string, sections: SectionSpec[]): CitedLine[][] | n
   const answer = parseJsonObject(content)
   if (!answer || !sections.every((s) => Array.isArray(answer[s.key]))) return null
   if (Object.keys(answer).length !== sections.length) return null
-  // An item of the wrong shape becomes a line with no text or no source, so the validator drops and counts it.
-  return sections.map((s) =>
-    (answer[s.key] as ({ text?: unknown; cites?: unknown } | null)[]).map((item) => ({
-      text: typeof item?.text === "string" ? item.text.trim() : "",
-      cites: Array.isArray(item?.cites) ? item.cites.map(String) : [],
-    })),
-  )
+  return sections.map((s) => {
+    const items = answer[s.key] as unknown[]
+    if (!s.sides) return items.map(readLine)
+    return (items as ({ about?: unknown; sides?: unknown } | null)[]).flatMap((d, item) => {
+      const about = typeof d?.about === "string" ? d.about.trim() : ""
+      return (Array.isArray(d?.sides) ? d.sides : [null]).map((l) => ({ ...readLine(l), side_of: { item, about } }))
+    })
+  })
+}
+
+/** An item of the wrong shape becomes a line with no text or no source, so the validator drops and counts it. */
+function readLine(value: unknown): CitedLine {
+  const item = value as { text?: unknown; cites?: unknown } | null
+  return {
+    text: typeof item?.text === "string" ? item.text.trim() : "",
+    cites: Array.isArray(item?.cites) ? item.cites.map(String) : [],
+  }
 }
 
 /**
@@ -190,7 +215,7 @@ export async function writeCitedLines({
     const toId = (handle: string) => idByHandle.get(handle.trim().toUpperCase()) ?? `invented handle ${handle}`
     const written = sections.map(({ key }, i) => ({
       key,
-      lines: answer[i].map((l) => ({ text: l.text, cites: l.cites.map(toId) })),
+      lines: answer[i].map((l) => ({ ...l, cites: l.cites.map(toId) })),
     }))
     watch?.onWritten?.(written)
     const checked = await checkWrittenLines(written, passages, signal, watch?.onBatch)
@@ -207,7 +232,12 @@ export async function writeCitedLines({
       const body = buildChatRequest({
         modelId: MODEL_SONNET,
         systemPrompt: systemPrompt(instruction, sections),
-        userMessage: passages.map((p, i) => `<passage id="P${i + 1}">\n${insideBlock(p.text)}\n</passage>`).join("\n"),
+        userMessage: passages
+          .map(
+            (p, i) =>
+              `<passage id="P${i + 1}"${p.course ? ` course="${p.course}"` : ""}>\n${insideBlock(p.text)}\n</passage>`,
+          )
+          .join("\n"),
         schema: answerSchema(sections),
         // Sonnet 5.5 refuses a forced tool, and its thinking cannot be turned off; "low" is the least it does.
         useResponseFormat: true,

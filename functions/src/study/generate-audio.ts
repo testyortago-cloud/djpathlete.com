@@ -172,7 +172,7 @@ async function upload(path: string, bytes: Buffer, contentType: string): Promise
 export function generateAudio(supabase: SupabaseClient, run: StudyRun, limitMs?: number): Promise<WriteUpOutcome> {
   const { businessId, outputId, runToken } = run
   const compose: Output<AudioContent, AudioDraft>["compose"] = async ({
-    courseId,
+    subjectId: courseId,
     earlier,
     signal,
     spend,

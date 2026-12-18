@@ -1,8 +1,11 @@
 // functions/src/study/citations.ts — the rule every generated Study line must pass: it names at least one real
 // passage, and only passages it was given. Pure: no I/O.
 
-/** `cites` are study_chunks.id values. */
-export type CitedLine = { text: string; cites: string[] }
+/**
+ * `cites` are study_chunks.id values. `side_of` is only on one side of a difference between courses (a section with
+ * `sides`): which difference of its section it belongs to, and what that one is about.
+ */
+export type CitedLine = { text: string; cites: string[]; side_of?: { item: number; about: string } }
 
 export type DropReason = "no_source" | "unknown_source" | "other_business" | "empty" | "unsupported"
 
@@ -23,7 +26,7 @@ export function validateLines(
   for (const line of lines) {
     const reason = faultOf(line, allowedChunkIds, businessChunkIds)
     if (reason) dropped.push({ line, reason })
-    else kept.push({ text: line.text, cites: [...new Set(line.cites)] })
+    else kept.push({ ...line, cites: [...new Set(line.cites)] })
   }
   return { kept, dropped }
 }
