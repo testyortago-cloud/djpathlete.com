@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { generateAudio } from "./generate-audio.js"
 import { generateOverview } from "./generate-overview.js"
 import { generateReport } from "./generate-report.js"
+import { generateTopic } from "./generate-topic.js"
 import type { StudyRun, WriteUpOutcome } from "./run-write-up.js"
 
 export async function generateWriteUp(supabase: SupabaseClient, run: StudyRun): Promise<WriteUpOutcome> {
@@ -17,6 +18,7 @@ export async function generateWriteUp(supabase: SupabaseClient, run: StudyRun): 
   if (kind === "overview") return generateOverview(supabase, run)
   if (kind === "report") return generateReport(supabase, run)
   if (kind === "audio") return generateAudio(supabase, run)
+  if (kind === "topic") return generateTopic(supabase, run)
   console.error(`[study] write-up ${run.outputId} is ${kind ? `of kind "${kind}", which nothing writes` : "gone"}`)
   return "skipped"
 }

@@ -1,0 +1,532 @@
+import { describe, it, expect, vi, beforeEach } from "vitest"
+
+const createMock = vi.fn()
+const embedMock = vi.fn()
+vi.mock("../ai/openrouter.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../ai/openrouter.js")>()),
+  getOpenRouterClient: () => ({ chat: { completions: { create: createMock } } }),
+}))
+vi.mock("../ai/embeddings.js", () => ({ embedTexts: (texts: string[]) => embedMock(texts) }))
+
+import { AI_BALANCE_EMPTY } from "../study/failure-reason.js"
+import {
+  generateTopic,
+  NO_COURSE_READ,
+  TOPIC_FAILED,
+  type TopicContent,
+  type TopicDraft,
+} from "../study/generate-topic.js"
+import { generateWriteUp } from "../study/generate-write-up.js"
+import { NOTHING_BACKED_UP, sourceHash, WRITING_TOOK_TOO_LONG } from "../study/run-write-up.js"
+import { BIZ, error402, fakeDb, isCheck, reply, RUN, type Row } from "./study-write-up-fakes.js"
+
+const own = { business_id: BIZ }
+/** Courses c1, c2, … of one ready file and `passages` passages each. In the writer's list, course 1's come first. */
+function library(courses: number, { output = {}, passages = 2 }: { output?: Row; passages?: number } = {}) {
+  const ids = Array.from({ length: courses }, (_, i) => `c${i + 1}`)
+  const row: Row = {
+    ...own,
+    id: "out-1",
+    kind: "topic",
+    topic_id: "t1",
+    course_id: null,
+    status: "queued",
+    run_token: "run-1",
+    content: null,
+    draft: null,
+    error: null,
+    dropped_lines: 0,
+    cost_usd: 0,
+    ...output,
+  }
+  const tables: Record<string, Row[]> = {
+    study_outputs: [row],
+    study_topics: [{ ...own, id: "t1", title: "Serratus anterior", status: "kept" }],
+    study_courses: ids.map((id) => ({ ...own, id, title: `Course ${id}`, created_at: id })),
+    study_files: ids.map((id) => ({
+      ...own,
+      id: `f-${id}`,
+      course_id: id,
+      original_name: `${id}.pdf`,
+      kind: "pdf",
+      module_id: null,
+      lesson_id: null,
+      status: "ready",
+      created_at: id,
+    })),
+    study_chunks: ids.flatMap((id) =>
+      Array.from({ length: passages }, (_, position) => ({
+        ...own,
+        id: `${id}-${position}`,
+        course_id: id,
+        file_id: `f-${id}`,
+        position,
+        text: `Passage ${position} of ${id}.`,
+        page_number: 1,
+        start_seconds: null,
+      })),
+    ),
+  }
+  return { ...fakeDb(tables), tables, row }
+}
+
+type Line = { text: string; cites: string[] }
+const line = (text: string, ...cites: string[]): Line => ({ text, cites })
+const FIRST = { summary: [] as Line[], hands_on: [] as Line[], refer: [] as Line[] }
+const SECOND = { agree: [] as Line[], differ: [] as { about: unknown; sides: unknown }[] }
+const keysOf = (body: { response_format: { json_schema: { schema: { properties: object } } } }) =>
+  JSON.stringify(body.response_format.json_schema.schema)
+const isConflict = (body: never) => isCheck(body) && keysOf(body).includes('"conflict"')
+const userOf = (body: { messages: { role: string; content: string }[] }) =>
+  body.messages.find((m) => m.role === "user")!.content
+const systemOf = (body: { messages: { role: string; content: string }[] }) =>
+  body.messages.find((m) => m.role === "system")!.content
+
+/**
+ * The model. Writing costs $0.01, a check of lines $0.001, a check of a difference $0.0001. `backs` says whether a line
+ * is backed by the passages shown with it; `conflict` is the answer about each difference, or a thing to do instead.
+ */
+function model({
+  first = FIRST,
+  second = SECOND,
+  backs = () => true,
+  conflict = () => ({ verdicts: [{ line: 1, conflict: true }] }),
+  before = () => undefined,
+}: {
+  first?: Partial<typeof FIRST>
+  second?: Partial<typeof SECOND>
+  backs?: (text: string, sources: string[]) => boolean
+  conflict?: (user: string) => unknown
+  before?: (step: "first" | "second" | "check" | "conflict", signal?: AbortSignal) => unknown
+} = {}) {
+  const calls: { step: string; user: string; system: string }[] = []
+  createMock.mockImplementation(async (body, opts?: { signal?: AbortSignal }) => {
+    const step = isConflict(body as never)
+      ? "conflict"
+      : isCheck(body)
+        ? "check"
+        : keysOf(body).includes('"agree"')
+          ? "second"
+          : "first"
+    calls.push({ step, user: userOf(body), system: systemOf(body) })
+    await before(step, opts?.signal)
+    if (step === "first") return reply({ ...FIRST, ...first }, 0.01)
+    if (step === "second") return reply({ ...SECOND, ...second }, 0.01)
+    if (step === "conflict") return reply(conflict(userOf(body)), 0.0001)
+    const verdicts = userOf(body)
+      .split("</line>")
+      .slice(0, -1)
+      .map((block, i) => {
+        const text = block.match(/<text>(.*?)<\/text>/s)![1]
+        const sources = [...block.matchAll(/<source>\n(.*?)\n<\/source>/gs)].map((m) => m[1])
+        return { line: i + 1, supported: backs(text, sources) }
+      })
+    return reply({ verdicts }, 0.001)
+  })
+  return { calls, steps: () => calls.map((c) => c.step) }
+}
+
+const content = (row: Row) => row.content as TopicContent
+const texts = (lines: { text: string }[]) => lines.map((l) => l.text)
+const empty = { summary: [], agree: [], differ: [], hands_on: [], refer: [] }
+/** One line each from courses 1 and 2 (P1 and P3 with two passages a course), so that a second call is made. */
+const BOTH = { summary: [line("One says.", "P1"), line("Two says.", "P3")] }
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  embedMock.mockImplementation(async (t: string[]) => t.map(() => [0]))
+  for (const m of ["log", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation(() => {})
+})
+
+describe("a finished page", () => {
+  it("holds each section with its courses, saves a draft after the first call, and records the cost", async () => {
+    const { client, row, queries } = library(3)
+    const { calls, steps } = model({
+      first: { ...BOTH, hands_on: [line("Release it.", "P2")], refer: [line("Refer if numb.", "P4")] },
+      second: {
+        agree: [line("Both say this.", "P1", "P3")],
+        differ: [{ about: "how long to rest", sides: [line("A week.", "P2"), line("No rest.", "P4")] }],
+      },
+    })
+    expect(await generateWriteUp(client, RUN)).toBe("ready")
+    expect(content(row)).toEqual({
+      title: "Serratus anterior",
+      covered: true,
+      courses: ["c1", "c2"].map((id) => ({
+        course_id: id,
+        title: `Course ${id}`,
+        source_hash: sourceHash([`${id}-0`, `${id}-1`]),
+      })),
+      sections: {
+        summary: [
+          { text: "One says.", cites: ["c1-0"], course_ids: ["c1"] },
+          { text: "Two says.", cites: ["c2-0"], course_ids: ["c2"] },
+        ],
+        agree: [{ text: "Both say this.", cites: ["c1-0", "c2-0"], course_ids: ["c1", "c2"] }],
+        differ: [
+          {
+            about: "how long to rest",
+            sides: [
+              { course_id: "c1", text: "A week.", cites: ["c1-1"] },
+              { course_id: "c2", text: "No rest.", cites: ["c2-1"] },
+            ],
+          },
+        ],
+        hands_on: [{ text: "Release it.", cites: ["c1-1"], course_ids: ["c1"] }],
+        refer: [{ text: "Refer if numb.", cites: ["c2-1"], course_ids: ["c2"] }],
+      },
+    })
+    // The second call's lines are checked together, and then the shared line once for each course.
+    expect(steps()).toEqual(["first", "check", "second", "check", "check", "conflict"])
+    expect(row).toMatchObject({ status: "ready", draft: null, error: null, dropped_lines: 0 })
+    expect(row.cost_usd).toBeCloseTo(0.0231, 10)
+    const drafts = queries.filter((q) => q.payload?.draft).map((q) => q.payload!.draft as TopicDraft)
+    expect(drafts).toHaveLength(1)
+    expect(drafts[0].passage_ids).toHaveLength(6)
+
+    // The writer is told which passages belong together, never a course's name, and the topic.
+    expect(calls[0].user).toContain('<passage id="P3" course="C2">\nPassage 0 of c2.')
+    expect(calls[0].user + calls[0].system).not.toContain("Course c")
+    expect(calls[0].system).toContain('"Serratus anterior"')
+    // Course 3 has no line, so the comparison is not given its passages.
+    expect(calls[2].user).toContain("of c2.")
+    expect(calls[2].user).not.toContain("of c3.")
+    expect(queries.every((q) => q.eq.business_id === BIZ)).toBe(true)
+  })
+
+  it("logs counts, and no words of a course or the topic", async () => {
+    const { client } = library(2)
+    model({ first: BOTH, second: { agree: [line("Both say this.", "P1", "P3")] } })
+    await generateTopic(client, RUN)
+    const logged = JSON.stringify(vi.mocked(console.log).mock.calls)
+    expect(logged).toContain("summary 2, agree 1, differ 0")
+    for (const words of ["One says", "Both say", "Passage", "Serratus", "Course"]) expect(logged).not.toContain(words)
+  })
+})
+
+describe("what the second call needs", () => {
+  it("one course only: no second call", async () => {
+    const { client, row } = library(1)
+    const { steps } = model({ first: { summary: [line("One says.", "P1")] } })
+    expect(await generateTopic(client, RUN)).toBe("ready")
+    expect(steps()).toEqual(["first", "check"])
+    expect(content(row).courses.map((c) => c.course_id)).toEqual(["c1"])
+  })
+
+  it("two courses with a line about it, not only two courses: no second call for one", async () => {
+    const { client } = library(2)
+    const { steps } = model({ first: BOTH, backs: (text) => text !== "Two says." })
+    expect(await generateTopic(client, RUN)).toBe("ready")
+    expect(steps()).toEqual(["first", "check"])
+  })
+})
+
+describe("a line of more than one course in the first call", () => {
+  // P1 is course 1's and P3 course 2's. `alone` says which of the two backs the line by itself.
+  const run = async (key: "summary" | "hands_on" | "refer", alone: string[]) => {
+    const { client, row } = library(2)
+    model({
+      first: { [key]: [line("Shared.", "P1", "P3")] },
+      backs: (_t, sources) => sources.length > 1 || alone.some((c) => sources[0].includes(c)),
+    })
+    const outcome = await generateTopic(client, RUN)
+    return { outcome, row, sections: content(row)?.sections }
+  }
+  const shared = { text: "Shared.", cites: ["c1-0", "c2-0"], course_ids: ["c1", "c2"] }
+
+  it.each(["summary", "hands_on", "refer"] as const)("in %s, backed by one: it is that course's", async (key) => {
+    const { sections } = await run(key, ["c2"])
+    expect(sections).toEqual({ ...empty, [key]: [{ text: "Shared.", cites: ["c2-0"], course_ids: ["c2"] }] })
+  })
+
+  it.each(["summary", "hands_on"] as const)("in %s, backed by both: they agree", async (key) => {
+    expect((await run(key, ["c1", "c2"])).sections).toEqual({ ...empty, agree: [shared] })
+  })
+
+  it("in refer, backed by both: it stays there, with both", async () => {
+    expect((await run("refer", ["c1", "c2"])).sections).toEqual({ ...empty, refer: [shared] })
+  })
+
+  it("backed by neither alone: left out, and with no other line the page fails", async () => {
+    const { outcome, row } = await run("summary", [])
+    expect(outcome).toBe("failed")
+    expect(row).toMatchObject({ error: NOTHING_BACKED_UP, content: null, draft: null })
+  })
+})
+
+describe("where they agree", () => {
+  const agreeing = async (cites: string[], alone: string[], courses = 2) => {
+    const { client, row } = library(courses)
+    model({
+      first: BOTH,
+      second: { agree: [line("Shared.", ...cites)] },
+      backs: (text, sources) =>
+        text !== "Shared." || sources.length > 1 || alone.some((course) => sources[0].includes(course)),
+    })
+    expect(await generateTopic(client, RUN)).toBe("ready")
+    return { agree: content(row).sections.agree, dropped: row.dropped_lines }
+  }
+
+  it("a line two courses back up only together is left out", async () => {
+    expect(await agreeing(["P1", "P3"], [])).toEqual({ agree: [], dropped: 1 })
+  })
+  it("a line only one of them backs up is left out", async () => {
+    expect(await agreeing(["P1", "P3"], ["c1"])).toEqual({ agree: [], dropped: 1 })
+  })
+  it("a line that names one course is left out", async () => {
+    expect(await agreeing(["P1"], ["c1"])).toEqual({ agree: [], dropped: 1 })
+  })
+  it("keeps only the citations of the courses that back it up", async () => {
+    const { client, row } = library(3)
+    model({
+      first: { summary: [...BOTH.summary, line("Three says.", "P5")] },
+      second: { agree: [line("Shared.", "P1", "P3", "P5")] },
+      backs: (text, sources) => text !== "Shared." || sources.length > 1 || !sources[0].includes("c2"),
+    })
+    expect(await generateTopic(client, RUN)).toBe("ready")
+    expect(content(row).sections.agree).toEqual([
+      { text: "Shared.", cites: ["c1-0", "c3-0"], course_ids: ["c1", "c3"] },
+    ])
+    expect(row.dropped_lines).toBe(0)
+  })
+})
+
+describe("where they differ", () => {
+  const sides = [line("A week.", "P2"), line("No rest.", "P4")]
+  const GOOD = { about: "how long to rest", sides }
+  const differing = async (differ: (typeof SECOND)["differ"], more: Parameters<typeof model>[0] = {}) => {
+    const { client, row } = library(2)
+    const { calls, steps } = model({ first: BOTH, second: { differ }, ...more })
+    expect(await generateTopic(client, RUN)).toBe("ready")
+    return { differ: content(row).sections.differ, dropped: row.dropped_lines, asked: steps(), calls }
+  }
+
+  it("shows the last check the question, the sides and their passages", async () => {
+    const { differ, calls } = await differing([GOOD])
+    expect(differ).toHaveLength(1)
+    const asked = calls.find((c) => c.step === "conflict")!.user
+    for (const words of ["how long to rest", "A week.", "Passage 1 of c1.", "No rest.", "Passage 1 of c2."]) {
+      expect(asked).toContain(words)
+    }
+  })
+
+  it.each([
+    ["both sides from one course", { ...GOOD, sides: [line("A week.", "P1"), line("No rest.", "P2")] }, 2],
+    ["one side only", { ...GOOD, sides: [line("A week.", "P1")] }, 1],
+    ["a side that cites two courses", { ...GOOD, sides: [line("A week.", "P1", "P3"), line("No rest.", "P4")] }, 2],
+    ["a side with an invented source", { ...GOOD, sides: [sides[0], line("No rest.", "P99")] }, 2],
+    ["a digit in its name", { ...GOOD, about: "rest after 2 weeks" }, 2],
+    ["a name of eleven words", { ...GOOD, about: "a b c d e f g h i j k" }, 2],
+    ["no name", { ...GOOD, about: " " }, 2],
+    ["no list of sides", { ...GOOD, sides: "none" }, 1],
+  ])("leaves out one with %s, without asking about it", async (_name, item, dropped) => {
+    const out = await differing([item])
+    expect(out).toMatchObject({ differ: [], dropped })
+    expect(out.asked).not.toContain("conflict")
+  })
+
+  it("leaves out one whose side fails its check, and keeps the next one", async () => {
+    const next = { about: "which side to load", sides: [line("Left.", "P1"), line("Right.", "P3")] }
+    const { differ, dropped } = await differing([GOOD, next], { backs: (text) => text !== "No rest." })
+    expect(differ.map((d) => d.about)).toEqual(["which side to load"])
+    expect(dropped).toBe(2)
+  })
+
+  it.each([
+    ["says no", { verdicts: [{ line: 1, conflict: false }] }],
+    ["cannot be read", "Yes, they differ."],
+    ["gives no verdict", { verdicts: [] }],
+    ["answers another question", { verdicts: [{ line: 2, conflict: true }] }],
+    ["says yes as text", { verdicts: [{ line: 1, conflict: "true" }] }],
+    ["answers twice", { verdicts: [{ line: 1, conflict: true }, { line: 1, conflict: false }] }], // prettier-ignore
+  ])("leaves out one when the last check %s", async (_name, answer) => {
+    expect(await differing([GOOD], { conflict: () => answer })).toMatchObject({ differ: [], dropped: 2 })
+  })
+})
+
+describe("when to refer on", () => {
+  it("a line with no source is left out, and an empty list is a finished page", async () => {
+    const { client, row } = library(1)
+    model({ first: { summary: [line("One says.", "P1")], refer: [line("Refer to a doctor.")] } })
+    expect(await generateTopic(client, RUN)).toBe("ready")
+    expect(content(row).sections.refer).toEqual([])
+    expect(row.dropped_lines).toBe(1)
+  })
+})
+
+describe("nothing to write", () => {
+  it("no course covers the topic: finished, not failed, and said so", async () => {
+    const { client, row } = library(2)
+    const { steps } = model()
+    expect(await generateTopic(client, RUN)).toBe("ready")
+    expect(content(row)).toEqual({ title: "Serratus anterior", covered: false, courses: [], sections: empty })
+    expect(row).toMatchObject({ status: "ready", draft: null, error: null })
+    expect(steps()).toEqual(["first"])
+  })
+
+  it("lines written and all left out: failed, and Try again starts from nothing", async () => {
+    const { client, row } = library(2)
+    model({ first: BOTH, backs: () => false })
+    expect(await generateTopic(client, RUN)).toBe("failed")
+    expect(row).toMatchObject({ error: NOTHING_BACKED_UP, draft: null })
+  })
+
+  it("no course has been read: failed in plain words, spending nothing", async () => {
+    const { client, row, tables } = library(1)
+    tables.study_files[0].status = "processing"
+    model()
+    expect(await generateTopic(client, RUN)).toBe("failed")
+    expect(row.error).toBe(NO_COURSE_READ)
+    expect(createMock).not.toHaveBeenCalled()
+    expect(embedMock).not.toHaveBeenCalled()
+  })
+})
+
+describe("what reaches the writer", () => {
+  it("never a passage of another business, or of a file being read again", async () => {
+    const { client, tables } = library(2)
+    tables.study_chunks.push(
+      { ...tables.study_chunks[0], id: "x1", business_id: "biz-2", text: "Theirs." },
+      { ...tables.study_chunks[0], id: "x2", file_id: "again", text: "Being read again." },
+    )
+    tables.study_files.push({ ...tables.study_files[0], id: "again", status: "processing" })
+    const { calls } = model({ first: BOTH })
+    await generateTopic(client, RUN)
+    const sent = JSON.stringify(calls)
+    expect(sent).toContain("Passage 0 of c1.")
+    expect(sent).not.toContain("Theirs.")
+    expect(sent).not.toContain("Being read again.")
+  })
+
+  it("five courses where one is huge: every passage of the small ones", async () => {
+    const { client, tables } = library(5)
+    for (let n = 2; n < 100; n++) {
+      tables.study_chunks.push({ ...tables.study_chunks[0], id: `c1-${n}`, position: n, text: `Passage ${n} of c1.` })
+    }
+    const { calls } = model()
+    await generateTopic(client, RUN)
+    for (const c of ["c2", "c3", "c4", "c5"]) expect(calls[0].user.split(`of ${c}.`)).toHaveLength(3)
+    expect(calls[0].user.split("of c1.")).toHaveLength(13)
+  })
+})
+
+describe("stopping and carrying on", () => {
+  const SECOND_OK = { agree: [line("Both say this.", "P1", "P3")] }
+  const again = (row: Row) => Object.assign(row, { status: "queued", run_token: "run-1", error: null })
+
+  it("the second call fails: Try again keeps the first one's lines and does not search or pay for them again", async () => {
+    const { client, row } = library(2)
+    model({
+      first: BOTH,
+      before: (step) => {
+        if (step === "second") throw new Error("boom")
+      },
+    })
+    expect(await generateTopic(client, RUN)).toBe("failed")
+    expect(row).toMatchObject({ status: "failed", error: TOPIC_FAILED, content: null })
+    expect(row.cost_usd).toBeCloseTo(0.011, 10)
+
+    again(row)
+    embedMock.mockClear()
+    const { steps } = model({ second: SECOND_OK })
+    expect(await generateTopic(client, RUN)).toBe("ready")
+    expect(steps()).toEqual(["second", "check", "check"])
+    expect(embedMock).not.toHaveBeenCalled()
+    expect(texts(content(row).sections.summary)).toEqual(["One says.", "Two says."])
+    expect(texts(content(row).sections.agree)).toEqual(["Both say this."])
+    expect(row.cost_usd).toBeCloseTo(0.011 + 0.012, 10)
+  })
+
+  it("a file read again since: the draft is not used", async () => {
+    const { client, row, tables } = library(2)
+    const draft = { source_hash: "old", passage_ids: ["gone"], sections: [], dropped: 4 }
+    Object.assign(row, { draft })
+    tables.study_chunks[0].id = "c1-new"
+    const { steps } = model({ first: BOTH })
+    expect(await generateTopic(client, RUN)).toBe("ready")
+    expect(steps()[0]).toBe("first")
+    expect(content(row).sections.summary[0].cites).toEqual(["c1-new"])
+    expect(row.dropped_lines).toBe(0)
+  })
+
+  // The spend before the balance ran out: the writing 0.01, a check of lines 0.001, of a difference 0.0001.
+  const DIFFER = { differ: [{ about: "rest", sides: [line("A week.", "P2"), line("No rest.", "P4")] }] }
+  it.each([
+    ["the first call", "first", 1, 0, false],
+    ["its check", "check", 1, 0.01, false],
+    ["the check of a shared line", "check", 2, 0.011, true],
+    ["the second call", "second", 1, 0.012, true],
+    ["its check", "check", 3, 0.022, true],
+    ["the check for each course", "check", 4, 0.023, true],
+    ["the check of a difference", "conflict", 1, 0.024, true],
+  ])("a 402 in %s (%s %i): failed with what was spent", async (_name, at, nth, spent, hasDraft) => {
+    const { client, row } = library(2)
+    let seen = 0
+    model({
+      first: { summary: [...BOTH.summary, line("Shared.", "P1", "P3")] },
+      second: { ...SECOND_OK, ...DIFFER },
+      before: (step) => {
+        if (step === at && ++seen === nth) throw error402()
+      },
+    })
+    expect(await generateTopic(client, RUN)).toBe("failed")
+    expect(row).toMatchObject({ status: "failed", error: AI_BALANCE_EMPTY, content: null })
+    expect(row.cost_usd).toBeCloseTo(spent, 10)
+    expect(row.draft !== null).toBe(hasDraft)
+  })
+
+  it("a 402 in the search says so too", async () => {
+    const { client, row } = library(2)
+    embedMock.mockRejectedValue(error402())
+    expect(await generateTopic(client, RUN)).toBe("failed")
+    expect(row).toMatchObject({ error: AI_BALANCE_EMPTY, cost_usd: 0 })
+  })
+
+  it("the time limit: stopped, in plain words, with the draft kept", async () => {
+    const { client, row } = library(2)
+    model({
+      first: BOTH,
+      before: (step, signal) =>
+        step === "second" &&
+        new Promise((_r, reject) => signal!.addEventListener("abort", () => reject(new Error("aborted")))),
+    })
+    expect(await generateTopic(client, RUN, 30)).toBe("failed")
+    expect(row.error).toBe(WRITING_TOOK_TOO_LONG)
+    expect(row.draft).not.toBeNull()
+  })
+
+  it("two deliveries of one start: one run", async () => {
+    const { client } = library(1)
+    const { steps } = model({ first: { summary: [line("One says.", "P1")] } })
+    const outcomes = await Promise.all([generateTopic(client, RUN), generateTopic(client, RUN)])
+    expect(outcomes.sort()).toEqual(["ready", "skipped"])
+    expect(steps()).toEqual(["first", "check"])
+  })
+
+  it("a run that was replaced writes nothing more", async () => {
+    const { client, row } = library(2)
+    const old = { title: "Before" }
+    Object.assign(row, { content: old })
+    model({
+      first: BOTH,
+      before: (step) => {
+        if (step === "second") Object.assign(row, { run_token: "run-2", status: "queued", draft: null })
+      },
+    })
+    expect(await generateTopic(client, RUN)).toBe("skipped")
+    expect(row).toMatchObject({ status: "queued", run_token: "run-2", content: old, draft: null })
+  })
+
+  it.each(["first", "second"])("a topic removed during the %s call: the run stops quietly", async (at) => {
+    const { client, tables } = library(2)
+    model({
+      first: BOTH,
+      before: (step) => {
+        // As the database does: the page goes with its topic.
+        if (step === at) tables.study_topics = tables.study_outputs = []
+      },
+    })
+    expect(await generateTopic(client, RUN)).toBe("skipped")
+    expect(tables.study_outputs).toEqual([])
+  })
+})
