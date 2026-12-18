@@ -366,6 +366,10 @@ function FileList({ children }: { children: ReactNode[] }) {
   return <ul className="divide-y divide-border border-t border-border">{children}</ul>
 }
 
+/** One cut-off line on a computer; on a phone the whole name, beside the icon (1rem and a 0.75rem gap). */
+const FILE_NAME =
+  "min-w-0 flex-1 truncate max-sm:basis-[calc(100%-1.75rem)] max-sm:whitespace-normal max-sm:wrap-anywhere"
+
 function FileRow({
   file,
   href,
@@ -401,14 +405,15 @@ function FileRow({
   const status = STATUS[file.status]
   const showReason = (file.status === "failed" || file.status === "unreadable") && file.status_reason
   return (
-    <li className="flex items-center gap-3 px-4 py-2 text-sm">
+    // On a phone the name has the first line to itself; the rest goes under it.
+    <li className="flex items-center gap-3 px-4 py-2 text-sm max-sm:flex-wrap">
       <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       {file.status === "ready" ? (
-        <Link href={href} className="min-w-0 flex-1 truncate text-primary underline-offset-2 hover:underline">
+        <Link href={href} className={`${FILE_NAME} text-primary underline-offset-2 hover:underline`}>
           {file.original_name}
         </Link>
       ) : (
-        <span className="min-w-0 flex-1 truncate">{file.original_name}</span>
+        <span className={FILE_NAME}>{file.original_name}</span>
       )}
       {file.size_bytes ? <span className="text-xs text-muted-foreground">{formatSize(file.size_bytes)}</span> : null}
       <span className="flex items-center gap-2">

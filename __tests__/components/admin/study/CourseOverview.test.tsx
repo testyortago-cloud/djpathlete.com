@@ -213,6 +213,11 @@ describe("the picture beside a point", () => {
   }
   const pictureButton = () => screen.queryByRole("button", { name: /^Enlarge/ })
 
+  it("sits in a list that Safari still calls a list", () => {
+    showPoint()
+    expect(screen.getByRole("list").getAttribute("role")).toBe("list")
+  })
+
   it("is that of the first source that has one, loaded when it is near, and named by its button", () => {
     showPoint()
     const buttons = screen.getAllByRole("button", { name: /^Enlarge/ })
@@ -265,6 +270,45 @@ describe("the picture beside a point", () => {
     expect(dialog.className).toMatch(/max-h-.*overflow-y-auto/)
     press("Close", within(dialog))
     expect(screen.queryByRole("dialog")).toBeNull()
+  })
+})
+
+describe("a picture when a new overview arrives", () => {
+  const point = (text: string, n: number) => ({
+    text,
+    sources: [{ label: `a.pdf, page ${n}`, href: `/f?page=${n}`, pictureUrl: `/p${n}/picture` }],
+  })
+  const withPoints = (...lines: ReturnType<typeof point>[]) =>
+    view({ finished: { ...finished, course: [{ key: "key_ideas", lines }], modules: [] } })
+  const [first, second, fresh] = [point("First.", 1), point("Second.", 2), point("Fresh.", 3)]
+  const pictures = () => screen.queryAllByRole("button", { name: /^Enlarge/ }).map((b) => b.getAttribute("aria-label"))
+
+  it("stays with its own point: a failed one does not hide another, an open one does not become another", () => {
+    const { rerender } = show(withPoints(first, second))
+    const arrive = (...lines: ReturnType<typeof point>[]) =>
+      rerender(<CourseOverview courseId="c1" overview={withPoints(...lines)} />)
+    fireEvent.error(screen.getByRole("button", { name: "Enlarge: a.pdf, page 1" }).querySelector("img")!)
+    expect(pictures()).toEqual(["Enlarge: a.pdf, page 2"])
+
+    // The same overview again (the 5 s refresh): still gone. Then a new point in its place: shown.
+    arrive({ ...first }, { ...second })
+    expect(pictures()).toEqual(["Enlarge: a.pdf, page 2"])
+    arrive(fresh, second)
+    expect(pictures()).toEqual(["Enlarge: a.pdf, page 3", "Enlarge: a.pdf, page 2"])
+
+    press("Enlarge: a.pdf, page 2")
+    arrive(second, fresh)
+    expect(screen.getByRole("dialog", { name: "a.pdf, page 2" })).toBeTruthy()
+    arrive(fresh, first)
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("the same point twice is shown twice", () => {
+    const complain = vi.spyOn(console, "error").mockImplementation(() => {})
+    show(withPoints(first, first))
+    expect(pictures()).toHaveLength(2)
+    expect(complain).not.toHaveBeenCalled()
+    complain.mockRestore()
   })
 })
 

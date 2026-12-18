@@ -256,13 +256,28 @@ function SectionList({ sections }: { sections: Sections }) {
   return sections.map((s) => (
     <div key={s.key}>
       <h4 className="font-medium text-primary">{HEADINGS[s.key] ?? s.key}</h4>
-      <ul className="mt-2 space-y-4">
-        {s.lines.map((l, i) => (
-          <PointRow key={i} point={l} />
+      {/* Safari stops calling a list without bullets a list, unless told. */}
+      <ul role="list" className="mt-2 space-y-4">
+        {withKeys(s.lines).map(([key, l]) => (
+          <PointRow key={key} point={l} />
         ))}
       </ul>
     </div>
   ))
+}
+
+/**
+ * Keys made of the point itself, not its place: when a new overview arrives, an open picture must not turn into another
+ * point's. A point that is there twice is told apart by counting.
+ */
+function withKeys(points: Point[]): [string, Point][] {
+  const seen = new Map<string, number>()
+  return points.map((point) => {
+    const self = JSON.stringify(point)
+    const n = seen.get(self) ?? 0
+    seen.set(self, n + 1)
+    return [`${n} ${self}`, point]
+  })
 }
 
 /** One point: its picture on the left (above, on a phone), its words and sources beside it. */
@@ -271,7 +286,7 @@ function PointRow({ point }: { point: Point }) {
   return (
     <li className="flex flex-col gap-3 sm:flex-row sm:gap-4">
       {source?.pictureUrl && <PointPicture source={source} url={source.pictureUrl} text={point.text} />}
-      <div className="min-w-0 flex-1 space-y-1">
+      <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
         <p>{point.text}</p>
         <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
           {point.sources.map((src) =>
@@ -295,9 +310,8 @@ function PointRow({ point }: { point: Point }) {
 
 /** A point's picture, and the same one large in a dialog. Nothing at all when it cannot be loaded. */
 function PointPicture({ source, url, text }: { source: Point["sources"][number]; url: string; text: string }) {
-  // By address, so a new overview's picture in the same place gets its own chance to load.
-  const [failedUrl, setFailedUrl] = useState<string | null>(null)
-  if (url === failedUrl) return null
+  const [failed, setFailed] = useState(false)
+  if (failed) return null
   return (
     <Dialog>
       <DialogTrigger
@@ -312,16 +326,16 @@ function PointPicture({ source, url, text }: { source: Point["sources"][number];
           loading="lazy"
           // It can fail before React is listening, so look once on mount too.
           ref={(img) => {
-            if (img?.complete && img.naturalWidth === 0) setFailedUrl(url)
+            if (img?.complete && img.naturalWidth === 0) setFailed(true)
           }}
-          onError={() => setFailedUrl(url)}
+          onError={() => setFailed(true)}
           className="max-h-full max-w-full rounded-md border border-border"
         />
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader className="text-left">
-          <DialogTitle className="pr-6 leading-snug break-words">{source.label}</DialogTitle>
-          <DialogDescription className="text-foreground">{text}</DialogDescription>
+          <DialogTitle className="pr-6 leading-snug wrap-anywhere">{source.label}</DialogTitle>
+          <DialogDescription className="text-foreground wrap-anywhere">{text}</DialogDescription>
         </DialogHeader>
         {/* eslint-disable-next-line @next/next/no-img-element -- as above */}
         <img
