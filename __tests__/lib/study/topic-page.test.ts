@@ -199,7 +199,7 @@ it("reads a page that generateTopic wrote", async () => {
 
   const page = toTopicPageView(row, courses, sources, null).finished!
   expect(page).toMatchObject({ covered: true, droppedLines: 1, courses: [{ id: "c1", title: "Shoulder", here: true }] })
-  expect(page.says[0].lines.map((l) => l.text)).toEqual(["Line from call 1."])
+  expect(page.says[0].lines.map((l) => l.text)).toEqual(["Line from call one."])
 
   const passages = db.tables.study_chunks.map((p) => ({ id: String(p.id), file_id: "f1", body_areas: [] }))
   const readAt = (ms: number) => {
