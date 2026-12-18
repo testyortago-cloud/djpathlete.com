@@ -22,8 +22,8 @@ export const EMBEDDING_DIMS = 384
 const ENDPOINT = "https://openrouter.ai/api/v1/embeddings"
 // Inputs per request. Well under the API's limit; keeps one bad batch small.
 const BATCH_SIZE = 96
-const MAX_ATTEMPTS = 3
-const REQUEST_TIMEOUT_MS = 15_000
+export const MAX_ATTEMPTS = 3
+export const REQUEST_TIMEOUT_MS = 15_000
 
 // ─── Exercise text builder ───────────────────────────────────────────────────
 

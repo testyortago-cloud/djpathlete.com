@@ -68,6 +68,16 @@ export const studyTopicCreateSchema = z.object({
 })
 export type StudyTopicCreateInput = z.infer<typeof studyTopicCreateSchema>
 
+export const studyAskSchema = z.object({
+  question: z
+    .string("Type a question.")
+    .transform(cleanTitle)
+    .pipe(z.string().min(3, "Type a question.").max(500, "Keep the question to 500 characters or fewer.")),
+  /** None chosen: all of them. */
+  body_areas: z.array(z.enum(STUDY_BODY_AREA_CODES)).max(8).default([]),
+  course_ids: z.array(z.guid()).max(500).default([]),
+})
+
 /** Checking a topic's page, or undoing it: the text it is for, by when that was made (the row's generated_at). */
 export const studyTopicCheckSchema = z.object({
   generated_at: z.iso.datetime({ offset: true, error: "Refresh the page and try again." }),

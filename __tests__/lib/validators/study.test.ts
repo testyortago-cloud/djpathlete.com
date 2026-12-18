@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest"
 import {
+  studyAskSchema,
   studyCourseCreateSchema,
   studyCourseUpdateSchema,
   studyModuleCreateSchema,
@@ -87,4 +88,28 @@ describe("studyTopicCreateSchema", () => {
       expect(parse(body).success).toBe(false)
     },
   )
+})
+
+describe("studyAskSchema", () => {
+  it("cleans the spaces of a question, and asks all the courses when nothing is chosen", () => {
+    expect(studyAskSchema.parse({ question: "  How   long\n to hold? " })).toEqual({
+      question: "How long to hold?",
+      body_areas: [],
+      course_ids: [],
+    })
+  })
+  it.each([
+    [{}],
+    [{ question: " a  " }],
+    [{ question: "a".repeat(501) }],
+    [{ question: "How long?", body_areas: ["calf"] }],
+    [{ question: "How long?", course_ids: ["nope"] }],
+  ])("refuses %j", (body) => {
+    expect(studyAskSchema.safeParse(body).success).toBe(false)
+  })
+  it("takes 3 to 500 characters, counted after the cleaning, and one of our ids", () => {
+    for (const question of ["Hip", `  ${"a".repeat(500)}  `]) {
+      expect(studyAskSchema.safeParse({ question, course_ids: [ID], body_areas: ["neck"] }).success).toBe(true)
+    }
+  })
 })
