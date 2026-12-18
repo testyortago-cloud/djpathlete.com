@@ -76,8 +76,8 @@ function loadSw(opts: { cached?: Record<string, unknown>; network?: () => Promis
    * listener, and if the worker declines to answer (no respondWith), fall
    * through to the network exactly as the browser does.
    */
-  const get = async (url: string) => {
-    const request = new Request(url)
+  const get = async (url: string, headers: HeadersInit = {}) => {
+    const request = new Request(url, { headers })
     let answer: Promise<Response> | Response | undefined
     const event: SwEvent = { request, respondWith: (p) => (answer = p) }
     for (const fn of listeners.get("fetch") ?? []) fn(event)
@@ -200,5 +200,14 @@ describe("service worker — activate", () => {
 
     expect(deleted).toContain("djp-api-v2")
     expect(deleted).not.toContain("djp-api-v3")
+  })
+})
+
+describe("service worker — sound and video", () => {
+  it("leaves a player's range request to the browser, and handles the same address without one", async () => {
+    const sw = loadSw({})
+    const url = `${ORIGIN}/api/admin/study/courses/c1/audio`
+    expect((await sw.get(url, { range: "bytes=0-" })).handledBySw).toBe(false)
+    expect((await sw.get(url)).handledBySw).toBe(true)
   })
 })

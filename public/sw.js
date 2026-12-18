@@ -115,6 +115,9 @@ self.addEventListener("fetch", (event) => {
   // Skip non-GET requests
   if (event.request.method !== "GET") return
 
+  // A player asks for sound and video in ranges. Passed on from here, some browsers refuse to jump within it.
+  if (event.request.headers.has("range")) return
+
   // Strategy: Static assets — Cache-first, fallback to network
   if (isStaticAsset(url)) {
     event.respondWith(

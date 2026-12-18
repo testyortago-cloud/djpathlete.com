@@ -38,8 +38,8 @@ export interface StudyFilePages {
 }
 
 export const SIGNED_URL_MS = 60 * 60 * 1000
-/** A player asks for more of the video as it plays, so the address must outlive a 4-hour video and some pauses. */
-const VIDEO_URL_MS = 8 * 60 * 60 * 1000
+/** A player asks for more as it plays, so the address must outlive a 4-hour video, or a course's audio, and some pauses. */
+export const PLAY_URL_MS = 8 * 60 * 60 * 1000
 
 /** The file's pages, or null when it has not been read yet (no pages.json). The caller has checked the tenant. */
 export async function loadStudyFilePages(file: StudyFile): Promise<StudyFilePages | null> {
@@ -68,7 +68,7 @@ export async function loadStudyFilePages(file: StudyFile): Promise<StudyFilePage
       ? (
           await bucket
             .file(file.storage_path)
-            .getSignedUrl({ version: "v4", action: "read", expires: Date.now() + VIDEO_URL_MS })
+            .getSignedUrl({ version: "v4", action: "read", expires: Date.now() + PLAY_URL_MS })
         )[0]
       : undefined
   const { id, original_name, kind, status, page_count, source_url } = file

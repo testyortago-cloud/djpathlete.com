@@ -2,6 +2,7 @@
 // link. What is particular to a report is in report-view.ts. The draft, the cost and the run's key never leave the server.
 import type { StudyOutput, StudySource, WriteUpKind } from "@/lib/db/study-outputs"
 import { formatLoomTime } from "@/lib/study/loom"
+import type { AudioContent } from "@/lib/study/audio-plan"
 import type { OverviewContent, WrittenSection } from "@/lib/study/overview-plan"
 import type { ReportContent } from "@/lib/study/report-plan"
 
@@ -45,14 +46,18 @@ const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", y
 
 export const SOURCE_REMOVED = "Source removed"
 
+type AnyContent = OverviewContent | ReportContent | AudioContent
+
 /** Every part of a write-up that has lines of its own: the modules and the whole course, or the chapters. */
-function partsOf(content: OverviewContent | ReportContent): { sections: WrittenSection[]; dropped: number }[] {
+function partsOf(content: AnyContent): { sections: WrittenSection[]; dropped: number }[] {
+  if ("audio_path" in content)
+    return content.chapters.map((c) => ({ sections: [{ key: "", lines: c.lines }], dropped: 0 }))
   if ("course" in content) return [...content.modules, ...(content.course ? [content.course] : [])]
   return content.modules.flatMap((m) => m.chapters)
 }
 
 /** Every passage the finished write-up cites. */
-export function citedIds(content: OverviewContent | ReportContent | null): string[] {
+export function citedIds(content: AnyContent | null): string[] {
   return (content ? partsOf(content) : [])
     .flatMap((p) => p.sections)
     .flatMap((s) => s.lines)
@@ -71,7 +76,25 @@ function toSource(courseId: string, source: StudySource | undefined): OverviewSo
   return { label: fileName, href, pictureUrl }
 }
 
-/** The sections that have lines, with each line's cited passages as links. */
+/** Lines with their cited passages as links. */
+export function toLineViews(
+  courseId: string,
+  lines: WrittenSection["lines"],
+  sources: ReadonlyMap<string, StudySource>,
+): OverviewSectionView["lines"] {
+  return lines.map((l) => {
+    // Two passages of one page are one link, with the picture of the first that has one.
+    const links = new Map<string, OverviewSource>()
+    for (const id of l.cites) {
+      const link = toSource(courseId, sources.get(id))
+      const key = link.label + link.href
+      if (!links.get(key)?.pictureUrl) links.set(key, link)
+    }
+    return { text: l.text, sources: [...links.values()] }
+  })
+}
+
+/** The sections that have lines, as links too. */
 export function toSectionViews(
   courseId: string,
   sections: WrittenSection[],
@@ -79,19 +102,7 @@ export function toSectionViews(
 ): OverviewSectionView[] {
   return sections
     .filter((s) => s.lines.length > 0)
-    .map((s) => ({
-      key: s.key,
-      lines: s.lines.map((l) => {
-        // Two passages of one page are one link, with the picture of the first that has one.
-        const links = new Map<string, OverviewSource>()
-        for (const id of l.cites) {
-          const link = toSource(courseId, sources.get(id))
-          const key = link.label + link.href
-          if (!links.get(key)?.pictureUrl) links.set(key, link)
-        }
-        return { text: l.text, sources: [...links.values()] }
-      }),
-    }))
+    .map((s) => ({ key: s.key, lines: toLineViews(courseId, s.lines, sources) }))
 }
 
 /** How a run is going, and the last finished write-up as `body` shows it. */
@@ -107,7 +118,7 @@ export function toWriteUpView<K extends WriteUpKind, B>(
       madeOn: day.format(new Date(output.generated_at ?? output.updated_at)),
       // Counted from the finished write-up itself: the row's dropped_lines belongs to the latest run.
       droppedLines: partsOf(content).reduce((n, p) => n + p.dropped, 0),
-      unreadFiles: content.unread_files,
+      unreadFiles: "unread_files" in content ? content.unread_files : 0,
       ...body(content),
     },
   }

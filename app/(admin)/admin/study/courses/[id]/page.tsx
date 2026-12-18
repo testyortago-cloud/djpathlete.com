@@ -14,6 +14,7 @@ import { CourseOverview } from "@/components/admin/study/CourseOverview"
 import { CourseStructure } from "@/components/admin/study/CourseStructure"
 import { StudyUploader } from "@/components/admin/study/StudyUploader"
 import { toStudyFileView } from "@/lib/study/file-view"
+import { toAudioView } from "@/lib/study/audio-view"
 import { overviewChanges } from "@/lib/study/overview-changes"
 import { groupPassages } from "@/lib/study/overview-plan"
 import { citedIds, toOverviewView } from "@/lib/study/overview-view"
@@ -31,20 +32,22 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
   const { businessId } = await resolveAdminTenant()
   const course = await getStudyCourse(businessId, id)
   if (!course) notFound()
-  const [modules, lessons, files, output, reportOutput] = await Promise.all([
+  const [modules, lessons, files, output, reportOutput, audioOutput] = await Promise.all([
     listStudyModules(businessId, id),
     listStudyLessonsForCourse(businessId, id),
     listStudyFiles(businessId, id),
     getStudyOutput(businessId, id, "overview"),
     getStudyOutput(businessId, id, "report"),
+    getStudyOutput(businessId, id, "audio"),
   ])
-  // While either is being written the page refreshes every 5 s, so nothing is compared until it is done.
-  const writing = [output, reportOutput].some((o) => o?.status === "queued" || o?.status === "generating")
+  // While any of them is being written the page refreshes every 5 s, so nothing is compared until it is done.
+  const writing = [output, reportOutput, audioOutput].some((o) => o?.status === "queued" || o?.status === "generating")
   const made = writing ? null : output?.content
   const madeReport = writing ? null : reportOutput?.content
-  const [sources, reportSources, passages] = await Promise.all([
+  const [sources, reportSources, audioSources, passages] = await Promise.all([
     resolveStudySources(businessId, citedIds(output?.content ?? null)),
     resolveStudySources(businessId, citedIds(reportOutput?.content ?? null)),
+    resolveStudySources(businessId, citedIds(audioOutput?.content ?? null)),
     made || madeReport ? listStudyPassageIds(createServiceRoleClient(), businessId, id) : [],
   ])
   const now = groupPassages({ modules, lessons, files }, passages)
@@ -58,10 +61,12 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
       />
       <CourseOverview
         courseId={course.id}
+        courseTitle={course.title}
         overview={output && toOverviewView(output, sources)}
         changes={made ? overviewChanges(made.modules, now, modules) : []}
         report={reportOutput && toReportView(reportOutput, reportSources)}
         reportChanges={madeReport ? overviewChanges(madeReport.modules, now, modules) : []}
+        audio={audioOutput && toAudioView(audioOutput, audioSources, reportOutput)}
       />
       <CourseStructure
         courseId={course.id}

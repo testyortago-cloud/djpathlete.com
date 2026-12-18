@@ -1,7 +1,8 @@
 // lib/study/report-plan.ts — what a report run would write from a course right now, and what that costs. Spends nothing.
-// Server only. Also the one place that answers the same for either kind of write-up.
+// Server only. Also the one place that answers the same for every kind of write-up.
 import type { StudyFile } from "@/lib/db/study-files"
 import type { StudyOutput, WriteUpKind } from "@/lib/db/study-outputs"
+import { estimateAudio, loadAudioPlan, type AudioDraft } from "@/lib/study/audio-plan"
 import { estimateGenerationCost } from "@/lib/study/estimate"
 import {
   countWords,
@@ -112,6 +113,10 @@ export interface WriteUpPlan {
 
 /** The draft must be of the same kind: the row it comes from is found by that kind. */
 export async function loadWriteUpPlan(kind: WriteUpKind, businessId: string, courseId: string): Promise<WriteUpPlan> {
+  if (kind === "audio") {
+    const plan = await loadAudioPlan(businessId, courseId)
+    return { ...plan, estimate: (draft) => estimateAudio(plan.parts, draft as AudioDraft | null) }
+  }
   if (kind === "report") {
     const plan = await loadReportPlan(businessId, courseId)
     return { ...plan, estimate: (draft) => estimateReport(plan.parts, draft as ReportContent | null) }

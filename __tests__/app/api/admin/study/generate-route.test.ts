@@ -127,10 +127,10 @@ describe("GET /courses/[id]/generate", () => {
     expect(planMock).not.toHaveBeenCalled()
   })
 
-  it("400s any kind but overview and report", async () => {
+  it("400s any kind that cannot be made", async () => {
     expect((await get("")).status).toBe(400)
     expect((await get("?kind=slides")).status).toBe(400)
-    expect((await get("?kind=audio")).status).toBe(400)
+    expect((await get("?kind=toString")).status).toBe(400)
   })
 
   it("409s when none of the files have been read", async () => {
@@ -160,7 +160,7 @@ describe("POST /courses/[id]/generate", () => {
     ["no confirm", { kind: "overview", mode: "new" }],
     ["confirm false", { ...GO, confirm: false }],
     ["confirm as text", { ...GO, confirm: "true" }],
-    ["another kind", { ...GO, kind: "audio" }],
+    ["another kind", { ...GO, kind: "slides" }],
     ["no mode", { ...GO, mode: undefined }],
     ["no shown cost", { ...GO, shownUsd: undefined }],
     ["a shown cost below 0", { ...GO, shownUsd: -1 }],
@@ -296,7 +296,8 @@ describe("the report, through the same route", () => {
   })
 
   it.each([
-    ["a kind that cannot be made", { ...REPORT, kind: "audio" }, "audio"],
+    ["a kind that cannot be made", { ...REPORT, kind: "slides" }, "slides"],
+    ["a kind that only looks like one", { ...REPORT, kind: "toString" }, "toString"],
     ["no body", null, null],
   ])("a refused start with %s is audited with what was asked for", async (_name, body, kind) => {
     expect((await post(body)).status).toBe(400)
@@ -320,5 +321,62 @@ describe("the report, through the same route", () => {
   it("says which one is already being written", async () => {
     claimMock.mockResolvedValue(null)
     expect(await errorOf(await post(REPORT))).toBe("The report is already being written.")
+  })
+})
+
+describe("the audio, through the same route", () => {
+  const REPORT_FIRST = "Make the report first. The audio is made from it."
+  const lines = Array.from({ length: 10 }, () => ({ text: "word ".repeat(12).trim(), cites: ["p1"] }))
+  const content = { modules: [{ chapters: [{ title: "Neck", sections: [{ key: "teaching", lines }] }] }] }
+  const START = { kind: "audio", confirm: true, mode: "new", shownUsd: 1 }
+  const outputs = (report: unknown, audio: unknown = null) =>
+    getOutputMock.mockImplementation(async (_b, _c, kind) => (kind === "report" ? report : audio))
+
+  it("GET shows its own cost, worked out from the finished report, and no unread files", async () => {
+    outputs({ status: "generating", content })
+    const body = await (await get("?kind=audio")).json()
+    // 10 lines, and 121 words at 120 a minute.
+    expect(body).toEqual({
+      estimate: { usd: expect.closeTo(10 * 0.00025 + (121 / 120) * 0.0136, 10), label: "about $0.02" },
+      unreadFiles: 0,
+      resumes: false,
+    })
+    expect(getOutputMock).toHaveBeenCalledWith(BIZ, COURSE, "report")
+    expect(planMock).not.toHaveBeenCalled()
+  })
+
+  it("POST starts it, sends it, and audits it as audio", async () => {
+    outputs({ status: "ready", content })
+    expect((await post(START)).status).toBe(200)
+    expect(claimMock).toHaveBeenCalledWith(BIZ, { courseId: COURSE, kind: "audio", mode: "new", userId: USER_ID })
+    expect(enqueueMock.mock.calls).toEqual([[BIZ, ID, "run-1"]])
+    expect(auditFor("study.audio_started")).toMatchObject({ outcome: "success", metadata: { kind: "audio" } })
+  })
+
+  it.each([
+    ["no report", null],
+    ["a report never finished", { status: "failed", content: null }],
+    ["a report with no lines", { status: "ready", content: { modules: [] } }],
+  ])("409s with %s, in the tab's own words, starting nothing", async (_name, report) => {
+    outputs(report)
+    for (const res of [await get("?kind=audio"), await post(START)]) {
+      expect(res.status).toBe(409)
+      expect(await errorOf(res)).toBe(REPORT_FIRST)
+    }
+    expect(claimMock).not.toHaveBeenCalled()
+  })
+
+  it("another business's course is a 404, and nothing is read or started", async () => {
+    getCourseMock.mockResolvedValue(null)
+    expect((await get("?kind=audio")).status).toBe(404)
+    expect((await post(START)).status).toBe(404)
+    expect(getOutputMock).not.toHaveBeenCalled()
+    expect(claimMock).not.toHaveBeenCalled()
+  })
+
+  it("says it is already being made", async () => {
+    outputs({ status: "ready", content })
+    claimMock.mockResolvedValue(null)
+    expect(await errorOf(await post(START))).toBe("The audio is already being made.")
   })
 })

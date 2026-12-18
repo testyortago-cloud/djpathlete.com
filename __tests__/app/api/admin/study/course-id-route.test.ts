@@ -154,6 +154,8 @@ describe("DELETE /api/admin/study/courses/[id]", () => {
     expect(deleteFilesMock).toHaveBeenCalledTimes(1)
     expect(deleteFilesMock).toHaveBeenCalledWith({ prefix: `study/${BIZ}/${ID}/` })
     expect(order).toEqual(["row", "folder"])
+    // The audio and its pieces are in it: FOLDER in functions/src/__tests__/study-generate-audio.test.ts.
+    expect(`study/${BIZ}/${ID}/audio/run-1.mp3`.startsWith(deleteFilesMock.mock.calls[0][0].prefix)).toBe(true)
   })
 
   it("still answers 204, and logs, when the folder delete fails", async () => {

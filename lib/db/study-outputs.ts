@@ -2,16 +2,22 @@
 // Tenant-scoped like study-courses.ts. The writing itself is functions/src/study/generate-write-up.ts.
 import { createServiceRoleClient } from "@/lib/supabase"
 import type { StudyFileKind } from "@/lib/validators/study"
+import type { AudioContent, AudioDraft } from "@/lib/study/audio-plan"
 import type { OverviewContent } from "@/lib/study/overview-plan"
 import type { ReportContent } from "@/lib/study/report-plan"
 
 export type StudyOutputKind = "overview" | "report" | "audio" | "slides"
 export type StudyOutputStatus = "queued" | "generating" | "ready" | "failed"
 
-/** What each kind keeps in content and draft. Only these two have a writer. */
+/** What each kind with a writer keeps in content. The slides have none: they are drawn from the overview. */
 interface WriteUpContents {
   overview: OverviewContent
   report: ReportContent
+  audio: AudioContent
+}
+/** And in draft: the same, except for the audio. */
+interface WriteUpDrafts extends Omit<WriteUpContents, "audio"> {
+  audio: AudioDraft
 }
 export type WriteUpKind = keyof WriteUpContents
 
@@ -24,7 +30,7 @@ export interface StudyOutput<K extends WriteUpKind = "overview"> {
   /** The last FINISHED write-up; stays while a new run is going or after one fails. */
   content: WriteUpContents[K] | null
   /** The run in progress. Never shown. */
-  draft: WriteUpContents[K] | null
+  draft: WriteUpDrafts[K] | null
   error: string | null
   dropped_lines: number
   model: string | null

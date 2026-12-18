@@ -1,8 +1,8 @@
 "use client"
 
-// components/admin/study/WriteUpPanel.tsx — what the Overview and Report tabs share: making one (the cost is shown first,
-// and nothing is sent before it is accepted), how the run is going, whether the files have changed since, and the last
-// finished one. The tab itself draws that one.
+// components/admin/study/WriteUpPanel.tsx — what the Overview, Report and Listen tabs share: making one (the cost is
+// shown first, and nothing is sent before it is accepted), how the run is going, whether what it was made from has
+// changed since, and the last finished one. The tab itself draws that one.
 import { useEffect, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -22,14 +22,15 @@ import type { WriteUpKind } from "@/lib/db/study-outputs"
 import type { OverviewChange } from "@/lib/study/overview-changes"
 import type { Made, WriteUpView } from "@/lib/study/overview-view"
 
-export const isOutOfDate = (view: WriteUpView<Made>, changes: OverviewChange[]) =>
-  view.finished !== null && view.state !== "writing" && changes.length > 0
+export const isOutOfDate = (view: WriteUpView<Made>, changed: boolean) =>
+  view.finished !== null && view.state !== "writing" && changed
 
 export function WriteUpPanel<F extends Made>({
   courseId,
   kind,
   view,
-  changes,
+  changes = [],
+  reportChanged = false,
   intro,
   writing,
   children,
@@ -38,7 +39,9 @@ export function WriteUpPanel<F extends Made>({
   kind: WriteUpKind
   /** Null when none was ever started. */
   view: WriteUpView<F> | null
-  changes: OverviewChange[]
+  /** What is different in the course's files. The audio does not follow the files, but the report: `reportChanged`. */
+  changes?: OverviewChange[]
+  reportChanged?: boolean
   /** What it is, shown before the first one is made. */
   intro: string
   /** Shown while one is being written. */
@@ -47,7 +50,7 @@ export function WriteUpPanel<F extends Made>({
 }) {
   const router = useRouter()
   const [asking, setAsking] = useState(false)
-  const outOfDate = view !== null && isOutOfDate(view, changes)
+  const outOfDate = view !== null && isOutOfDate(view, changes.length > 0 || reportChanged)
   const makeAgain = (
     <Button variant="outline" size="sm" onClick={() => setAsking(true)}>
       Make again
@@ -78,7 +81,11 @@ export function WriteUpPanel<F extends Made>({
         </div>
       )}
       {/* After a failed run, Try again is just above. */}
-      {outOfDate && <FilesChanged changes={changes}>{view.state === "ready" && makeAgain}</FilesChanged>}
+      {outOfDate && (
+        <FilesChanged changes={changes} what={reportChanged ? "report has" : "files have"}>
+          {view.state === "ready" && makeAgain}
+        </FilesChanged>
+      )}
       {view?.finished && (
         <>
           {children(view.finished)}
@@ -205,17 +212,27 @@ const CHANGES: [OverviewChange["change"], string][] = [
 ]
 
 /** A notice, not an error: what was made is still there to read. `children` is what to do about it. */
-export function FilesChanged({ changes, children }: { changes: OverviewChange[]; children: ReactNode }) {
+export function FilesChanged({
+  changes,
+  what = "files have",
+  children,
+}: {
+  changes: OverviewChange[]
+  what?: "files have" | "report has"
+  children: ReactNode
+}) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning/10 px-4 py-3">
       <div className="min-w-0 space-y-1 wrap-anywhere">
-        <p className="font-medium">Your files have changed since this was made.</p>
-        <ul role="list">
-          {CHANGES.map(([change, label]) => {
-            const titles = changes.filter((c) => c.change === change).map((c) => c.title)
-            return titles.length > 0 && <li key={change}>{`${label}: ${titles.join(", ")}`}</li>
-          })}
-        </ul>
+        <p className="font-medium">Your {what} changed since this was made.</p>
+        {changes.length > 0 && (
+          <ul role="list">
+            {CHANGES.map(([change, label]) => {
+              const titles = changes.filter((c) => c.change === change).map((c) => c.title)
+              return titles.length > 0 && <li key={change}>{`${label}: ${titles.join(", ")}`}</li>
+            })}
+          </ul>
+        )}
       </div>
       {children}
     </div>

@@ -9,6 +9,7 @@ const router = { refresh }
 vi.mock("next/navigation", () => ({ useRouter: () => router }))
 
 import { CourseOverview } from "@/components/admin/study/CourseOverview"
+import type { AudioView } from "@/lib/study/audio-view"
 import type { OverviewChange } from "@/lib/study/overview-changes"
 import type { OverviewView } from "@/lib/study/overview-view"
 import type { ReportView } from "@/lib/study/report-view"
@@ -36,8 +37,9 @@ const finished: NonNullable<OverviewView["finished"]> = {
   ],
 }
 const view = (extra: Partial<OverviewView> = {}): OverviewView => ({ state: "ready", reason: null, finished, ...extra })
+const BASE = { courseId: "c1", courseTitle: "Shoulder rehab", audio: null }
 const show = (overview: OverviewView | null, changes: OverviewChange[] = []) =>
-  render(<CourseOverview courseId="c1" overview={overview} changes={changes} report={null} reportChanges={[]} />)
+  render(<CourseOverview {...BASE} overview={overview} changes={changes} report={null} reportChanges={[]} />)
 
 function stubFetch(cost: object, postReply: Response = new Response("{}")) {
   const calls: { method: string; url: string; body: unknown }[] = []
@@ -146,7 +148,7 @@ describe("CourseOverview", () => {
     expect(screen.queryByRole("button")).toBeNull()
     act(() => void vi.advanceTimersByTime(10_000))
     expect(refresh).toHaveBeenCalledTimes(2)
-    rerender(<CourseOverview courseId="c1" overview={view()} changes={[]} report={null} reportChanges={[]} />)
+    rerender(<CourseOverview {...BASE} overview={view()} changes={[]} report={null} reportChanges={[]} />)
     act(() => void vi.advanceTimersByTime(10_000))
     expect(refresh).toHaveBeenCalledTimes(2)
   })
@@ -290,7 +292,7 @@ describe("a picture when a new overview arrives", () => {
     const { rerender } = show(withPoints(first, second))
     const arrive = (...lines: ReturnType<typeof point>[]) =>
       rerender(
-        <CourseOverview courseId="c1" overview={withPoints(...lines)} changes={[]} report={null} reportChanges={[]} />,
+        <CourseOverview {...BASE} overview={withPoints(...lines)} changes={[]} report={null} reportChanges={[]} />,
       )
     fireEvent.error(screen.getByRole("button", { name: "Enlarge: a.pdf, page 1" }).querySelector("img")!)
     expect(pictures()).toEqual(["Enlarge: a.pdf, page 2"])
@@ -320,22 +322,15 @@ describe("a picture when a new overview arrives", () => {
 describe("the switch", () => {
   // Radix opens a tab on mouse down.
   const open = (name: string) => fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0 })
-  const SOON = {
-    Listen: "Coming soon: the course read aloud, to listen to in the car.",
-  }
 
-  it("opens on Overview, and the one still to come says so", () => {
+  it("opens on Overview, and Listen says what it needs first", () => {
     show(view())
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Report", "Listen", "Slides"])
     expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Overview")
-    expect(screen.queryByText(/Coming soon/)).toBeNull()
-    for (const [name, text] of Object.entries(SOON)) {
-      open(name)
-      expect(screen.getByRole("tab", { selected: true }).textContent).toBe(name)
-      expect(screen.getByRole("tabpanel").textContent).toBe(text)
-    }
-    open("Slides")
-    expect(screen.getByRole("tabpanel").textContent).not.toContain("Coming soon")
+    open("Listen")
+    expect(screen.getByRole("tabpanel").textContent).toContain("Make the report first. The audio is made from it.")
+    act(() => press("Open the report"))
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Report")
     open("Overview")
     expect(screen.getByRole("tabpanel").textContent).toContain("Course point.")
   })
@@ -348,7 +343,7 @@ describe("the switch", () => {
   ])("the overview's buttons and lines stay on its own tab: %s", (_name, overview) => {
     show(overview)
     open("Listen")
-    expect(screen.queryByRole("button")).toBeNull()
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Open the report"])
     expect(screen.queryByRole("status")).toBeNull()
     expect(screen.queryByRole("alert")).toBeNull()
   })
@@ -451,7 +446,7 @@ describe("the Report tab", () => {
   const changed: OverviewChange[] = [{ change: "changed", title: "Neck module" }]
   const open = (name: string) => fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0 })
   function showReport(made: ReportView | null, reportChanges: OverviewChange[] = []) {
-    render(<CourseOverview courseId="c1" overview={view()} changes={[]} report={made} reportChanges={reportChanges} />)
+    render(<CourseOverview {...BASE} overview={view()} changes={[]} report={made} reportChanges={reportChanges} />)
     open("Report")
     return screen.getByRole("tabpanel")
   }
@@ -517,5 +512,81 @@ describe("the Report tab", () => {
     expect(screen.getAllByRole("button", { name: "Make again" })).toHaveLength(1)
     open("Overview")
     expect(screen.queryByText(NOTICE)).toBeNull()
+  })
+})
+
+describe("the Listen tab", () => {
+  const open = (name: string) => fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0 })
+  const report = { state: "ready", reason: null, finished: { modules: [] } } as unknown as ReportView
+  const audio = (extra: Partial<AudioView> = {}, reportChanged = false): AudioView => ({
+    state: "ready",
+    reason: null,
+    finished: {
+      madeOn: "18 Dec 2026",
+      droppedLines: 0,
+      unreadFiles: 0,
+      url: "/audio?made=1",
+      seconds: 60,
+      chapters: [{ title: "Neck", start: 0, lines: [{ text: "Neck.", heading: true, sources: [] }] }],
+      reportChanged,
+    },
+    ...extra,
+  })
+  const page = (made: AudioView | null) => (
+    <CourseOverview {...BASE} audio={made} overview={view()} changes={[]} report={report} reportChanges={[]} />
+  )
+  const NOTICE = "Your report has changed since this was made."
+
+  it("with a report and no audio yet: the cost is the audio's own, and is accepted first", async () => {
+    const calls = stubFetch({ ...COST, unreadFiles: 0 })
+    render(page(null))
+    open("Listen")
+    press("Make audio")
+    const dialog = within(screen.getByRole("dialog", { name: "Make audio" }))
+    await dialog.findByText("This will cost about $0.08.")
+    press("Make audio", dialog)
+    await waitFor(() => expect(refresh).toHaveBeenCalled())
+    expect(calls).toEqual([
+      { method: "GET", url: `${URL}?kind=audio`, body: undefined },
+      { method: "POST", url: URL, body: { kind: "audio", confirm: true, mode: "new", shownUsd: 0.08 } },
+    ])
+  })
+
+  it("while it is made: says so, the page refreshes, and the old one still plays", () => {
+    vi.useFakeTimers()
+    render(page(audio({ state: "writing" }, true)))
+    open("Listen")
+    expect(screen.getByRole("status").textContent).toMatch(/^Making the audio\./)
+    expect(document.querySelector("audio")).toBeTruthy()
+    expect(screen.queryByText(NOTICE)).toBeNull()
+    act(() => void vi.advanceTimersByTime(5_000))
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("failed: the reason, Try again, and the old one still plays", () => {
+    render(page(audio({ state: "failed", reason: "It broke." })))
+    open("Listen")
+    expect(screen.getByRole("alert").textContent).toBe("It broke.")
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy()
+    expect(document.querySelector("audio")).toBeTruthy()
+  })
+
+  it("says when the report was made again since, and only then", () => {
+    const { rerender } = render(page(audio()))
+    open("Listen")
+    expect(screen.queryByText(NOTICE)).toBeNull()
+    rerender(page(audio({}, true)))
+    expect(screen.getByText(NOTICE)).toBeTruthy()
+    expect(screen.getAllByRole("button", { name: "Make again" })).toHaveLength(1)
+  })
+
+  it("the same player stays, out of sight, while another tab is open", () => {
+    render(page(audio()))
+    open("Listen")
+    const player = document.querySelector("audio")!
+    open("Report")
+    expect(document.querySelector("audio")).toBe(player)
+    expect(player.closest("[role=tabpanel]")!.hasAttribute("hidden")).toBe(true)
+    expect(screen.getAllByRole("tabpanel")).toHaveLength(1)
   })
 })

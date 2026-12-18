@@ -50,7 +50,7 @@ interface SpokenPiece {
   words: number
 }
 
-/** TWIN of REPORT_FIRST in lib/study/audio-plan.ts. */
+/** TWIN of REPORT_FIRST in lib/study/audio-view.ts. */
 export const REPORT_FIRST = "Make the report first. The audio is made from it."
 export const AUDIO_FAILED = "Something went wrong making this audio. Press Try again."
 

@@ -86,7 +86,13 @@ function wav(seconds: number): Buffer {
   head.writeUInt32LE(36 + data.length, 4)
   head.write("WAVEfmt ", 8)
   head.writeUInt32LE(16, 16)
-  for (const [at, v] of [[20, 1], [22, 1], [32, 2], [34, 16]]) head.writeUInt16LE(v, at)
+  for (const [at, v] of [
+    [20, 1],
+    [22, 1],
+    [32, 2],
+    [34, 16],
+  ])
+    head.writeUInt16LE(v, at)
   head.writeUInt32LE(24_000, 24)
   head.writeUInt32LE(48_000, 28)
   head.write("data", 36)
@@ -243,7 +249,10 @@ describe("generateAudio", () => {
   it("402 part-way: failed and the spend recorded; carrying on pays only for what is missing", async () => {
     const old = `${FOLDER}old.mp3`
     bucket = fakeBucket({ [old]: Buffer.from("old") })
-    const { client, row } = audioOf([1, 2, 3, 4, 5].map((n) => chapter(n)), { content: { audio_path: old } })
+    const { client, row } = audioOf(
+      [1, 2, 3, 4, 5].map((n) => chapter(n)),
+      { content: { audio_path: old } },
+    )
     voice((n) => n === 4 && noCredit())
     expect(await generateAudio(client, RUN)).toBe("failed")
     expect(row.error).toBe(AI_BALANCE_EMPTY)
@@ -296,6 +305,19 @@ describe("generateAudio", () => {
     expect(chapters.length).toBeGreaterThanOrEqual(3)
     expect(row.cost_usd).toBeCloseTo(chapters.length * 0.003, 10)
     expect(spoken).toEqual([])
+  })
+
+  it("after a failure starts nothing more, and counts what every one that failed had cost", async () => {
+    const { client, row } = audioOf([1, 2, 3, 4, 5, 6, 7].map((n) => chapter(n)))
+    const rewritten = model()
+    const answer = createMock.getMockImplementation()!
+    createMock.mockImplementation(async (body, opts) => {
+      if (body.messages[0].content.includes("You check lines")) throw error402()
+      return answer(body, opts)
+    })
+    expect(await generateAudio(client, RUN)).toBe("failed")
+    expect(rewritten()).toBe(3)
+    expect(row.cost_usd).toBeCloseTo(3 * 0.002, 10)
   })
 
   it("stops at the time limit, keeping what was made", async () => {

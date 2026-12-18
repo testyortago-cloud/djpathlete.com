@@ -1,16 +1,20 @@
-// scripts/study-generate-local.ts — DEV CLONE ONLY. Writes a course's overview or report through the SAME core the deployed
+// scripts/study-generate-local.ts — DEV CLONE ONLY. Writes a course's overview, report or audio through the SAME core the deployed
 // studyGenerateTask runs. On the dev clone the generate route starts a run but never enqueues it (the deployed task
 // reads production), so this is how one gets written on dev.
 //
 //   npm run study:generate-local -- --course <id>           prints the cost and stops. Spends and writes nothing.
 //   npm run study:generate-local -- --course <id> --spend   SPENDS AI CREDIT: writes the run the course page
 //                                                           started, or starts one (carrying on a failed one)
-//   Add --kind report for the report. Without it, the overview.
+//   Add --kind report or --kind audio for those. Without it, the overview.
+// The audio's files go in the same bucket as the course's own files, which dev shares with production: only under
+// study/<business>/<course>/audio/ of the course named here.
 import { config as loadEnv } from "dotenv"
 loadEnv({ path: ".env.local", quiet: true })
 
 import { generateWriteUp } from "../functions/src/study/generate-write-up"
+import { initStudyStorageForScript } from "../functions/src/study/output"
 import { claimStudyOutput, getStudyOutput } from "../lib/db/study-outputs"
+import { REPORT_FIRST } from "../lib/study/audio-view"
 import { loadWriteUpPlan } from "../lib/study/report-plan"
 import { studyGenerateQuerySchema } from "../lib/validators/study"
 import { devCloneDb } from "./lib/study-dev-clone"
@@ -39,13 +43,22 @@ async function main() {
   const { usd, label } = estimate(draft)
   console.log(`[study:generate-local] ${title}: ${kind}`)
   console.log(
-    `  ${parts.length} ${kind === "report" ? "chapter" : "module"}(s), ${parts.reduce((n, p) => n + p.words, 0)} words, ${unreadFiles} unread file(s)`,
+    `  ${parts.length} ${kind === "overview" ? "module" : "chapter"}(s), ${parts.reduce((n, p) => n + p.words, 0)} words, ${unreadFiles} unread file(s)`,
   )
   console.log(`  estimated cost: ${label} ($${usd.toFixed(4)})`)
-  if (!parts.length) throw new Error("none of this course's files have been read yet")
+  if (!parts.length) throw new Error(kind === "audio" ? REPORT_FIRST : "none of this course's files have been read yet")
   if (!process.argv.includes("--spend")) {
     console.log("  nothing written and nothing spent. Add --spend to write it.")
     return
+  }
+
+  if (kind === "audio") {
+    const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_KEY
+    const bucket = process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
+    if (!serviceAccount || !bucket) {
+      throw new Error("FIREBASE_SERVICE_ACCOUNT_KEY and NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET must be set in .env.local")
+    }
+    initStudyStorageForScript(serviceAccount, bucket)
   }
 
   const run =
