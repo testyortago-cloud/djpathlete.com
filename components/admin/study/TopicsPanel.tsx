@@ -3,6 +3,7 @@
 // components/admin/study/TopicsPanel.tsx — the Topics page's list, by body area: suggesting topics from the courses (the
 // cost is shown first), keeping or removing each, and typing one in.
 import { useState } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { Check, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-react"
@@ -31,16 +32,21 @@ import { Label } from "@/components/ui/label"
 import { CostDialog } from "@/components/admin/study/CostDialog"
 import { ConfirmDelete } from "@/components/admin/study/inline-controls"
 import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
+import { TAP, useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
 import { STUDY_BODY_AREAS } from "@/lib/study/body-areas"
-import { TOPIC_AREAS, coursesLine, topicAreaLabel, type TopicView } from "@/lib/study/topic-view"
+import { TOPIC_AREAS, coursesLine, topicAreaLabel, type TopicPageState, type TopicView } from "@/lib/study/topic-view"
 import { TOPIC_TITLE_MAX } from "@/lib/study/topics"
 import { cn } from "@/lib/utils"
 
 const TOPICS_API = `${STUDY_API}/topics`
-/** At least 44px on a phone. */
-const TAP = "h-11 md:h-9"
 const SELECT = "h-11 rounded-md border border-border bg-white px-3 text-sm text-foreground shadow-sm md:h-9"
 const GENERAL = "general"
+const PAGE_STATES: Record<TopicPageState, { says: string; tone: "success" | "info" | "danger" | "neutral" }> = {
+  ready: { says: "Page ready", tone: "success" },
+  writing: { says: "Being written", tone: "info" },
+  failed: { says: "Could not be written", tone: "danger" },
+  none: { says: "Not written yet", tone: "neutral" },
+}
 
 export function TopicsPanel({
   topics,
@@ -57,6 +63,8 @@ export function TopicsPanel({
   const [adding, setAdding] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [nothingNew, setNothingNew] = useState(false)
+
+  useRefreshWhile(topics.some((t) => t.page === "writing"))
 
   const groups = TOPIC_AREAS.filter((area) => !filter || filter === (area ?? GENERAL))
     .map((area) => ({ area, own: topics.filter((t) => t.area === area) }))
@@ -199,8 +207,20 @@ function TopicRow({ topic }: { topic: TopicView }) {
     <DataTableRow className={cn(!topic.kept && "bg-accent/5")}>
       <DataTableCell className="wrap-anywhere">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className={cn(topic.kept ? "font-semibold text-primary" : "text-foreground")}>{topic.title}</span>
+          <Link
+            href={`/admin/study/topics/${topic.id}`}
+            className={cn(
+              "inline-flex min-h-11 items-center underline-offset-2 hover:underline md:min-h-0",
+              topic.kept ? "font-semibold text-primary" : "text-foreground",
+            )}
+          >
+            {topic.title}
+          </Link>
           <DataTableBadge tone={topic.kept ? "success" : "info"}>{topic.kept ? "Kept" : "Suggested"}</DataTableBadge>
+          {topic.kept && (
+            <DataTableBadge tone={PAGE_STATES[topic.page].tone}>{PAGE_STATES[topic.page].says}</DataTableBadge>
+          )}
+          {topic.kept && topic.outOfDate && <DataTableBadge tone="warning">Out of date</DataTableBadge>}
         </div>
         <p className="mt-1 text-xs text-muted-foreground md:hidden">{courses}</p>
       </DataTableCell>

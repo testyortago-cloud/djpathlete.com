@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
+import type { StudyTopicPage } from "@/lib/db/study-outputs"
 import type { StudyTopic } from "@/lib/db/study-topics"
-import { coursesLine, toTopicViews } from "@/lib/study/topic-view"
+import { coursesLine, topicsOfCourse, toTopicViews } from "@/lib/study/topic-view"
 
 const topic = (title: string, over: Partial<StudyTopic> = {}) =>
   ({ id: title, title, body_area: null, status: "suggested", course_ids: ["c1"], ...over }) as StudyTopic
@@ -21,6 +22,8 @@ describe("toTopicViews", () => {
         topic("Removed", { body_area: "knee", status: "dismissed" }),
       ],
       courses,
+      [],
+      { passages: [], files: [] },
     )
     expect(views.map((v) => [v.title, v.area, v.kept])).toEqual([
       ["z knee", "knee", true],
@@ -39,6 +42,8 @@ describe("toTopicViews", () => {
         topic("c", { course_ids: [], status: "kept" }),
       ],
       courses,
+      [],
+      { passages: [], files: [] },
     )
     expect(views.map((v) => [v.courses, v.typed])).toEqual([
       [[], true], // kept, so it comes first
@@ -56,4 +61,53 @@ it.each([
   [[], false, "Its course was deleted"],
 ])("%j is %s", (names, typed, line) => {
   expect(coursesLine({ courses: names, typed })).toBe(line)
+})
+
+describe("how each page stands", () => {
+  const content = {
+    covered: true,
+    read_at: "2026-12-18T10:00:00Z",
+    sections: {
+      summary: [{ text: "A.", cites: ["p1"], course_ids: ["c1"] }],
+      agree: [],
+      differ: [],
+      hands_on: [],
+      refer: [],
+    },
+  }
+  const page = (status: string, made: object | null = content) =>
+    ({ topic_id: "t", status, content: made }) as unknown as StudyTopicPage
+  const stands = (pages: StudyTopicPage[], passages = [{ id: "p1", file_id: "f1", body_areas: [] }]) => {
+    const [view] = toTopicViews([topic("t", { status: "kept" })], courses, pages, { passages, files: [] })
+    return [view.page, view.outOfDate]
+  }
+
+  it.each([
+    ["never started", [], "none"],
+    ["another topic's", [{ ...page("ready"), topic_id: "other" }], "none"],
+    ["waiting", [page("queued", null)], "writing"],
+    ["made again", [page("generating")], "writing"],
+    ["finished", [page("ready")], "ready"],
+    ["failed, the first time", [page("failed", null)], "failed"],
+    ["failed, over one that can still be read", [page("failed")], "ready"],
+  ])("%s", (_name, pages, state) => {
+    expect(stands(pages)).toEqual([state, false])
+  })
+
+  it("is out of date when a passage it cites is gone, but not while it is being written", () => {
+    expect(stands([page("ready")], [])).toEqual(["ready", true])
+    expect(stands([page("generating")], [])).toEqual(["writing", false])
+  })
+})
+
+it("a course has the kept topics found in it, or whose page draws on it", () => {
+  const topics = [
+    topic("Z found", { status: "kept" }),
+    topic("drawn on", { status: "kept", course_ids: [] }),
+    topic("suggested"),
+    topic("removed", { status: "dismissed" }),
+    topic("elsewhere", { status: "kept", course_ids: ["c2"] }),
+  ]
+  const own = topicsOfCourse("c1", topics, ["drawn on", "removed"])
+  expect(own.map((t) => t.title)).toEqual(["drawn on", "Z found"])
 })

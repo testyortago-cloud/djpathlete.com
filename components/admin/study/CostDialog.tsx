@@ -103,10 +103,10 @@ export function CostDialog<Answer>({
           </p>
         )}
         <DialogFooter>
-          <Button variant="outline" disabled={sending} onClick={onClose}>
+          <Button variant="outline" className="h-11 md:h-9" disabled={sending} onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={sending || !cost} onClick={() => cost && void start(cost)}>
+          <Button className="h-11 md:h-9" disabled={sending || !cost} onClick={() => cost && void start(cost)}>
             {title}
           </Button>
         </DialogFooter>

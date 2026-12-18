@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 const toast = { success: vi.fn(), error: vi.fn() }
 vi.mock("sonner", () => ({
@@ -18,7 +18,7 @@ import { TopicsPanel } from "@/components/admin/study/TopicsPanel"
 import type { TopicView } from "@/lib/study/topic-view"
 
 const API = "/api/admin/study/topics"
-const base = { typed: false, courses: ["Shoulder rehab"] }
+const base = { typed: false, courses: ["Shoulder rehab"], page: "none" as const, outOfDate: false }
 const SUGGESTED: TopicView = { ...base, id: "t1", title: "ACL tear", area: "knee", kept: false }
 const KEPT: TopicView = { ...base, id: "t2", title: "Loading plan", area: null, kept: true }
 const TYPED: TopicView = { ...KEPT, id: "t3", title: "My topic", typed: true, courses: [] }
@@ -83,6 +83,36 @@ describe("the list", () => {
   it("with courses read and no topics yet, says what to press", () => {
     show([])
     expect(screen.getByText(/Press Suggest topics to find them/)).toBeTruthy()
+  })
+})
+
+describe("how each page stands", () => {
+  it("every topic opens its page, and only a kept one says how that stands", () => {
+    const kept = (id: string, over: Partial<TopicView>) => ({ ...KEPT, id, title: id, ...over })
+    show([
+      SUGGESTED,
+      kept("a", { page: "ready" }),
+      kept("b", { page: "ready", outOfDate: true }),
+      kept("c", { page: "writing" }),
+      kept("d", { page: "failed" }),
+      kept("e", { page: "none" }),
+    ])
+    const said = (name: string) => screen.getByRole("link", { name }).parentElement!.textContent
+    expect(said("ACL tear")).toBe("ACL tearSuggested")
+    expect(said("a")).toBe("aKeptPage ready")
+    expect(said("b")).toBe("bKeptPage readyOut of date")
+    expect(said("c")).toBe("cKeptBeing written")
+    expect(said("d")).toBe("dKeptCould not be written")
+    expect(said("e")).toBe("eKeptNot written yet")
+    expect(screen.getByRole("link", { name: "ACL tear" }).getAttribute("href")).toBe("/admin/study/topics/t1")
+  })
+
+  it("refreshes while one is being written", () => {
+    vi.useFakeTimers()
+    show([{ ...KEPT, page: "writing" }])
+    act(() => void vi.advanceTimersByTime(5000))
+    expect(refresh).toHaveBeenCalledTimes(1)
+    vi.useRealTimers()
   })
 })
 

@@ -1,6 +1,11 @@
 // lib/study/topic-view.ts — the topics as the Topics page shows them.
+import type { StudyTopicPage } from "@/lib/db/study-outputs"
 import type { StudyTopic } from "@/lib/db/study-topics"
 import { STUDY_BODY_AREA_CODES, bodyAreaLabel, type StudyBodyArea } from "@/lib/study/body-areas"
+import { isTopicOutOfDate, type TopicLibrary } from "@/lib/study/topic-page"
+
+/** How a kept topic's page stands. One that can be read is "ready", also when making it again did not work. */
+export type TopicPageState = "ready" | "writing" | "failed" | "none"
 
 export interface TopicView {
   id: string
@@ -11,23 +16,43 @@ export interface TopicView {
   typed: boolean
   /** The courses it was found in that are still here. */
   courses: string[]
+  page: TopicPageState
+  /** The files have changed since its page was made. */
+  outOfDate: boolean
 }
 
 /** The order on the page: the body areas, then no one area. */
 export const TOPIC_AREAS: readonly (StudyBodyArea | null)[] = [...STUDY_BODY_AREA_CODES, null]
 export const topicAreaLabel = (area: StudyBodyArea | null) => (area ? bodyAreaLabel(area) : "General")
 
+const isWriting = (page: StudyTopicPage) => page.status === "queued" || page.status === "generating"
+
+function pageState(page: StudyTopicPage | undefined): TopicPageState {
+  if (!page) return "none"
+  if (isWriting(page)) return "writing"
+  return page.content ? "ready" : "failed"
+}
+
 /** By body area, kept ones first, then by name. A removed topic is left out, and so is a course deleted since. */
-export function toTopicViews(topics: StudyTopic[], courses: { id: string; title: string }[]): TopicView[] {
+export function toTopicViews(
+  topics: StudyTopic[],
+  courses: { id: string; title: string }[],
+  pages: StudyTopicPage[],
+  library: TopicLibrary,
+): TopicView[] {
+  const pageOf = new Map(pages.map((p) => [p.topic_id, p]))
   return topics
     .filter((t) => t.status !== "dismissed")
-    .map((t) => ({
+    .map((t) => ({ t, page: pageOf.get(t.id) }))
+    .map(({ t, page }) => ({
       id: t.id,
       title: t.title,
       area: t.body_area,
       kept: t.status === "kept",
       typed: t.course_ids.length === 0,
       courses: courses.filter((c) => t.course_ids.includes(c.id)).map((c) => c.title),
+      page: pageState(page),
+      outOfDate: !!page?.content && !isWriting(page) && isTopicOutOfDate(t.body_area, page.content, library),
     }))
     .sort(
       (a, b) =>
@@ -43,3 +68,10 @@ export function coursesLine({ courses, typed }: Pick<TopicView, "courses" | "typ
   const more = courses.length - 2
   return courses.slice(0, 2).join(", ") + (more > 0 ? ` and ${more} more` : "")
 }
+
+/** The kept topics found in a course, or whose page draws on it (`drawnOn`, topic ids), by name. */
+export const topicsOfCourse = (courseId: string, topics: StudyTopic[], drawnOn: string[]) =>
+  topics
+    .filter((t) => t.status === "kept" && (t.course_ids.includes(courseId) || drawnOn.includes(t.id)))
+    .map(({ id, title }) => ({ id, title }))
+    .sort((a, b) => a.title.localeCompare(b.title))

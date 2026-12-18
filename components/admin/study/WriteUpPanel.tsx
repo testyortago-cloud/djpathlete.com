@@ -1,9 +1,9 @@
 "use client"
 
-// components/admin/study/WriteUpPanel.tsx — what the Overview, Report and Listen tabs share: making one (the cost is
+// components/admin/study/WriteUpPanel.tsx — what the Overview, Report and Listen tabs and a topic's page share: making one (the cost is
 // shown first, and nothing is sent before it is accepted), how the run is going, whether what it was made from has
 // changed since, and the last finished one. The tab itself draws that one.
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { RotateCcw } from "lucide-react"
@@ -18,23 +18,40 @@ import type { Made, WriteUpView } from "@/lib/study/overview-view"
 export const isOutOfDate = (view: WriteUpView<Made>, changed: boolean) =>
   view.finished !== null && view.state !== "writing" && changed
 
+/** The same refresh as file reading: every 5 s while one is being written, then it stops. */
+export function useRefreshWhile(writing: boolean) {
+  const router = useRouter()
+  useEffect(() => {
+    if (!writing) return
+    const timer = setInterval(() => router.refresh(), 5000)
+    return () => clearInterval(timer)
+  }, [writing, router])
+}
+
+/** At least 44px on a phone. */
+export const TAP = "h-11 md:h-9"
+
 export function WriteUpPanel<F extends Made>({
-  courseId,
+  id,
   kind,
   view,
   changes = [],
   reportChanged = false,
+  filesChanged = false,
   intro,
   writing,
   children,
 }: {
-  courseId: string
-  kind: WriteUpKind
+  /** The course's, or the topic's for a "page". */
+  id: string
+  kind: WriteUpKind | "page"
   /** Null when none was ever started. */
   view: WriteUpView<F> | null
   /** What is different in the course's files. The audio does not follow the files, but the report: `reportChanged`. */
   changes?: OverviewChange[]
   reportChanged?: boolean
+  /** Something in the files has changed, when there is no list of what. */
+  filesChanged?: boolean
   /** What it is, shown before the first one is made. */
   intro: string
   /** Shown while one is being written. */
@@ -42,11 +59,13 @@ export function WriteUpPanel<F extends Made>({
   children: (finished: F) => ReactNode
 }) {
   const router = useRouter()
-  const url = `${STUDY_API}/courses/${courseId}/generate`
+  // A topic has one kind of write-up, so its route does not ask which.
+  const ofCourse = kind === "page" ? null : { kind }
+  const url = `${STUDY_API}/${ofCourse ? "courses" : "topics"}/${id}/generate`
   const [asking, setAsking] = useState(false)
-  const outOfDate = view !== null && isOutOfDate(view, changes.length > 0 || reportChanged)
+  const outOfDate = view !== null && isOutOfDate(view, changes.length > 0 || reportChanged || filesChanged)
   const makeAgain = (
-    <Button variant="outline" size="sm" onClick={() => setAsking(true)}>
+    <Button variant="outline" className={TAP} onClick={() => setAsking(true)}>
       Make again
     </Button>
   )
@@ -55,7 +74,7 @@ export function WriteUpPanel<F extends Made>({
       {!view && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="max-w-2xl text-muted-foreground">{intro}</p>
-          <Button size="sm" onClick={() => setAsking(true)}>
+          <Button className={TAP} onClick={() => setAsking(true)}>
             Make {kind}
           </Button>
         </div>
@@ -69,7 +88,7 @@ export function WriteUpPanel<F extends Made>({
       {view?.state === "failed" && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-error/10 px-4 py-3">
           <p role="alert">{view.reason}</p>
-          <Button variant="outline" size="sm" onClick={() => setAsking(true)}>
+          <Button variant="outline" className={TAP} onClick={() => setAsking(true)}>
             <RotateCcw className="size-4" /> Try again
           </Button>
         </div>
@@ -90,9 +109,9 @@ export function WriteUpPanel<F extends Made>({
       {asking && (
         <CostDialog
           title={`Make ${kind}`}
-          costUrl={`${url}?kind=${kind}`}
+          costUrl={ofCourse ? `${url}?kind=${kind}` : url}
           url={url}
-          body={({ resumes }) => ({ kind, mode: resumes ? "resume" : "new" })}
+          body={({ resumes }) => ({ ...ofCourse, mode: resumes ? "resume" : "new" })}
           onClose={() => setAsking(false)}
           onDone={(_, problem) => {
             if (problem) toast.error(problem)

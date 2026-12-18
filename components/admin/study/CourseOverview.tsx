@@ -4,27 +4,16 @@
 // picture and the sources of each point; the report, in CourseReport.tsx; that report read aloud, in CourseAudio.tsx; and
 // the slides, in CourseSlides.tsx, drawn from the overview. Making any of the first three, and how that is going, is in
 // WriteUpPanel.tsx.
-import { useEffect, useRef, useState } from "react"
-import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { useRef, useState } from "react"
 import { FileText, GraduationCap, Headphones, Presentation, ScrollText } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CourseAudio } from "@/components/admin/study/CourseAudio"
 import { CourseReport } from "@/components/admin/study/CourseReport"
 import { CourseSlides } from "@/components/admin/study/CourseSlides"
-import { SourceLinks } from "@/components/admin/study/SourceLinks"
+import { PointList } from "@/components/admin/study/Points"
 import { HEADINGS } from "@/components/admin/study/write-up-words"
-import { FilesChanged, isOutOfDate, WriteUpPanel } from "@/components/admin/study/WriteUpPanel"
+import { FilesChanged, isOutOfDate, useRefreshWhile, WriteUpPanel } from "@/components/admin/study/WriteUpPanel"
 import { REPORT_FIRST, type AudioView } from "@/lib/study/audio-view"
 import type { OverviewChange } from "@/lib/study/overview-changes"
 import type { OverviewView } from "@/lib/study/overview-view"
@@ -32,7 +21,6 @@ import type { ReportView } from "@/lib/study/report-view"
 
 type Finished = NonNullable<OverviewView["finished"]>
 type Sections = Finished["course"]
-type Point = Sections[number]["lines"][number]
 
 const TABS = [
   { value: "overview", name: "Overview", icon: ScrollText },
@@ -66,19 +54,11 @@ export function CourseOverview({
   reportChanges: OverviewChange[]
   audio: AudioView | null
 }) {
-  const router = useRouter()
   const [tab, setTab] = useState("overview")
   const overviewTab = useRef<HTMLButtonElement>(null)
   const reportTab = useRef<HTMLButtonElement>(null)
   const deck = useRef<HTMLDivElement>(null)
-  const writing = [overview, report, audio].some((v) => v?.state === "writing")
-
-  // The same refresh as file reading: every 5 s while one is being written, then it stops.
-  useEffect(() => {
-    if (!writing) return
-    const timer = setInterval(() => router.refresh(), 5000)
-    return () => clearInterval(timer)
-  }, [writing, router])
+  useRefreshWhile([overview, report, audio].some((v) => v?.state === "writing"))
 
   const finished = overview?.finished ?? null
   return (
@@ -108,7 +88,7 @@ export function CourseOverview({
 
         <TabsContent value="overview" className="space-y-6 px-6 py-4 text-sm">
           <WriteUpPanel
-            courseId={courseId}
+            id={courseId}
             kind="overview"
             view={overview}
             changes={changes}
@@ -120,7 +100,7 @@ export function CourseOverview({
         </TabsContent>
         <TabsContent value="report" className="space-y-6 px-6 py-4 text-sm">
           <WriteUpPanel
-            courseId={courseId}
+            id={courseId}
             kind="report"
             view={report}
             changes={reportChanges}
@@ -146,7 +126,7 @@ export function CourseOverview({
             </div>
           ) : (
             <WriteUpPanel
-              courseId={courseId}
+              id={courseId}
               kind="audio"
               view={audio}
               reportChanged={audio?.finished?.reportChanged}
@@ -204,88 +184,9 @@ function SectionList({ sections }: { sections: Sections }) {
   return sections.map((s) => (
     <div key={s.key}>
       <h4 className="font-medium text-primary">{HEADINGS[s.key] ?? s.key}</h4>
-      {/* Safari stops calling a list without bullets a list, unless told. */}
-      <ul role="list" className="mt-2 space-y-4">
-        {withKeys(s.lines).map(([key, l]) => (
-          <PointRow key={key} point={l} />
-        ))}
-      </ul>
+      <div className="mt-2">
+        <PointList points={s.lines} />
+      </div>
     </div>
   ))
-}
-
-/**
- * Keys made of the point itself, not its place: when a new overview arrives, an open picture must not turn into another
- * point's. A point that is there twice is told apart by counting.
- */
-function withKeys(points: Point[]): [string, Point][] {
-  const seen = new Map<string, number>()
-  return points.map((point) => {
-    const self = JSON.stringify(point)
-    const n = seen.get(self) ?? 0
-    seen.set(self, n + 1)
-    return [`${n} ${self}`, point]
-  })
-}
-
-/** One point: its picture on the left (above, on a phone), its words and sources beside it. */
-function PointRow({ point }: { point: Point }) {
-  const source = point.sources.find((s) => s.pictureUrl)
-  return (
-    <li className="flex flex-col gap-3 sm:flex-row sm:gap-4">
-      {source?.pictureUrl && <PointPicture source={source} url={source.pictureUrl} text={point.text} />}
-      <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
-        <p>{point.text}</p>
-        <SourceLinks sources={point.sources} />
-      </div>
-    </li>
-  )
-}
-
-/** A point's picture, and the same one large in a dialog. Nothing at all when it cannot be loaded. */
-function PointPicture({ source, url, text }: { source: Point["sources"][number]; url: string; text: string }) {
-  const [failed, setFailed] = useState(false)
-  if (failed) return null
-  return (
-    <Dialog>
-      <DialogTrigger
-        aria-label={`Enlarge: ${source.label}`}
-        // The size of a slide, fixed, so nothing moves when it loads. A photo of another shape fits inside it, uncropped.
-        className="flex h-30 w-40 shrink-0 cursor-zoom-in items-center self-start sm:justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element -- our route redirects to a signed address; next/image would cache it */}
-        <img
-          src={url}
-          alt=""
-          loading="lazy"
-          // It can fail before React is listening, so look once on mount too.
-          ref={(img) => {
-            if (img?.complete && img.naturalWidth === 0) setFailed(true)
-          }}
-          onError={() => setFailed(true)}
-          className="max-h-full max-w-full rounded-md border border-border"
-        />
-      </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
-        <DialogHeader className="text-left">
-          <DialogTitle className="pr-6 leading-snug wrap-anywhere">{source.label}</DialogTitle>
-          <DialogDescription className="text-foreground wrap-anywhere">{text}</DialogDescription>
-        </DialogHeader>
-        {/* eslint-disable-next-line @next/next/no-img-element -- as above */}
-        <img
-          src={url}
-          alt=""
-          onError={(e) => (e.currentTarget.hidden = true)}
-          className="mx-auto max-h-[60dvh] max-w-full rounded-md border border-border"
-        />
-        {source.href && (
-          <DialogFooter>
-            <Button asChild variant="outline">
-              <Link href={source.href}>Open the source</Link>
-            </Button>
-          </DialogFooter>
-        )}
-      </DialogContent>
-    </Dialog>
-  )
 }

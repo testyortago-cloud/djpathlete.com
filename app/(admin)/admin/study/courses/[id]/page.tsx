@@ -8,10 +8,12 @@ import { listStudyModules } from "@/lib/db/study-modules"
 import { listStudyLessonsForCourse } from "@/lib/db/study-lessons"
 import { listStudyFiles } from "@/lib/db/study-files"
 import { listStudyPassageIds } from "@/lib/db/study-chunks"
-import { getStudyOutput, resolveStudySources } from "@/lib/db/study-outputs"
+import { getStudyOutput, listTopicIdsFromCourse, resolveStudySources } from "@/lib/db/study-outputs"
+import { listStudyTopics } from "@/lib/db/study-topics"
 import { CourseHeader } from "@/components/admin/study/CourseHeader"
 import { CourseOverview } from "@/components/admin/study/CourseOverview"
 import { CourseStructure } from "@/components/admin/study/CourseStructure"
+import { CourseTopics } from "@/components/admin/study/CourseTopics"
 import { StudyUploader } from "@/components/admin/study/StudyUploader"
 import { toStudyFileView } from "@/lib/study/file-view"
 import { toAudioView } from "@/lib/study/audio-view"
@@ -20,6 +22,7 @@ import { groupPassages } from "@/lib/study/overview-plan"
 import { citedIds, toOverviewView } from "@/lib/study/overview-view"
 import { toReportView } from "@/lib/study/report-view"
 import { processRefusal } from "@/lib/study/start-processing"
+import { topicsOfCourse } from "@/lib/study/topic-view"
 import { createServiceRoleClient } from "@/lib/supabase"
 
 export const metadata = { title: "Course | Study | Admin | DJP Athlete" }
@@ -32,13 +35,15 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
   const { businessId } = await resolveAdminTenant()
   const course = await getStudyCourse(businessId, id)
   if (!course) notFound()
-  const [modules, lessons, files, output, reportOutput, audioOutput] = await Promise.all([
+  const [modules, lessons, files, output, reportOutput, audioOutput, topics, drawnOn] = await Promise.all([
     listStudyModules(businessId, id),
     listStudyLessonsForCourse(businessId, id),
     listStudyFiles(businessId, id),
     getStudyOutput(businessId, id, "overview"),
     getStudyOutput(businessId, id, "report"),
     getStudyOutput(businessId, id, "audio"),
+    listStudyTopics(businessId),
+    listTopicIdsFromCourse(businessId, id),
   ])
   // While any of them is being written the page refreshes every 5 s, so nothing is compared until it is done.
   const writing = [output, reportOutput, audioOutput].some((o) => o?.status === "queued" || o?.status === "generating")
@@ -68,6 +73,7 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
         reportChanges={madeReport ? overviewChanges(madeReport.modules, now, modules) : []}
         audio={audioOutput && toAudioView(audioOutput, audioSources, reportOutput)}
       />
+      <CourseTopics topics={topicsOfCourse(id, topics, drawnOn)} />
       <CourseStructure
         courseId={course.id}
         modules={modules.map(({ id, title }) => ({ id, title }))}
