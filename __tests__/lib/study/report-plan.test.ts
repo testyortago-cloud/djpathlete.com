@@ -66,14 +66,14 @@ describe("estimateReport", () => {
 
   it("allows for every line each chapter may have, by its length, and for starting each chapter", () => {
     // 11,000 words = 14,850 tokens read. Lines: 20 + 24 and 40 + 24 = 108, at 75 tokens, and 3,000 a chapter = 14,100.
-    // Writing: 0.0297 + 0.141. Checking: (29,700 + 14,100) x $0.10/M + 3,525 x $0.50/M = 0.00438 + 0.0017625.
-    expect(estimateReport(parts, null).usd).toBeCloseTo(0.1768425, 10)
+    // Writing: 0.0297 + 0.141. Checking: 59,400 x $2/M, the passages twice over at 2.7 tokens a word, and 108 x 0.0009.
+    expect(estimateReport(parts, null).usd).toBeCloseTo(0.3867, 10)
   })
 
   it("leaves out a chapter the draft already has, unless its passages changed", () => {
-    // 10,000 words = 13,500 tokens, 64 lines = 7,800 tokens: 0.027 + 0.078 + 0.00348 + 0.000975.
-    expect(estimateReport(parts, draft("h1")).usd).toBeCloseTo(0.109455, 10)
-    expect(estimateReport(parts, draft("old")).usd).toBeCloseTo(0.1768425, 10)
+    // 10,000 words = 13,500 tokens, 64 lines = 7,800 tokens: 0.027 + 0.078, and 0.108 + 0.0576 for the check.
+    expect(estimateReport(parts, draft("h1")).usd).toBeCloseTo(0.2706, 10)
+    expect(estimateReport(parts, draft("old")).usd).toBeCloseTo(0.3867, 10)
   })
 
   it("the writer has the same limits", () => {
@@ -87,8 +87,9 @@ describe("estimateReport", () => {
         words.map((w, i) => ({ file_ids: [`f${i}`], source_hash: `h${i}`, words: w })),
         null,
       ).usd
-    // 18 December 2026: the dev course's 8 chapters cost $0.27114 on the first run and $0.25596 on the second.
-    expect(course([4148, 1936, 3039, 1447, 3468, 793, 777, 351])).toBeGreaterThan(0.27114 * 1.5)
+    // 18 December 2026, the dev course's 8 chapters: the writing cost up to $0.2563, and
+    // checking 249 lines with Sonnet about $0.25.
+    expect(course([4148, 1936, 3039, 1447, 3468, 793, 777, 351])).toBeGreaterThan((0.2563 + 0.25) * 1.5)
     // One overview module of 23 lines used about 5,000 tokens: the shortest chapter may have 28 lines.
     expect(course([0])).toBeGreaterThan((5_000 * 10) / 1_000_000)
   })

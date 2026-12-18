@@ -1,7 +1,7 @@
 // lib/study/audio-plan.ts — what an audio run would make from a course's finished report right now, and what that costs.
 // Spends nothing. Server only.
 import { getStudyOutput } from "@/lib/db/study-outputs"
-import { costLabel } from "@/lib/study/estimate"
+import { checkCost, costLabel, MOST_PASSAGE_TOKENS } from "@/lib/study/estimate"
 import { countWords, sourceHash, type WrittenSection } from "@/lib/study/overview-plan"
 import type { ReportContent } from "@/lib/study/report-plan"
 
@@ -70,8 +70,8 @@ export async function loadAudioPlan(
 export const USD_PER_MINUTE = 0.0136
 /** Slower than most voices, and with no words counted for the units and symbols that get longer when said. */
 const WORDS_PER_MINUTE = 120
-/** Rewording one line and checking it: about 2,000 tokens read (its passages, twice) and 60 written, by Haiku. */
-const USD_PER_LINE = 0.00025
+/** Rewording one line by Haiku (about 2,000 tokens read and 60 written, set high), and its check by Sonnet. */
+const USD_PER_LINE = 0.00025 + checkCost(1, MOST_PASSAGE_TOKENS)
 
 /** The cost of what is not already in `draft` (pass null for a fresh run). */
 export function estimateAudio(parts: AudioPart[], draft: AudioDraft | null): { usd: number; label: string } {

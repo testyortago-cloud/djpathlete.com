@@ -4,32 +4,47 @@
 export const TOKENS_PER_WORD = 1.35
 
 /**
- * OpenRouter list prices in US dollars per million tokens, read 2026-12-18 (anthropic/claude-sonnet-5.5 writes,
- * anthropic/claude-haiku-5.5 checks). functions/src/study/ask-model.ts holds the same figures; a test compares them.
+ * OpenRouter list prices in US dollars per million tokens, read 2026-12-18 (anthropic/claude-sonnet-5.5 writes
+ * and checks, anthropic/claude-haiku-5.5 has the small jobs). functions/src/study/ask-model.ts holds the same figures;
+ * a test compares them.
  */
 export const PRICES_PER_MILLION = {
   sonnet: { input: 2, output: 10 },
   haiku: { input: 0.1, output: 0.5 },
 }
 
+/** A passage has 400 words at most (functions/src/study/chunk.ts). On real write-ups a line cited 250 to 720 tokens. */
+export const MOST_PASSAGE_TOKENS = 1_000
+/** Slides are full of numbers, signs and short lines, so they have more tokens a word than prose (2.7 measured). */
+export const CHECKED_TOKENS_PER_WORD = 2.7
+
 /**
- * Sonnet reads the passages once and writes `outputTokens`, which must include its thinking as well as the lines.
- * The support check sends every line back with the passages it cites: counted as the passages twice over plus the
- * lines, answered with about a quarter as many tokens as the lines. That also covers the checker's instructions, sent
- * again with every 5 lines. It is a small part of the total either way.
+ * What checking `lines` lines costs: Sonnet reads the passages each cites, `passageTokens` in all. For the line itself,
+ * its share of the instructions (sent with every 5 lines) and its verdict, a real line took about 200 tokens in and 20
+ * out (18 December 2026); 250 and 40 are allowed for.
+ */
+export const checkCost = (lines: number, passageTokens: number) =>
+  ((passageTokens + 250 * lines) * PRICES_PER_MILLION.sonnet.input + 40 * lines * PRICES_PER_MILLION.sonnet.output) /
+  1_000_000
+
+/**
+ * Sonnet reads the passages once and writes `outputTokens`, which must include its thinking as well as the lines. Then
+ * each of at most `lines` lines is checked beside the passages it cites: counted as the passages twice over, or as one
+ * of the longest there can be for each line when that is less.
  */
 export function estimateGenerationCost({
   passageWords,
   outputTokens,
+  lines,
 }: {
   passageWords: number
   outputTokens: number
+  lines: number
 }): { usd: number; label: string } {
-  const passageTokens = passageWords * TOKENS_PER_WORD
-  const { sonnet, haiku } = PRICES_PER_MILLION
-  const write = passageTokens * sonnet.input + outputTokens * sonnet.output
-  const check = (2 * passageTokens + outputTokens) * haiku.input + (outputTokens / 4) * haiku.output
-  const usd = (write + check) / 1_000_000
+  const { sonnet } = PRICES_PER_MILLION
+  const write = (passageWords * TOKENS_PER_WORD * sonnet.input + outputTokens * sonnet.output) / 1_000_000
+  const cited = Math.min(2 * passageWords * CHECKED_TOKENS_PER_WORD, lines * MOST_PASSAGE_TOKENS)
+  const usd = write + checkCost(lines, cited)
   return { usd, label: costLabel(usd) }
 }
 

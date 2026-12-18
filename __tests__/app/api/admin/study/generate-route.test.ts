@@ -55,8 +55,8 @@ const PLAN = {
   unreadFiles: 6,
 }
 /** What PLAN costs from nothing, and with module 1 already written. */
-const FULL = 0.333525
-const LEFT = 0.222025
+const FULL = 0.5848
+const LEFT = 0.3734
 const GO = { kind: "overview", confirm: true, mode: "new", shownUsd: FULL }
 const DRAFT = { modules: [{ module_id: "m1", source_hash: "h1" }], course: null, unread_files: 0 }
 const RESUME = { ...GO, mode: "resume", shownUsd: LEFT }
@@ -91,7 +91,7 @@ describe("GET /courses/[id]/generate", () => {
     const res = await get()
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({
-      estimate: { usd: expect.closeTo(FULL, 10), label: "about $0.34" },
+      estimate: { usd: expect.closeTo(FULL, 10), label: "about $0.59" },
       unreadFiles: 6,
       resumes: false,
     })
@@ -268,7 +268,7 @@ describe("the report, through the same route", () => {
   const passage = (id: string) => ({ id: `${id}-0`, file_id: id, position: 0, text: word })
   const done = { modules: [{ chapters: [{ source_hash: sourceHash(["f1-0"]) }] }], unread_files: 0 }
   // Two chapters of 1,000 words: 1,350 tokens read and 6,300 written (44 lines of 75, and 3,000), each.
-  const EACH = 0.0027 + 0.063 + 0.0009 + 0.0007875
+  const EACH = 0.0027 + 0.063 + 0.0108 + 0.0396
   const REPORT = { kind: "report", confirm: true, mode: "new", shownUsd: 2 * EACH }
   beforeEach(() => {
     const files = ["f1", "f2"].map((id) => ({ id, kind: "pdf", lesson_id: null }))
@@ -279,7 +279,7 @@ describe("the report, through the same route", () => {
   it("GET shows its own cost, from its own row", async () => {
     const res = await get("?kind=report")
     expect(await res.json()).toEqual({
-      estimate: { usd: expect.closeTo(2 * EACH, 10), label: "about $0.14" },
+      estimate: { usd: expect.closeTo(2 * EACH, 10), label: "about $0.24" },
       unreadFiles: 1,
       resumes: false,
     })
@@ -337,7 +337,7 @@ describe("the audio, through the same route", () => {
     const body = await (await get("?kind=audio")).json()
     // 10 lines, and 121 words at 120 a minute.
     expect(body).toEqual({
-      estimate: { usd: expect.closeTo(10 * 0.00025 + (121 / 120) * 0.0136, 10), label: "about $0.02" },
+      estimate: { usd: expect.closeTo(10 * 0.00315 + (121 / 120) * 0.0136, 10), label: "about $0.05" },
       unreadFiles: 0,
       resumes: false,
     })

@@ -42,7 +42,7 @@ const reply = (content: unknown, cost: number) => ({
 const WRITTEN = {
   key_ideas: [
     { text: "Hold the plank for 30 seconds.", cites: ["P1"] },
-    { text: "Hold the plank for 45 seconds.", cites: ["P1", "P2"] },
+    { text: "Hold the plank for 30 seconds, then go again.", cites: ["P1", "P2"] },
   ],
   tests_and_exercises: [{ text: "Made up.", cites: ["P9"] }],
   rules_of_thumb: [{ text: "Rest one minute.", cites: ["P2"] }],
@@ -151,7 +151,7 @@ describe("study-check-lines", () => {
 
     ask.mockResolvedValueOnce(reply({ verdicts: [1, 2, 3].map((line) => ({ line, supported: true })) }, 0.002))
     await main(["--lines", lines, "--out", out, "--spend"])
-    expect(models()).toEqual(["anthropic/claude-haiku-5.5"])
+    expect(models()).toEqual(["anthropic/claude-sonnet-5.5"])
     expect(ask.mock.calls[0][0]).toEqual(firstCheck)
     expect(files().filter((f) => f.startsWith("lines-"))).toHaveLength(1)
     expect(read("check-")).toContain("4 lines: 3 kept, 1 left out (no_source 0, unknown_source 1")

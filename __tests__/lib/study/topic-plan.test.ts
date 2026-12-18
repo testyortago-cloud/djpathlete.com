@@ -109,13 +109,13 @@ describe("estimateTopic", () => {
   // Each call reads 2,000 + 30,000 + 2,000 tokens at $2 a million, and writes 3,000 and 75 a line at $10.
   const FIRST = 0.068 + 0.0705
   const SECOND = 0.068 + 0.051
-  // 82 lines, each 2,000 tokens at $0.10 and 50 at $0.50.
-  const CHECKS = 0.01845
+  // 82 lines, the second call's 28 looked at twice: 110 x 750 tokens of passages x $2/M, and 110 x 0.0009.
+  const CHECKS = 0.165 + 0.099
 
   it("counts both calls and the checks", () => {
     expect(estimateTopic(plan, null)).toEqual({
       usd: expect.closeTo(FIRST + SECOND + CHECKS, 10),
-      label: "about $0.28",
+      label: "about $0.53",
     })
   })
   it("one course has no second call", () => {

@@ -95,12 +95,11 @@ const TOKENS_PER_LINE = 75
 export function estimateReport(parts: ReportPart[], draft: ReportContent | null): { usd: number; label: string } {
   const written = new Set(draft?.modules.flatMap((m) => m.chapters).map((c) => c.source_hash))
   const left = parts.filter((p) => !written.has(p.source_hash))
+  const lines = left.reduce((n, p) => n + teachingLines(p.words) + LIST_LINES, 0)
   return estimateGenerationCost({
     passageWords: left.reduce((n, p) => n + p.words, 0),
-    outputTokens: left.reduce(
-      (n, p) => n + TOKENS_PER_CHAPTER + (teachingLines(p.words) + LIST_LINES) * TOKENS_PER_LINE,
-      0,
-    ),
+    outputTokens: left.length * TOKENS_PER_CHAPTER + lines * TOKENS_PER_LINE,
+    lines,
   })
 }
 

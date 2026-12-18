@@ -1,7 +1,7 @@
 // lib/study/topic-plan.ts — what a topic's page costs, worked out without a search or a model: spends nothing. Server only.
 import { listStudyTopicPassages } from "@/lib/db/study-chunks"
 import { listStudyFileSummaries } from "@/lib/db/study-files"
-import { costLabel, PRICES_PER_MILLION } from "@/lib/study/estimate"
+import { checkCost, costLabel, PRICES_PER_MILLION } from "@/lib/study/estimate"
 import { sourceHash, type WrittenSection } from "@/lib/study/overview-plan"
 import { createServiceRoleClient } from "@/lib/supabase"
 
@@ -67,9 +67,8 @@ const TOKENS_PER_PASSAGE_TAG = 25
 const PROMPT_TOKENS = 2_000
 const THINKING_TOKENS = 3_000
 const TOKENS_PER_LINE = 75
-/** Haiku, for a line: its passages, its share of the instructions, and a second look when it names two courses. */
-const CHECK_TOKENS_PER_LINE = 2_000
-const VERDICT_TOKENS_PER_LINE = 50
+/** The passages a line names, at their average length. The real pages had 1.0 to 1.2. */
+const PASSAGES_PER_LINE = 2
 
 export interface TopicPlan {
   /** The courses with something read. None: there is nothing to write from. */
@@ -120,16 +119,19 @@ export async function loadTopicPlan(businessId: string): Promise<TopicPlan> {
 export function estimateTopic(plan: TopicPlan, draft: TopicDraft | null): { usd: number; label: string } {
   const carriesOn = draft?.source_hash === topicSourceHash(plan.courses)
   const calls = [...(carriesOn ? [] : [FIRST_LINES]), ...(plan.courses.length > 1 ? [SECOND_LINES] : [])]
-  const { sonnet, haiku } = PRICES_PER_MILLION
+  const { sonnet } = PRICES_PER_MILLION
   const read = PROMPT_TOKENS + plan.chars / CHARS_PER_TOKEN + plan.passages * TOKENS_PER_PASSAGE_TAG
-  // The check of the draft's lines that name two courses is not saved, so every line is counted.
-  const checked = FIRST_LINES + SECOND_LINES
+  // The check of the draft's lines that name two courses is not saved, so every line is counted; and a line that names
+  // two courses, as all of the second call's do, is checked again for each course. What
+  // checking a difference costs (Haiku, far under a cent) is well inside this.
+  const checked = FIRST_LINES + 2 * SECOND_LINES
+  const passageTokens = plan.passages ? plan.chars / CHARS_PER_TOKEN / plan.passages : 0
   const usd =
-    (calls.reduce(
+    calls.reduce(
       (n, lines) => n + read * sonnet.input + (THINKING_TOKENS + lines * TOKENS_PER_LINE) * sonnet.output,
       0,
-    ) +
-      checked * (CHECK_TOKENS_PER_LINE * haiku.input + VERDICT_TOKENS_PER_LINE * haiku.output)) /
-    1_000_000
+    ) /
+      1_000_000 +
+    checkCost(checked, checked * PASSAGES_PER_LINE * passageTokens)
   return { usd, label: costLabel(usd) }
 }

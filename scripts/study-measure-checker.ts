@@ -1,14 +1,14 @@
-// scripts/study-measure-checker.ts — DEV CLONE ONLY, and it only reads the database. Measures whether a stronger model
-// may be asked about the lines the support check refuses. It runs the real writers and the real checkSupport, and
-// watches or changes only the model calls, so nothing but the model differs.
+// scripts/study-measure-checker.ts — DEV CLONE ONLY, and it only reads the database. Measures what the support
+// check keeps and leaves out, and what it costs. It runs the real writers and the real checkSupport, and only watches
+// the model calls; nothing is saved to the database.
 //
 //   npx tsx scripts/study-measure-checker.ts collect --topic <id> --dir <folder> --spend
 //   npx tsx scripts/study-measure-checker.ts collect --course <id> [--chapters 1,3] --dir <folder> --spend
 //       SPENDS AI CREDIT: writes a topic's page or a report's chapters without saving them, and adds every line that
-//       the model was asked about, with its passages and Haiku's answer, to <folder>/checked.jsonl
-//   npx tsx scripts/study-measure-checker.ts ask --set <json> [--model haiku] [--rules <txt>] --dir <folder> --spend
-//       SPENDS AI CREDIT: asks Sonnet (or Haiku) about a set's lines, 5 at a time within a `group`; the answers go
-//       beside the set. --rules adds lines to the list of reasons to answer false
+//       the model was asked about, with its passages and the check's answer, to <folder>/checked.jsonl
+//   npx tsx scripts/study-measure-checker.ts ask --set <json> [--rules <txt>] --dir <folder> --spend
+//       SPENDS AI CREDIT: has a set's lines checked, 5 at a time within a `group`; the answers go beside the set.
+//       --rules tries other wording: it adds lines to the check's list of reasons to answer false
 //
 // A line with a number or side that is in none of its passages is dropped by checkSupport before any model is asked, so
 // it is in neither command's results.
@@ -19,8 +19,7 @@ loadEnv({ path: ".env.local", quiet: true })
 
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { MODEL_SONNET } from "../functions/src/ai/anthropic"
-import { getOpenRouterClient, toOpenRouterModel } from "../functions/src/ai/openrouter"
+import { getOpenRouterClient } from "../functions/src/ai/openrouter"
 import { generateReport, groupChapters } from "../functions/src/study/generate-report"
 import { generateTopic } from "../functions/src/study/generate-topic"
 import { loadPassages, type LoadedPassage } from "../functions/src/study/load-passages"
@@ -43,8 +42,8 @@ export interface MeasuredLine {
   text: string
   sources: { id: string; file: string; page: number | null; text: string }[]
 }
-/** Haiku's answer: null when it gave none that can be used. */
-type CheckedLine = MeasuredLine & { haiku: boolean | null }
+/** The check's answer: null when it gave none that can be used. */
+type CheckedLine = MeasuredLine & { supported: boolean | null }
 
 type Body = { model: string; messages: { role: string; content: unknown }[]; [key: string]: unknown }
 type Answer = { usage?: { cost?: number }; choices?: { message?: { content?: string | null } }[] }
@@ -110,7 +109,7 @@ function linesOf(user: string, content: string, group: string, passages: LoadedP
       id: "",
       group,
       text,
-      haiku: verdict.get(n) ?? null,
+      supported: verdict.get(n) ?? null,
       sources: [...rest.matchAll(/<source>\n([\s\S]*?)\n<\/source>/g)].map(([, source]) => {
         const p = passages.find((x) => x.text === source)
         return { id: p?.id ?? "?", file: p?.file_name ?? "?", page: p?.page_number ?? null, text: source }
@@ -153,7 +152,7 @@ async function collect(dir: string) {
       if (!String(body.messages[0].content).startsWith("You check lines written")) return
       for (const line of linesOf(String(body.messages[1].content), content, group, passages)) {
         counts.checked++
-        if (!line.haiku) counts.refused++
+        if (!line.supported) counts.refused++
         appendFileSync(join(dir, "checked.jsonl"), `${JSON.stringify(line)}\n`)
       }
     },
@@ -170,9 +169,6 @@ async function ask(dir: string) {
   const file = option("--set")
   if (!file) throw new Error("give --set <json>")
   const set = JSON.parse(readFileSync(file, "utf8")) as MeasuredLine[]
-  const model = option("--model") ?? "sonnet"
-  if (model !== "sonnet" && model !== "haiku") throw new Error("--model is sonnet or haiku")
-  const sonnet = toOpenRouterModel(MODEL_SONNET)
   const rules = option("--rules") ? readFileSync(option("--rules")!, "utf8") : ""
   const last = "- you are not sure.\n"
   const withRules = (body: Body): Body => {
@@ -181,15 +177,7 @@ async function ask(dir: string) {
     if (parts.length !== 2) throw new Error("the check's instructions have changed: the rules have no place to go")
     return { ...body, messages: [{ ...system, content: parts.join(rules + last) }, ...rest] }
   }
-  // Its thinking cannot be turned off, so it needs room for it.
-  const spent = watchCalls(
-    dir,
-    (given) => {
-      const body = withRules(given)
-      return model === "haiku" ? body : { ...body, model: sonnet, max_tokens: 4000, reasoning: { effort: "low" } }
-    },
-    () => {},
-  )
+  const spent = watchCalls(dir, withRules, () => {})
   const out: { id: string; supported: boolean | null }[] = []
   for (const group of new Set(set.map((l) => l.group))) {
     const own = set.filter((l) => l.group === group)
@@ -202,7 +190,7 @@ async function ask(dir: string) {
     })
     await checkSupport(lines, passagesById, undefined, ({ lines: batch, verdicts }) => {
       batch.forEach((line, i) => out.push({ id: idOf.get(line)!, supported: verdicts?.get(i + 1) ?? null }))
-      writeFileSync(file.replace(/\.json$/, `-${model}.json`), JSON.stringify(out, null, 1))
+      writeFileSync(file.replace(/\.json$/, "-answers.json"), JSON.stringify(out, null, 1))
     })
   }
   const yes = out.filter((o) => o.supported).length

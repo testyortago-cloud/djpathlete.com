@@ -128,6 +128,8 @@ const wordsIn = (parts: OverviewPart[]) => parts.reduce((n, p) => n + p.words, 0
  */
 export const MODULE_TOKENS = 8_000
 const COURSE_TOKENS = 5_000
+export const MODULE_LINES = 36
+const COURSE_LINES = 20
 
 /**
  * The cost of the modules not already in `draft` (pass null for a fresh run), plus the course overview. The course
@@ -141,5 +143,6 @@ export function estimateOverview(parts: OverviewPart[], draft: OverviewContent |
   return estimateGenerationCost({
     passageWords: wordsIn(left) + wordsIn(parts),
     outputTokens: left.length * MODULE_TOKENS + COURSE_TOKENS,
+    lines: left.length * MODULE_LINES + COURSE_LINES,
   })
 }

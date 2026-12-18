@@ -5,7 +5,7 @@
 //   npm run study:check-lines -- --course <id> --module <id>                       the cost, and stops. Spends nothing.
 //   npm run study:check-lines -- --course <id> --module <id> --out <dir> --spend   SPENDS AI CREDIT: writes and checks
 //   npm run study:check-lines -- --lines <json> [--out <dir> --spend]              checks saved lines again, without
-//                                                                                  writing (well under a cent)
+//                                                                                  writing (about a tenth of a cent a line)
 import { config as loadEnv } from "dotenv"
 loadEnv({ path: ".env.local", quiet: true })
 
@@ -19,8 +19,8 @@ import { MAX_TOKENS, MODULE_INSTRUCTION, MODULE_SECTIONS, sourceHash } from "../
 import { loadPassages, type LoadedPassage } from "../functions/src/study/load-passages"
 import { SUPPORT_BATCH_SIZE, type CheckedBatch } from "../functions/src/study/support-check"
 import { checkWrittenLines, writeCitedLines, type CheckedLines } from "../functions/src/study/write-cited"
-import { costLabel, estimateGenerationCost, PRICES_PER_MILLION } from "../lib/study/estimate"
-import { MODULE_TOKENS } from "../lib/study/overview-plan"
+import { checkCost, CHECKED_TOKENS_PER_WORD, costLabel, estimateGenerationCost } from "../lib/study/estimate"
+import { MODULE_LINES, MODULE_TOKENS } from "../lib/study/overview-plan"
 import { devCloneDb } from "./lib/study-dev-clone"
 
 const savedLines = z.object({
@@ -42,10 +42,7 @@ function estimateCheck({ sections }: SavedLines, passages: LoadedPassage[]): num
   const wordsOf = new Map(passages.map((p) => [p.id, words(p.text)]))
   const lines = sections.flatMap((s) => s.lines)
   const sent = lines.reduce((n, l) => n + words(l.text) + l.cites.reduce((m, id) => m + (wordsOf.get(id) ?? 0), 0), 0)
-  // Roughly: 600 tokens of instructions a batch, 1.35 tokens a word, 50 a line for the tags, 25 for its verdict.
-  const input = 600 * Math.ceil(lines.length / SUPPORT_BATCH_SIZE) + 1.35 * sent + 50 * lines.length
-  const { haiku } = PRICES_PER_MILLION
-  return (input * haiku.input + 25 * lines.length * haiku.output) / 1_000_000
+  return checkCost(lines.length, sent * CHECKED_TOKENS_PER_WORD)
 }
 
 const fenced = (text: string) => `~~~text\n${text.replaceAll("~~~", "~ ~ ~")}\n~~~`
@@ -132,7 +129,7 @@ export async function main(argv: string[]) {
 
   const usd = saved
     ? estimateCheck(saved, passages)
-    : estimateGenerationCost({ passageWords: wordsIn(passages), outputTokens: MODULE_TOKENS }).usd
+    : estimateGenerationCost({ passageWords: wordsIn(passages), outputTokens: MODULE_TOKENS, lines: MODULE_LINES }).usd
   const name = `${title}: ${passages[0].module_title}`
   console.log(`[study:check-lines] ${name}`)
   console.log(`  ${passages.length} passages, ${wordsIn(passages)} words`)
