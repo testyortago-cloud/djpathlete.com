@@ -318,10 +318,9 @@ describe("the switch", () => {
   const SOON = {
     Report: "Coming soon: a longer write-up to read from start to finish.",
     Listen: "Coming soon: the course read aloud, to listen to in the car.",
-    Slides: "Coming soon: a short deck made of the course's own slides.",
   }
 
-  it("opens on Overview, and each other tab shows its own line", () => {
+  it("opens on Overview, and the two still to come say so", () => {
     show(view())
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Report", "Listen", "Slides"])
     expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Overview")
@@ -331,6 +330,8 @@ describe("the switch", () => {
       expect(screen.getByRole("tab", { selected: true }).textContent).toBe(name)
       expect(screen.getByRole("tabpanel").textContent).toBe(text)
     }
+    open("Slides")
+    expect(screen.getByRole("tabpanel").textContent).not.toContain("Coming soon")
     open("Overview")
     expect(screen.getByRole("tabpanel").textContent).toContain("Course point.")
   })

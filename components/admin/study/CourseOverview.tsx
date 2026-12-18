@@ -1,9 +1,10 @@
 "use client"
 
-// components/admin/study/CourseOverview.tsx — the ways to study a course, at the top of its page. Only the overview
-// exists so far: making one (the cost is shown first, and nothing is sent before it is accepted), how the run is going,
-// and the last finished one, with the picture and the sources of each point.
-import { useEffect, useState } from "react"
+// components/admin/study/CourseOverview.tsx — the ways to study a course, at the top of its page. The overview: making
+// one (the cost is shown first, and nothing is sent before it is accepted), how the run is going, and the last finished
+// one, with the picture and the sources of each point. The slides, in CourseSlides.tsx, are drawn from it. The other two
+// are still to come.
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -19,6 +20,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { CourseSlides } from "@/components/admin/study/CourseSlides"
+import { SourceLinks } from "@/components/admin/study/SourceLinks"
 import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
 import type { OverviewView } from "@/lib/study/overview-view"
 
@@ -45,14 +48,12 @@ const SOON = [
     icon: Headphones,
     text: "Coming soon: the course read aloud, to listen to in the car.",
   },
-  {
-    value: "slides",
-    name: "Slides",
-    icon: Presentation,
-    text: "Coming soon: a short deck made of the course's own slides.",
-  },
 ]
-const TABS = [{ value: "overview", name: "Overview", icon: ScrollText }, ...SOON]
+const TABS = [
+  { value: "overview", name: "Overview", icon: ScrollText },
+  ...SOON,
+  { value: "slides", name: "Slides", icon: Presentation },
+]
 
 // Two by two on a phone, one row above that. The colours are spelled out so the open tab never takes the default look.
 const SWITCH =
@@ -63,6 +64,8 @@ const TAB =
 export function CourseOverview({ courseId, overview }: { courseId: string; overview: OverviewView | null }) {
   const router = useRouter()
   const [asking, setAsking] = useState(false)
+  const overviewTab = useRef<HTMLButtonElement>(null)
+  const deck = useRef<HTMLDivElement>(null)
   const writing = overview?.state === "writing"
 
   // The same refresh as file reading: every 5 s while it is being written, then it stops.
@@ -83,7 +86,14 @@ export function CourseOverview({ courseId, overview }: { courseId: string; overv
           </h2>
           <TabsList aria-labelledby="study-ways" className={SWITCH}>
             {TABS.map(({ value, name, icon: Icon }) => (
-              <TabsTrigger key={value} value={value} className={TAB}>
+              <TabsTrigger
+                key={value}
+                value={value}
+                className={TAB}
+                ref={value === "overview" ? overviewTab : undefined}
+                // Pressed, not just passed over with the arrow keys: from here on the arrow keys turn the slides.
+                onClick={() => value === "slides" && deck.current?.focus({ preventScroll: true })}
+              >
                 <Icon aria-hidden="true" />
                 {name}
               </TabsTrigger>
@@ -130,6 +140,15 @@ export function CourseOverview({ courseId, overview }: { courseId: string; overv
             {text}
           </TabsContent>
         ))}
+        <TabsContent value="slides" className="px-6 py-4 text-sm">
+          <CourseSlides
+            courseId={courseId}
+            finished={finished}
+            deckRef={deck}
+            // Focusing a tab opens it, and the keyboard is not left on a button that has gone.
+            onOpenOverview={() => overviewTab.current?.focus()}
+          />
+        </TabsContent>
       </Tabs>
 
       {asking && (
@@ -288,21 +307,7 @@ function PointRow({ point }: { point: Point }) {
       {source?.pictureUrl && <PointPicture source={source} url={source.pictureUrl} text={point.text} />}
       <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
         <p>{point.text}</p>
-        <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          {point.sources.map((src) =>
-            src.href ? (
-              <Link
-                key={src.label + src.href}
-                href={src.href}
-                className="underline underline-offset-2 hover:text-primary"
-              >
-                {src.label}
-              </Link>
-            ) : (
-              <span key={src.label}>{src.label}</span>
-            ),
-          )}
-        </p>
+        <SourceLinks sources={point.sources} />
       </div>
     </li>
   )
