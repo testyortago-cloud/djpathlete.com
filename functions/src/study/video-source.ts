@@ -2,7 +2,7 @@
 // ffmpeg reads it from Storage in ranges, and only small mp3 pieces or pictures reach /tmp (which is memory here).
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { mkdtemp, readdir, rm } from "node:fs/promises"
+import { mkdtemp, readdir, rm, stat } from "node:fs/promises"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
@@ -19,6 +19,12 @@ export const MAX_VIDEO_SECONDS = 4 * 60 * 60
 export const isTooLong = (seconds: number) => Math.floor(seconds) > MAX_VIDEO_SECONDS
 /** Sound is cut into pieces this long; each is one speech-to-text request. */
 export const PIECE_SECONDS = 600
+
+/**
+ * One second at 32 kbps. A video of exactly 20 minutes gives a third piece holding a few hundredths of a second of
+ * encoder padding; speech-to-text may refuse a clip that short, and that would fail the whole file.
+ */
+const MIN_PIECE_BYTES = 4000
 
 /** Longer than the 30 minutes a task can run. */
 const SIGNED_URL_MS = 2 * 60 * 60 * 1000
@@ -155,8 +161,11 @@ export async function extractAudio(url: string, dir: string): Promise<{ pieces: 
     ...["-f", "segment", "-segment_time", String(PIECE_SECONDS), "-reset_timestamps", "1", join(dir, "%03d.mp3")],
   ]
   const stderr = await mustRun("take the sound", args, AUDIO_TIMEOUT_MS)
+  const pieces = await outputs(dir, ".mp3")
+  const tail = pieces.at(-1)
+  if (tail && (await stat(tail)).size < MIN_PIECE_BYTES) pieces.pop()
   return {
-    pieces: await outputs(dir, ".mp3"),
+    pieces,
     seconds: clock([...stderr.matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)].at(-1)),
   }
 }

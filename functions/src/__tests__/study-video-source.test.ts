@@ -86,6 +86,12 @@ describe("ffmpeg, for real", () => {
     expect(pictures).toHaveLength(3)
   })
 
+  it("sound of exactly 20 minutes is two pieces, with no sliver after them", async () => {
+    make("exact.m4a", ["-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono:d=1200", "-c:a", "aac", "-b:a", "16k"])
+    const audio = await withLocalUrl(`${base}/exact.m4a`, (url) => extractAudio(url, out("exact")))
+    expect(audio.pieces.map((p) => basename(p))).toEqual(["000.mp3", "001.mp3"])
+  }, 30_000)
+
   it("reads the length and the sound of a clip", async () => {
     await withLocalUrl(`${base}/long.mp4`, async (url) => {
       const probe = await probeVideo(url)
