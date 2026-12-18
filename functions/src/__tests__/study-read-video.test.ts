@@ -117,9 +117,13 @@ describe("the 4-hour limit", () => {
 
 describe("reading a video", () => {
   it("sends each piece, writes timed lines over the whole video with the cost, and stores the length", async () => {
-    fetchMock
-      .mockResolvedValueOnce(answer([{ start: 0, end: 30, text: said("alpha") }]))
-      .mockResolvedValueOnce(answer([{ start: 12.5, end: 40, text: said("beta") }]))
+    // Answered by piece, not by call: the pieces go out together, in no fixed order.
+    const second = Buffer.from("piece 1").toString("base64")
+    fetchMock.mockImplementation(async (_url: string, init: { body: string }) =>
+      init.body.includes(second)
+        ? answer([{ start: 12.5, end: 40, text: said("beta") }])
+        : answer([{ start: 0, end: 30, text: said("alpha") }]),
+    )
     const { outcome, final } = await run()
     expect(outcome).toBe("ready")
     expect(final).toMatchObject({ status: "ready", status_reason: null, duration_seconds: 900, page_count: null })
@@ -132,11 +136,11 @@ describe("reading a video", () => {
       [612.5, 640],
     ])
 
-    const [url, init] = fetchMock.mock.calls[1]
+    const [url, init] = fetchMock.mock.calls.find(([, i]) => i.body.includes(second))!
     expect(url).toBe("https://openrouter.ai/api/v1/audio/transcriptions")
     expect(JSON.parse(init.body)).toEqual({
       model: "openai/whisper-large-v3",
-      input_audio: { data: Buffer.from("piece 1").toString("base64"), format: "mp3" },
+      input_audio: { data: second, format: "mp3" },
       response_format: "verbose_json",
       timestamp_granularities: ["segment"],
     })
