@@ -10,6 +10,7 @@ vi.mock("../ai/openrouter.js", async (importOriginal) => ({
 import {
   generateOverview,
   NOTHING_BACKED_UP,
+  NOTHING_READ,
   OVERVIEW_FAILED,
   OVERVIEW_TOOK_TOO_LONG,
   type OverviewContent,
@@ -21,7 +22,10 @@ const RUN = { businessId: BIZ, outputId: "out-1", runToken: "run-1" }
 type Row = Record<string, unknown>
 
 /** Tables held in memory: filters, orders, ranges, counts and updates behave as in Postgres. */
-function fakeDb(tables: Record<string, Row[]>) {
+function fakeDb(
+  tables: Record<string, Row[]>,
+  failOn?: (q: { table: string; op: string; payload?: Row }) => string | undefined,
+) {
   const queries: { table: string; op: string; payload?: Row; eq: Row }[] = []
   const client = {
     from(table: string) {
@@ -40,6 +44,8 @@ function fakeDb(tables: Record<string, Row[]>) {
         order: (c: string) => (orders.push(c), b),
         range: (from: number, to: number) => ((range = [from, to]), b),
         then: (res: (v: unknown) => unknown) => {
+          const error = failOn?.(q)
+          if (error) return Promise.resolve({ data: null, count: null, error: { message: error } }).then(res)
           const hit = (tables[table] ?? []).filter((r) => tests.every((t) => t(r)))
           // A copy, as the wire gives: later changes to the draft in memory must not reach a saved row.
           if (q.op === "update") for (const r of hit) Object.assign(r, structuredClone(q.payload))
@@ -58,7 +64,7 @@ function fakeDb(tables: Record<string, Row[]>) {
 }
 
 /** A course of `modules` modules, one ready file each with two passages. Module ids m1, m2, … */
-function course(modules: number, output: Row = {}) {
+function course(modules: number, output: Row = {}, failOn?: Parameters<typeof fakeDb>[1]) {
   const own = { business_id: BIZ, course_id: "c1" }
   const ids = Array.from({ length: modules }, (_, i) => i + 1)
   const tables = {
@@ -102,7 +108,7 @@ function course(modules: number, output: Row = {}) {
       })),
     ) as Row[],
   }
-  const db = fakeDb(tables)
+  const db = fakeDb(tables, failOn)
   return { ...db, tables, row: tables.study_outputs[0] }
 }
 
@@ -337,6 +343,26 @@ describe("generateOverview", () => {
     model()
     expect(await generateOverview(client, { ...RUN, runToken: "run-2" })).toBe("ready")
     expect(written).toHaveLength(3)
+  })
+
+  it("with no file ready any more, says so, calls no model and keeps the draft", async () => {
+    model()
+    const draft = { modules: [], course: null, unread_files: 0 }
+    const { client, row, tables } = course(2, { draft, cost_usd: 0.05 })
+    for (const f of tables.study_files) f.status = "processing"
+    expect(await generateOverview(client, RUN)).toBe("failed")
+    expect(row).toMatchObject({ status: "failed", error: NOTHING_READ, draft, cost_usd: 0.05 })
+    expect(createMock).not.toHaveBeenCalled()
+  })
+
+  it("when the failed save fails too, logs the row and what was spent since the last save", async () => {
+    const { client } = course(2, {}, (q) => (q.payload?.status === "failed" ? "database gone" : undefined))
+    model((n) => {
+      if (n === 2) throw Object.assign(new Error("boom"), { costUsd: 0.007 })
+    })
+    await expect(generateOverview(client, RUN)).rejects.toThrow("database gone")
+    // Module 1's $0.011 was saved with its draft, so it is not counted as lost.
+    expect(console.error).toHaveBeenLastCalledWith(expect.stringMatching(/out-1.*\$0\.00700/))
   })
 
   it("stops a call that is under way at the time limit and keeps the draft", async () => {

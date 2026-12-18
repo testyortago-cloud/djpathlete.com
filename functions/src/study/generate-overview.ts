@@ -39,6 +39,9 @@ export const OVERVIEW_TOOK_TOO_LONG = "This took too long. Press Try again to ca
 export const OVERVIEW_FAILED = "Something went wrong writing this overview. Press Try again."
 export const NOTHING_BACKED_UP = "Nothing could be written that your course files back up."
 
+/** The same sentence as the generate route's, for files deleted or being read again by the time the task starts. */
+export const NOTHING_READ = "None of this course's files have been read yet."
+
 const MODULE_INSTRUCTION =
   "Write a short overview of one part of a course, for a coach who wants to know what it teaches before working through it. The passages are everything that part contains, in reading order."
 const MODULE_SECTIONS: SectionSpec[] = [
@@ -108,6 +111,7 @@ export async function generateOverview(
   const timer = setTimeout(() => stop.abort(), limitMs)
   // A run that carries on adds to what the earlier one spent.
   let costUsd = Number(row.cost_usd)
+  let savedUsd = costUsd
   let draft = row.draft
 
   /** False when this run is no longer the row's run (replaced, or failed by the reaper): nothing was written. */
@@ -121,7 +125,10 @@ export async function generateOverview(
       .eq("run_token", runToken)
       .select("id")
     if (error) throw new Error(`[study] could not save overview ${outputId}: ${error.message}`)
-    if (data?.length) return true
+    if (data?.length) {
+      savedUsd = costUsd
+      return true
+    }
     console.log(
       `[study] overview ${outputId} was replaced while being written; stopping ($${costUsd.toFixed(4)} spent)`,
     )
@@ -138,6 +145,7 @@ export async function generateOverview(
   try {
     const unread_files = await countUnreadFiles(supabase, businessId, row.course_id)
     const passages = await loadPassages(supabase, { businessId, courseId: row.course_id })
+    if (!passages.length) throw new StudyReadError(NOTHING_READ)
     // Passages arrive in reading order, modules in order and "in no module" last; a Map keeps that order.
     const groups = new Map<string | null, LoadedPassage[]>()
     for (const p of passages) groups.set(p.module_id, [...(groups.get(p.module_id) ?? []), p])
@@ -199,7 +207,14 @@ export async function generateOverview(
     console.error(`[study] writing overview ${outputId} failed`, err)
     costUsd += costOfError(err)
     const error = stop.signal.aborted ? OVERVIEW_TOOK_TOO_LONG : studyFailureReason(err, OVERVIEW_FAILED)
-    return (await save({ status: "failed", error, draft })) ? "failed" : "skipped"
+    try {
+      return (await save({ status: "failed", error, draft })) ? "failed" : "skipped"
+    } catch (saveErr) {
+      // The reaper will fail the row, but this is the only place left that knows what was spent.
+      const lost = (costUsd - savedUsd).toFixed(5)
+      console.error(`[study] overview ${outputId} could not be marked failed; $${lost} spent is not on its row`)
+      throw saveErr
+    }
   } finally {
     clearTimeout(timer)
   }
