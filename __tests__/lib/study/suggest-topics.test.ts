@@ -364,6 +364,43 @@ describe("the tidying", () => {
     expect((await run()).topics?.map((t) => t.title)).toEqual(["ACL tears", "Groin strain", "Knee"])
   })
 
+  it("lets it use the title of a candidate it merged in, in other capitals too, but no invented one", async () => {
+    tidyMock.mockResolvedValue(
+      keeps([
+        { candidate: 2, same: [3], title: "ACL Tears" },
+        { candidate: 4, same: [1], title: "Adductor strain" },
+      ]),
+    )
+    expect((await run()).topics?.map((t) => t.title)).toEqual(["ACL Tears", "Groin strain"])
+    expect(promptOf(tidyMock.mock.calls[0])).toContain('or that of one in its "same"')
+  })
+
+  it("checks the title it ends up with: one taken from a merged candidate is not listed twice", async () => {
+    byArea({
+      Knee: answer([
+        { title: "Plantar fascia", passages: [1, 2] },
+        { title: "Plantar fascia pain", passages: [3, 4] },
+      ]),
+      "Hip and groin": answer([{ title: "Plantar Fascia Pain", passages: [1, 2] }]),
+    })
+    tidyMock.mockResolvedValue(keeps([{ candidate: 1, same: [2], title: "Plantar fascia pain" }, { candidate: 3 }]))
+    const { topics } = await suggestTopics([ten("knee"), ten("hip")], [])
+    expect(topics?.map((t) => t.title)).toEqual(["Plantar fascia pain"])
+  })
+
+  it("never gives a topic the name of a removed one", async () => {
+    byArea({
+      Knee: answer([
+        { title: "Plantar fascia loading", passages: [1, 2] },
+        { title: "Plantar fascia pain", passages: [3, 4] },
+      ]),
+    })
+    tidyMock.mockResolvedValue(keeps([{ candidate: 1, same: [2], title: "plantar fascia pain" }]))
+    const { topics } = await suggestTopics([ten("knee")], [had("Plantar fascia pain", "dismissed")])
+    expect(candidates()).toEqual(["Plantar fascia loading (knee, 2 passages)"])
+    expect(topics?.map((t) => t.title)).toEqual(["Plantar fascia loading"])
+  })
+
   it("ignores numbers that name no candidate, or one already used, and an area that is not one", async () => {
     tidyMock.mockResolvedValue(
       keeps([

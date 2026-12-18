@@ -107,7 +107,7 @@ Leave out a candidate that is:
 When several candidates are the same subject, choose the clearest name and give the numbers of the others in "same".
 For each one you choose:
 - "area" is the body area it belongs to, which may not be the one it was found under: ${[...STUDY_BODY_AREA_CODES, GENERAL].join(", ")}. Use ${GENERAL} when it belongs to no one area.
-- "title" is the candidate's own words, with a capital on the first word only, apart from names and abbreviations. Change nothing but capitals.
+- "title" is the candidate's own title, or that of one in its "same" if it is clearer, with a capital on the first word only, apart from names and abbreviations. Change nothing but capitals.
 If there is nothing left to add, answer {"topics":[],"nothing_new":true}.
 Answer with strict JSON only, no markdown: {"topics":[{"candidate":1,"same":[2],"area":"knee","title":"..."}]}
 
@@ -250,7 +250,7 @@ function backedUp(answered: unknown[], group: TopicGroup, existing: ExistingTopi
 
 /**
  * What the tidying chose, held to what it may do: choose among the candidates, each used once; join their courses; give
- * one of our areas; and change a title's capitals.
+ * one of our areas; and use the title of any candidate it joined, with other capitals if it likes.
  */
 function tidied(answered: unknown[], candidates: Candidate[]): SuggestedTopic[] {
   const left = new Map(candidates.map((c, i) => [i + 1, c]))
@@ -267,7 +267,10 @@ function tidied(answered: unknown[], candidates: Candidate[]): SuggestedTopic[] 
     const known = area === GENERAL ? null : STUDY_BODY_AREA_CODES.find((code) => code === area)
     return [
       {
-        title: typeof title === "string" && titleKey(title) === titleKey(own.title) ? cleanTitle(title) : own.title,
+        title:
+          typeof title === "string" && joined.some((c) => titleKey(c.title) === titleKey(title))
+            ? cleanTitle(title)
+            : own.title,
         body_area: known === undefined ? own.body_area : known,
         course_ids: [...new Set(joined.flatMap((c) => c.course_ids))],
       },
