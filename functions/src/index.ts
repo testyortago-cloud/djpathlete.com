@@ -540,10 +540,10 @@ export const studyProcessFileTask = onTaskDispatched(
   },
 )
 
-// ─── Study: write a course's overview ──────────────────────────────────────
+// ─── Study: write a course's overview or report ────────────────────────────
 // Enqueued by app/api/admin/study/courses/[id]/generate (lib/ai-task-queue.ts enqueueStudyGenerateTask). One attempt:
 // a second would pay for the same writing again. A failed run is recorded on its study_outputs row with what it
-// wrote so far, and Darren presses Try again. The core is study/generate-overview.ts, shared with the dev runner.
+// wrote so far, and Darren presses Try again. The core is study/generate-write-up.ts, shared with the dev runner.
 export const studyGenerateTask = onTaskDispatched(
   {
     retryConfig: { maxAttempts: 1 },
@@ -560,9 +560,9 @@ export const studyGenerateTask = onTaskDispatched(
       return
     }
     const { getSupabase } = await import("./lib/supabase.js")
-    const { generateOverview } = await import("./study/generate-overview.js")
+    const { generateWriteUp } = await import("./study/generate-write-up.js")
     const run = { businessId, outputId, runToken } as { businessId: string; outputId: string; runToken: string }
-    const outcome = await generateOverview(getSupabase(), run)
+    const outcome = await generateWriteUp(getSupabase(), run)
     console.log(`[studyGenerateTask] ${outputId}: ${outcome}`)
   },
 )

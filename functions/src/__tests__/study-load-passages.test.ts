@@ -45,6 +45,7 @@ const file = (id: string, created_at: string, module_id: string | null, lesson_i
   ...course,
   id,
   original_name: `${id}.pdf`,
+  kind: "pdf",
   module_id,
   lesson_id,
   created_at,
@@ -67,8 +68,8 @@ const TABLES = {
     { ...course, id: "m-b", title: "Module B", position: 0 },
   ],
   study_lessons: [
-    { business_id: BIZ, id: "l-a", module_id: "m-b", position: 1 },
-    { business_id: BIZ, id: "l-b", module_id: "m-b", position: 0 },
+    { business_id: BIZ, id: "l-a", title: "Lesson A", module_id: "m-b", position: 1 },
+    { business_id: BIZ, id: "l-b", title: "Lesson B", module_id: "m-b", position: 0 },
   ],
   // File ids run against the reading order, so sorting by id would be caught.
   study_files: [
@@ -100,13 +101,22 @@ describe("loadPassages", () => {
       business_id: BIZ,
       file_id: "f6",
       file_name: "f6.pdf",
+      file_kind: "pdf",
       module_id: "m-b",
       module_title: "Module B",
+      lesson_id: "l-b",
+      lesson_title: "Lesson B",
       text: "Passage 0 of f6.",
       page_number: 1,
       start_seconds: null,
     })
-    expect(out.at(-1)).toMatchObject({ file_id: "f1", module_id: null, module_title: null })
+    expect(out.at(-1)).toMatchObject({
+      file_id: "f1",
+      module_id: null,
+      module_title: null,
+      lesson_id: null,
+      lesson_title: null,
+    })
   })
 
   it("reads one module when asked", async () => {
