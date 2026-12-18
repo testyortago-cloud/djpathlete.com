@@ -5,11 +5,13 @@
 //   node scripts/capture-study-overview.mjs switch   # P3.3: the switch on Overview and on Listen, wide and on a phone
 //   node scripts/capture-study-overview.mjs finished # P3.5: a finished overview, a picture shown large, and a phone
 //   node scripts/capture-study-overview.mjs slides   # P4.3: the Slides tab, a phone, and a printed page (needs pdftoppm)
+//   node scripts/capture-study-overview.mjs changed  # P4.4: the notice that the files have changed, wide and on a phone
 //
-// "cost" and "switch" need a course with no overview yet; "finished" and "slides" need one that has been made. STUDY_COURSE=<id>
-// picks another course.
+// "cost" and "switch" need a course with no overview yet; "finished", "slides" and "changed" need one that has been made.
+// STUDY_COURSE=<id> picks another course.
 //
-// LIGHT ONLY (admin). DEV CLONE ONLY. Read-only: opens the box and presses Cancel; it can start nothing.
+// LIGHT ONLY (admin). DEV CLONE ONLY. It can start nothing: it opens the box and presses Cancel. Read-only, except
+// "changed", which moves one file to another module with the page's own menu, and moves it back.
 
 import { execFileSync } from "node:child_process"
 import { mkdirSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs"
@@ -20,10 +22,12 @@ import { annotate } from "./_annotate-lib.mjs"
 const DEV_REF = "anjvztjiokcgiyhobknq"
 const APP = process.env.APP ?? "http://localhost:3050"
 const SHOTS = process.argv[2]
-if (!["cost", "switch", "finished", "slides"].includes(SHOTS)) {
-  throw new Error('Say which shots: "cost", "switch", "finished" or "slides"')
+if (!["cost", "switch", "finished", "slides", "changed"].includes(SHOTS)) {
+  throw new Error('Say which shots: "cost", "switch", "finished", "slides" or "changed"')
 }
-const OUT = { cost: "screenshots/study-p3.2", slides: "screenshots/study-p4.3" }[SHOTS] ?? "screenshots/study-p3.3"
+const OUT =
+  { cost: "screenshots/study-p3.2", slides: "screenshots/study-p4.3", changed: "screenshots/study-p4.4" }[SHOTS] ??
+  "screenshots/study-p3.3"
 const DSF = 2
 const BUSINESS = process.env.STUDY_BUSINESS ?? "95ea4120-dc97-4faf-a0f3-20eb7f9959e5"
 const COURSE = process.env.STUDY_COURSE ?? "5fe59ad0-4e42-422e-baa7-dff9a0574ba8"
@@ -301,6 +305,86 @@ async function slideShots(page, block) {
   console.log("  04-printed-page.png done")
 }
 
+async function changedShots(page, block) {
+  const before = { before: true }
+  const toTop = () => block.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90))
+  const notice = block.getByText("Your files have changed since this was made.")
+  const FILE = process.env.STUDY_FILE ?? "Calves risk.png"
+  const FROM = process.env.STUDY_FROM ?? "AI INJURIES"
+  const TO = process.env.STUDY_TO ?? "AI INJURIES / SHOULDER"
+  const move = async (to) => {
+    await page.getByRole("button", { name: `Move ${FILE}`, exact: true }).click()
+    const saved = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes("/study/files/"))
+    await page.getByRole("menuitem", { name: to, exact: true }).click()
+    const reply = await saved
+    if (!reply.ok()) throw new Error(`moving to "${to}" answered ${reply.status()}`)
+    console.log(`  moved ${FILE} to ${to}`)
+  }
+  const toastsGone = () => page.waitForFunction(() => !document.querySelector("[data-sonner-toast]"))
+
+  if (await notice.count()) throw new Error("the notice is there before anything was moved")
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await move(TO)
+  try {
+    // No reload: the page works it out again after a move.
+    await notice.waitFor({ timeout: 30000 })
+    await toastsGone()
+    await toTop()
+    await picturesLoaded(page)
+    const again = block.getByRole("button", { name: "Make again" })
+    await shoot(page, "01-overview-out-of-date.png", {
+      title: "The files have changed since the overview was made",
+      subtitle: `One file, "${FILE}", was moved from one module to the other.`,
+      markers: [
+        [notice, "Says it is out of date, and which modules are different now.", before],
+        [again, "Writes it again. It shows the cost first."],
+        [block.getByRole("heading", { name: "The whole course" }), "The old overview is still there to read.", before],
+      ],
+    })
+
+    await again.click()
+    const dialog = page.getByRole("dialog")
+    const cost = dialog.getByText(/^This will cost/)
+    await cost.waitFor({ timeout: 30000 })
+    console.log(`  Make again: "${await cost.textContent()}" (closed with Cancel)`)
+    await dialog.getByRole("button", { name: "Cancel" }).click()
+    await dialog.waitFor({ state: "detached" })
+
+    await block.getByRole("tab", { name: "Slides" }).click()
+    await toTop()
+    await picturesLoaded(page)
+    await shoot(page, "03-slides-out-of-date.png", {
+      title: "The Slides tab says so too",
+      subtitle: "The slides are made from the overview, so they are out of date with it.",
+      markers: [
+        [notice, "The same notice.", before],
+        [block.getByText(/^To bring the slides up to date/), "Where to go to make it again.", before],
+        [block.getByRole("group", { name: "Slides" }).getByRole("status"), "The slides still work."],
+      ],
+    })
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await block.getByRole("tab", { name: "Overview" }).click()
+    await toTop()
+    await picturesLoaded(page)
+    await shoot(page, "02-phone-out-of-date.png", {
+      scale: 1.5,
+      title: "On a phone",
+      subtitle: "The button sits under the words.",
+      markers: [
+        [notice, "Says it is out of date, and which modules are different now.", before],
+        [again, "Writes it again. It shows the cost first.", before],
+      ],
+    })
+  } finally {
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await page.keyboard.press("Escape")
+    await move(FROM)
+  }
+  await notice.waitFor({ state: "detached", timeout: 30000 })
+  console.log("  moved back, and the notice is gone")
+}
+
 const browser = await launchChromium()
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: DSF })
 mkdirSync(OUT, { recursive: true })
@@ -328,9 +412,10 @@ try {
   const again = block.getByRole("button", { name: "Make again" })
   // Whatever the course's state, its block is on the page; only then is a missing button an answer, not a slow page.
   await block.getByRole("tab", { name: "Overview" }).waitFor({ timeout: 30000 })
-  if (SHOTS === "finished" || SHOTS === "slides") {
+  const shotsOfFinished = { finished: finishedShots, slides: slideShots, changed: changedShots }[SHOTS]
+  if (shotsOfFinished) {
     if (!(await again.count())) throw new Error(`"${SHOTS}" needs a course whose overview is made. This one has none.`)
-    await (SHOTS === "slides" ? slideShots : finishedShots)(page, block)
+    await shotsOfFinished(page, block)
   } else {
     if (!(await make.count())) {
       throw new Error(
