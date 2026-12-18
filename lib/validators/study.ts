@@ -49,11 +49,8 @@ const costAccepted = {
   shownUsd: z.number("Confirm the cost first.").min(0, "Confirm the cost first."),
 }
 
-export const studyGenerateSchema = z.object({
-  kind: studyGenerateKind,
-  mode: z.enum(["new", "resume"]),
-  ...costAccepted,
-})
+export const studyTopicGenerateSchema = z.object({ mode: z.enum(["new", "resume"]), ...costAccepted })
+export const studyGenerateSchema = studyTopicGenerateSchema.extend({ kind: studyGenerateKind })
 
 export const studySuggestTopicsSchema = z.object(costAccepted)
 
