@@ -31,6 +31,7 @@ type FileRow = { id: string; original_name: string; module_id: string | null; le
 /**
  * Reading order is the course page's order: modules by position; in a module, its lessons' files by lesson position,
  * then its other files; files in upload order; and files in no module last.
+ * Only ready files: one being read again, or whose reading failed, can still hold passages of its earlier reading.
  */
 export async function loadPassages(
   supabase: SupabaseClient,
@@ -67,6 +68,7 @@ export async function loadPassages(
       .select("id, original_name, module_id, lesson_id")
       .eq("business_id", businessId)
       .eq("course_id", courseId)
+      .eq("status", "ready")
       .order("created_at")
       .order("id")
       .range(from, to),

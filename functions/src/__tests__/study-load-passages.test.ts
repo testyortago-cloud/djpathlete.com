@@ -48,6 +48,7 @@ const file = (id: string, created_at: string, module_id: string | null, lesson_i
   module_id,
   lesson_id,
   created_at,
+  status: "ready",
 })
 const chunk = (file_id: string, position: number, extra: Row = {}) => ({
   ...course,
@@ -108,6 +109,14 @@ describe("loadPassages", () => {
   it("reads one module when asked", async () => {
     const out = await loadPassages(db(TABLES).client, { businessId: BIZ, courseId: "c1", moduleId: "m-a" })
     expect(out.map((p) => p.id)).toEqual(["f3-0", "f3-2", "f3-10", "f2-0"])
+  })
+
+  it("leaves out a file that is not ready, even when it still has passages", async () => {
+    const study_files = TABLES.study_files.map((f) =>
+      f.id === "f3" ? { ...f, status: "processing" } : f.id === "f5" ? { ...f, status: "failed" } : f,
+    )
+    const out = await loadPassages(db({ ...TABLES, study_files }).client, { businessId: BIZ, courseId: "c1" })
+    expect(out.map((p) => p.file_id)).toEqual(["f6", "f4", "f2", "f1"])
   })
 
   it("filters every query by business", async () => {
