@@ -6,6 +6,7 @@ import { withAudit } from "@/lib/audit/with-audit"
 import type { AuditAction } from "@/lib/audit/actions"
 import { deleteStudyFile, getStudyFile, updateStudyFile } from "@/lib/db/study-files"
 import { getAdminStorage } from "@/lib/firebase-admin"
+import { studySizeRefusal } from "@/lib/study/file-kinds"
 import { idTarget, isNotFound, noContent, notFound, parseWith, studyGate } from "@/lib/study/route-guard"
 
 const FILE_UPLOADED: AuditAction = "study.file_uploaded"
@@ -34,16 +35,26 @@ export async function PATCH(request: Request, ctx: Ctx) {
     if (body instanceof Response) return body
     const file = await getStudyFile(businessId, id)
     if (!file) return notFound()
-    // Asked twice: the first answer was lost on the way back. The upload is in, so say so again.
-    if (file.status === "uploaded" && file.storage_path) return NextResponse.json({ file })
-    if (file.status !== "uploading" || !file.storage_path) {
+    if (!file.storage_path) {
       return NextResponse.json({ error: "This file is not waiting for an upload." }, { status: 409 })
     }
+    // Asked twice: the first answer was lost on the way back, and the file may even be read by now. The upload is in,
+    // so say so again and change nothing.
+    if (file.status !== "uploading") return NextResponse.json({ file })
     const object = getAdminStorage().bucket().file(file.storage_path)
     const [exists] = await object.exists()
     if (!exists) return NextResponse.json({ error: "The upload didn't finish. Try again." }, { status: 409 })
     const [meta] = await object.getMetadata()
-    const updated = await updateStudyFile(businessId, id, { status: "uploaded", size_bytes: Number(meta.size) })
+    const size = Number(meta.size)
+    // The size was checked when the upload was asked for, but that was the browser's word for it.
+    const tooBig = file.kind === "loom" ? null : studySizeRefusal(file.kind, size)
+    if (tooBig) {
+      await object
+        .delete({ ignoreNotFound: true })
+        .catch((err: unknown) => console.error("[study] could not delete storage object", file.storage_path, err))
+      return NextResponse.json({ error: tooBig }, { status: 400 })
+    }
+    const updated = await updateStudyFile(businessId, id, { status: "uploaded", size_bytes: size })
     await recordAudit({
       action: FILE_UPLOADED,
       category: "admin_write",

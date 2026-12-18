@@ -75,6 +75,15 @@ export async function uploadResumable(
   let tries = 0
   let stuckSince: number | null = null
 
+  // Storage may keep part of a piece that broke, so getting further counts wherever it is learned.
+  const carryOnFrom = (next: number) => {
+    offset = next
+    if (next <= furthest) return
+    furthest = next
+    tries = 0
+    stuckSince = null
+  }
+
   for (;;) {
     try {
       const chunk = chunkAt(offset, total)
@@ -85,7 +94,7 @@ export async function uploadResumable(
 
       if (answer.status === 308) {
         if (ask) {
-          offset = answer.range === null && rangeHidden ? offset : nextOffset(answer.range)
+          if (answer.range !== null || !rangeHidden) carryOnFrom(nextOffset(answer.range))
           ask = false
           continue
         }
@@ -93,12 +102,7 @@ export async function uploadResumable(
         rangeHidden = answer.range === null
         const next = rangeHidden ? chunk.end : nextOffset(answer.range)
         if (next > offset) {
-          offset = next
-          if (next > furthest) {
-            furthest = next
-            tries = 0
-            stuckSince = null
-          }
+          carryOnFrom(next)
           report(offset)
           continue
         }
@@ -116,8 +120,13 @@ export async function uploadResumable(
   }
 }
 
-/** Calls `fn` until the network lets it through (fetch throws a TypeError when it does not), for up to 10 minutes. */
-export async function retryOffline<T>(
+const CONFIRM_GIVE_UP_MS = 2 * 60_000
+
+/**
+ * Calls `fn` until it gets a real answer, for up to 2 minutes: again when the network fails (fetch throws a TypeError)
+ * or the server does (5xx, 408, 429). Any other answer is passed straight on.
+ */
+export async function retryWhileDown<T>(
   fn: () => Promise<T>,
   { sleep = wait, now = Date.now }: { sleep?: typeof wait; now?: () => number } = {},
 ): Promise<T> {
@@ -126,7 +135,9 @@ export async function retryOffline<T>(
     try {
       return await fn()
     } catch (err) {
-      if (!(err instanceof TypeError) || now() - started >= GIVE_UP_MS) throw err
+      const status = (err as { status?: number }).status ?? 0 // studyApi puts it there
+      const down = err instanceof TypeError || status >= 500 || status === 408 || status === 429
+      if (!down || now() - started >= CONFIRM_GIVE_UP_MS) throw err
       await sleep(backoff(tries))
     }
   }

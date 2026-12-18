@@ -86,20 +86,33 @@ describe("PATCH /files/[id], confirm", () => {
     expect(updateMock).not.toHaveBeenCalled()
   })
 
-  it("409s a file that is not 'uploading'", async () => {
-    getMock.mockResolvedValue({ ...FILE, status: "ready" })
-    expect((await patch({ status: "uploaded" })).status).toBe(409)
-    expect(updateMock).not.toHaveBeenCalled()
-    expect(existsMock).not.toHaveBeenCalled()
-  })
+  it.each(["uploaded", "processing", "ready", "unreadable", "failed"])(
+    "says yes again to a file already %s (the first answer was lost), changing nothing",
+    async (status) => {
+      getMock.mockResolvedValue({ ...FILE, status })
+      const res = await patch({ status: "uploaded" })
+      expect(res.status).toBe(200)
+      expect((await res.json()).file).toMatchObject({ id: ID, status })
+      expect(updateMock).not.toHaveBeenCalled()
+      expect(existsMock).not.toHaveBeenCalled()
+      expect(auditFor("study.file_uploaded")).toBeUndefined()
+    },
+  )
 
-  it("says yes again to a file already confirmed (the first answer was lost), writing nothing", async () => {
-    getMock.mockResolvedValue({ ...FILE, status: "uploaded" })
+  it.each([
+    ["pdf", 200 * 1024 ** 2, "This file is over 200 MB. Split it into parts, then add them."],
+    ["video", 5 * 1024 ** 3, "This video is over 5 GB. Cut it into parts, then add them."],
+  ])("refuses a %s whose real size is over the limit, and removes what was stored", async (kind, limit, error) => {
+    getMock.mockResolvedValue({ ...FILE, kind })
+    metadataMock.mockResolvedValue([{ size: String(limit + 1) }])
     const res = await patch({ status: "uploaded" })
-    expect(res.status).toBe(200)
-    expect((await res.json()).file).toMatchObject({ id: ID, status: "uploaded" })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error })
+    expect(storageDeleteMock).toHaveBeenCalledWith(PATH, { ignoreNotFound: true })
     expect(updateMock).not.toHaveBeenCalled()
-    expect(auditFor("study.file_uploaded")).toBeUndefined()
+
+    metadataMock.mockResolvedValue([{ size: String(limit) }])
+    expect((await patch({ status: "uploaded" })).status).toBe(200)
   })
 
   it("409s when the object never reached storage", async () => {

@@ -13,12 +13,15 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { uploadToSignedUrl } from "@/lib/firebase-client-upload"
-import { STUDY_API as BASE, studyApi as api, messageOf } from "@/components/admin/study/study-api"
+import { STUDY_API as BASE, studyApi as api, messageOf, statusOf } from "@/components/admin/study/study-api"
 import { classifyStudyFile } from "@/lib/study/file-kinds"
-import { readVideoSeconds, retryOffline, uploadResumable } from "@/lib/study/video-upload"
+import { readVideoSeconds, retryWhileDown, uploadResumable } from "@/lib/study/video-upload"
 import { isLoomUrl, parseWebloc, planStudyUpload, type PlannedItem } from "@/lib/study/folder-map"
 
 const AT_A_TIME = 3
+const NOT_CONFIRMED = "Your file is uploaded, but we couldn't finish adding it. Press Try again."
+/** Answers to a confirm that are about the file itself: it is too big, gone, or never arrived. */
+const REFUSED = [400, 404, 409]
 const LOOM_PATH = /^Loom link (\d+)\.webloc$/
 
 type Picked = { path: string; file: File }
@@ -99,6 +102,8 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
   const tasks = useRef<Map<string, Task>>(new Map())
   const courseTitles = useRef<string[]>([])
   const memo = useRef<Map<string, Promise<string>>>(new Map())
+  // Big files that are fully uploaded but not confirmed, by task: Try again only confirms them.
+  const uploaded = useRef<Map<string, string>>(new Map())
   // The files and plan a run started with. Retrying reads these, not the live picker state.
   const run = useRef<{ files: Map<string, File>; courses: ReturnType<typeof planStudyUpload>["courses"] } | null>(null)
 
@@ -194,7 +199,28 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
     return { courseId, moduleId }
   }
 
+  const confirm = (fileId: string) => api(`${BASE}/files/${fileId}`, "PATCH", { status: "uploaded" })
+  // Remove the half-made file so a retry does not leave a second, stuck one behind.
+  const discard = (fileId: string) => fetch(`${BASE}/files/${fileId}`, { method: "DELETE" }).catch(() => {})
+
+  // All of a big file is in by now. Only an answer about the file itself may throw it away; a server that is down, or
+  // a session that ran out during a long upload, keeps it for Try again.
+  async function confirmBig(key: string, fileId: string) {
+    uploaded.current.set(key, fileId)
+    try {
+      await retryWhileDown(() => confirm(fileId))
+    } catch (err) {
+      if (!REFUSED.includes(statusOf(err) ?? 0)) throw new Error(NOT_CONFIRMED)
+      uploaded.current.delete(key)
+      await discard(fileId)
+      throw err
+    }
+    uploaded.current.delete(key)
+  }
+
   async function send(t: Task, ids: Ids) {
+    const waiting = uploaded.current.get(t.key)
+    if (waiting) return confirmBig(t.key, waiting)
     const where = { course_id: ids.courseId, module_id: ids.moduleId }
     if (t.item.kind === "loom") {
       await api(`${BASE}/files/upload-url`, "POST", {
@@ -214,25 +240,25 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
       "POST",
       { ...where, filename: typed.name, content_type: typed.type, size_bytes: typed.size },
     )
-    const confirm = () => api(`${BASE}/files/${started.file.id}`, "PATCH", { status: "uploaded" })
+    const fileId = started.file.id
+    const onProgress = (e: { percent: number }) => setRow(t.key, { percent: e.percent })
     try {
       setRow(t.key, { status: "uploading", percent: 0 })
       if (started.resumable) {
-        await uploadResumable(started.uploadUrl, typed, (e) => setRow(t.key, { percent: e.percent }))
-        await retryOffline(confirm) // gigabytes are in by now; a blip here must not throw them away
+        await uploadResumable(started.uploadUrl, typed, onProgress)
       } else {
         try {
-          await uploadToSignedUrl(started.uploadUrl, typed, (e) => setRow(t.key, { percent: e.percent }))
+          await uploadToSignedUrl(started.uploadUrl, typed, onProgress)
         } catch {
           throw new Error("The upload didn't finish. Try again.")
         }
-        await confirm()
+        await confirm(fileId)
       }
     } catch (err) {
-      // Remove the half-made file so a retry does not leave a second, stuck one behind.
-      await fetch(`${BASE}/files/${started.file.id}`, { method: "DELETE" }).catch(() => {})
+      await discard(fileId)
       throw err
     }
+    if (started.resumable) await confirmBig(t.key, fileId)
   }
 
   async function runTask(t: Task, ids?: Ids): Promise<boolean> {
@@ -279,6 +305,7 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
     })
     tasks.current = new Map(list.map((t) => [t.key, t]))
     memo.current = new Map()
+    uploaded.current = new Map()
     setRows(Object.fromEntries(list.map((t) => [t.key, { status: "waiting", percent: 0 } as Row])))
     setRunning(true)
 

@@ -11,7 +11,7 @@ const uploadResumable = vi.fn()
 vi.mock("@/lib/study/video-upload", () => ({
   readVideoSeconds: (...a: unknown[]) => readVideoSeconds(...a),
   uploadResumable: (...a: unknown[]) => uploadResumable(...a),
-  retryOffline: (fn: () => unknown) => fn(),
+  retryWhileDown: (fn: () => unknown) => fn(), // its waiting has its own tests
 }))
 const toastSuccess = vi.fn()
 vi.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => toastSuccess(...a), error: vi.fn() } }))
@@ -197,6 +197,44 @@ describe("StudyUploader", () => {
     expect(uploadResumable.mock.calls[0][0]).toBe("https://signed")
     expect(uploadToSignedUrl).not.toHaveBeenCalled()
     expect(calls.at(-1)).toMatch(/^PATCH \/api\/admin\/study\/files\/f\d+$/)
+  })
+
+  describe("a big file that is in, when the confirm fails", () => {
+    async function upload(opts: { resumable: boolean; confirmStatus?: number }) {
+      readVideoSeconds.mockResolvedValue(60)
+      uploadResumable.mockResolvedValue(undefined)
+      const calls = stubFetch(opts)
+      render(<StudyUploader />)
+      pick([file("Course/Week 1/talk.mp4")])
+      await screen.findByText("Week 1")
+      tick()
+      fireEvent.click(uploadButton())
+      await screen.findByRole("button", { name: "Try again" })
+      return calls
+    }
+
+    it.each([500, 502, 401])("a %i keeps it, says so, and Try again only confirms", async (confirmStatus) => {
+      const opts = { resumable: true, confirmStatus: confirmStatus as number | undefined }
+      const calls = await upload(opts)
+      expect(
+        screen.getByText(/Your file is uploaded, but we couldn't finish adding it\. Press Try again\./),
+      ).toBeTruthy()
+      expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([])
+
+      const confirmed = calls.at(-1)
+      const before = calls.length
+      opts.confirmStatus = undefined // the server is back
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("1 file added to Course"))
+      expect(calls.slice(before)).toEqual([confirmed]) // the same file, nothing sent again
+      expect(uploadResumable).toHaveBeenCalledTimes(1)
+    })
+
+    it("a refusal of the file itself removes it and shows the reason", async () => {
+      const calls = await upload({ resumable: true, confirmStatus: 409 })
+      expect(screen.getByText(/Failed — The upload didn't finish\./)).toBeTruthy()
+      expect(calls.filter((c) => c.startsWith("DELETE"))).toHaveLength(1)
+    })
   })
 
   it("a big upload that gives up shows its own message", async () => {

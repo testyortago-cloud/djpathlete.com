@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from "vitest"
-import { chunkAt, CHUNK_BYTES, nextOffset, retryOffline, uploadResumable, type Put } from "@/lib/study/video-upload"
+import { chunkAt, CHUNK_BYTES, nextOffset, retryWhileDown, uploadResumable, type Put } from "@/lib/study/video-upload"
 
 const GB = 1024 ** 3
 const STOPPED = "The upload stopped. Check your connection, then add the file again."
@@ -130,6 +130,28 @@ describe("uploadResumable", () => {
     expect(c.now()).toBeLessThan(11 * 60_000)
   })
 
+  it("keeps going as long as part of each broken piece is kept, however long it takes", async () => {
+    const size = 1024 ** 3
+    const kept = 5 * 1024 * 1024
+    let have = 0
+    // Every piece breaks after 5 MB of it is in; only the "how far" answer tells. Each break costs 8 s.
+    const c = clock()
+    const put: Put = async (_url, _body, contentRange) => {
+      const m = /^bytes (\d+)-(\d+)\//.exec(contentRange)
+      if (m) {
+        expect(Number(m[1])).toBe(have)
+        have = Math.min(have + kept, size)
+        await c.sleep(8000)
+        throw new TypeError("network")
+      }
+      return have === size ? { status: 200, range: null } : { status: 308, range: `bytes=0-${have - 1}` }
+    }
+    await uploadResumable("u", fileOf(size), undefined, { put, ...c })
+    expect(have).toBe(size)
+    expect(c.now()).toBeGreaterThan(20 * 60_000)
+    expect(Math.max(...c.sleep.mock.calls.map(([ms]) => ms))).toBe(8000) // the wait never grew
+  })
+
   it("a session that is gone stops at once", async () => {
     const c = clock()
     const s = session(total, { fault: () => 410 })
@@ -138,12 +160,30 @@ describe("uploadResumable", () => {
   })
 })
 
-describe("retryOffline", () => {
-  it("waits out a network error, and passes any other error straight on", async () => {
-    const fn = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue("ok")
-    expect(await retryOffline(fn, clock())).toBe("ok")
-    const refused = vi.fn().mockRejectedValue(new Error("Not found"))
-    await expect(retryOffline(refused, clock())).rejects.toThrow("Not found")
-    expect(refused).toHaveBeenCalledTimes(1)
+describe("retryWhileDown", () => {
+  const failing = (status: number) => Object.assign(new Error("no"), { status })
+
+  it("waits out a network error and a server error", async () => {
+    const fn = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce(failing(500))
+      .mockRejectedValueOnce(failing(504))
+      .mockResolvedValue("ok")
+    expect(await retryWhileDown(fn, clock())).toBe("ok")
+    expect(fn).toHaveBeenCalledTimes(4)
+  })
+
+  it.each([400, 401, 404, 409])("passes a %i straight on", async (status) => {
+    const fn = vi.fn().mockRejectedValue(failing(status))
+    await expect(retryWhileDown(fn, clock())).rejects.toMatchObject({ status })
+    expect(fn).toHaveBeenCalledTimes(1)
+  })
+
+  it("stops after about 2 minutes", async () => {
+    const c = clock()
+    await expect(retryWhileDown(vi.fn().mockRejectedValue(failing(503)), c)).rejects.toMatchObject({ status: 503 })
+    expect(c.now()).toBeGreaterThanOrEqual(2 * 60_000)
+    expect(c.now()).toBeLessThan(3 * 60_000)
   })
 })
