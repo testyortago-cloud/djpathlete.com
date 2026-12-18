@@ -7,9 +7,10 @@
 //   node scripts/capture-study-overview.mjs slides   # P4.3: the Slides tab, a phone, and a printed page (needs pdftoppm)
 //   node scripts/capture-study-overview.mjs changed  # P4.4: the notice that the files have changed, wide and on a phone
 //   node scripts/capture-study-overview.mjs report   # P4.1: the Report tab, a chapter, a phone, and a printed page (needs pdftoppm)
+//   node scripts/capture-study-overview.mjs listen   # P4.2: the Listen tab, the words, and a phone while it plays
 //
 // "cost" and "switch" need a course with no overview yet; "finished", "slides" and "changed" need one that has been made,
-// and "report" needs a finished report too.
+// and "report" needs a finished report too. "listen" needs finished audio, and plays it.
 // STUDY_COURSE=<id> picks another course.
 //
 // LIGHT ONLY (admin). DEV CLONE ONLY. It can start nothing: it opens the box and presses Cancel. Read-only, except
@@ -24,8 +25,8 @@ import { annotate } from "./_annotate-lib.mjs"
 const DEV_REF = "anjvztjiokcgiyhobknq"
 const APP = process.env.APP ?? "http://localhost:3050"
 const SHOTS = process.argv[2]
-if (!["cost", "switch", "finished", "slides", "changed", "report"].includes(SHOTS)) {
-  throw new Error('Say which shots: "cost", "switch", "finished", "slides", "changed" or "report"')
+if (!["cost", "switch", "finished", "slides", "changed", "report", "listen"].includes(SHOTS)) {
+  throw new Error('Say which shots: "cost", "switch", "finished", "slides", "changed", "report" or "listen"')
 }
 const OUT =
   {
@@ -33,6 +34,7 @@ const OUT =
     slides: "screenshots/study-p4.3",
     changed: "screenshots/study-p4.4",
     report: "screenshots/study-p4.1",
+    listen: "screenshots/study-p4.2",
   }[SHOTS] ?? "screenshots/study-p3.3"
 const DSF = 2
 const BUSINESS = process.env.STUDY_BUSINESS ?? "95ea4120-dc97-4faf-a0f3-20eb7f9959e5"
@@ -478,6 +480,71 @@ async function reportShots(page, block) {
   console.log("  04-printed-page.png done")
 }
 
+async function listenShots(page, block) {
+  const before = { before: true }
+  const toTop = (locator, gap) =>
+    locator.evaluate((el, gap) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - gap), gap)
+  await block.getByRole("tab", { name: "Listen" }).click()
+  const panel = block.getByRole("tabpanel")
+  const player = panel.locator("audio")
+  const chapters = panel.getByRole("navigation", { name: "Chapters" }).getByRole("button")
+  const button = (name) => panel.getByRole("button", { name })
+  /** The real sound, playing: the time has to move by itself. */
+  const isPlaying = () =>
+    page.waitForFunction(() => {
+      const el = document.querySelector("audio")
+      return !el.paused && el.readyState >= 3 && el.currentTime > 0 && el.duration > 0
+    })
+  const now = () => player.evaluate((el) => ({ at: el.currentTime, of: el.duration, src: new URL(el.currentSrc).host }))
+
+  await page.setViewportSize({ width: 1440, height: 1200 })
+  await toTop(block, 90)
+  await chapters.nth(1).click()
+  await isPlaying()
+  console.log("  playing", await now())
+  await player.evaluate((el) => el.pause())
+  await shoot(page, "01-listen.png", {
+    title: "The course, read aloud",
+    subtitle: "Made from the finished report. One voice, with the same chapters.",
+    markers: [
+      [player, "Play, pause, and move along the line."],
+      [button("Back 15 s"), "Missed something? Go back 15 seconds.", before],
+      [button("1.25×"), "Listen faster."],
+      [panel.getByRole("link", { name: "Download" }), "Keep the file, to listen with no internet."],
+      [chapters.nth(1), "The chapter being read is dark. Press any chapter to go there.", before],
+    ],
+  })
+
+  const section = panel.locator("section").nth(1)
+  await toTop(section, 100)
+  await shoot(page, "02-words.png", {
+    title: "The words are underneath",
+    subtitle: "Everything the voice says, with where it came from.",
+    markers: [
+      [section.getByRole("heading").first(), "The chapter being read is marked Now.", before],
+      [section.locator("p").first(), "What the voice says.", before],
+      [section.getByRole("link").nth(1), "Opens the file it came from.", before],
+    ],
+  })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await chapters.nth(2).click()
+  await isPlaying()
+  await page.waitForTimeout(2500)
+  console.log("  playing on a phone width", await now())
+  await toTop(panel, 90)
+  await shoot(page, "03-phone-playing.png", {
+    scale: 1.5,
+    title: "On a phone, playing",
+    subtitle: "Large buttons. The chapter being read is dark.",
+    markers: [
+      [button("Forward 15 s"), "Skip 15 seconds."],
+      [chapters.nth(2), "Being read now.", before],
+    ],
+  })
+  await player.evaluate((el) => el.pause())
+}
+
 const browser = await launchChromium()
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: DSF })
 mkdirSync(OUT, { recursive: true })
@@ -505,9 +572,13 @@ try {
   const again = block.getByRole("button", { name: "Make again" })
   // Whatever the course's state, its block is on the page; only then is a missing button an answer, not a slow page.
   await block.getByRole("tab", { name: "Overview" }).waitFor({ timeout: 30000 })
-  const shotsOfFinished = { finished: finishedShots, slides: slideShots, changed: changedShots, report: reportShots }[
-    SHOTS
-  ]
+  const shotsOfFinished = {
+    finished: finishedShots,
+    slides: slideShots,
+    changed: changedShots,
+    report: reportShots,
+    listen: listenShots,
+  }[SHOTS]
   if (shotsOfFinished) {
     if (!(await again.count())) throw new Error(`"${SHOTS}" needs a course whose overview is made. This one has none.`)
     await shotsOfFinished(page, block)
