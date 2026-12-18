@@ -108,6 +108,7 @@ describe("writeCitedLines", () => {
     expect(system).toContain("Write a short overview.")
     expect(system).toContain("- tests: Tests named in the passages.")
     expect(system).toContain("return an empty list")
+    expect(system).toContain("Each line states one fact or one instruction, in one short sentence of about 20 words")
   })
 
   it("drops a line with a handle that was never given, counted as an unknown source, beside good handles too", async () => {

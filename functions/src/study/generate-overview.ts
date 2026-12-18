@@ -42,25 +42,25 @@ export const NOTHING_READ = "None of this course's files have been read yet."
 export const MODULE_INSTRUCTION =
   "Write a short overview of one part of a course, for a coach who wants to know what it teaches before working through it. The passages are everything that part contains, in reading order."
 export const MODULE_SECTIONS: SectionSpec[] = [
-  { key: "key_ideas", about: "The main ideas this part teaches, the most important first. Up to 8 lines." },
+  { key: "key_ideas", about: "The main ideas this part teaches, the most important first. Up to 12 lines." },
   {
     key: "tests_and_exercises",
     about:
-      "The tests and exercises the passages name, one per line: what it is, how it is done and what it is for, as far as the passages say. Up to 10 lines.",
+      "What the passages say about the tests and exercises they name, such as how one is done, its dose or the result to aim for. One thing per line, and every line names its test or exercise. Up to 16 lines.",
   },
   {
     key: "rules_of_thumb",
     about:
-      "Short practical rules the passages state, such as when to move on, hold back, stop or change something. Up to 6 lines.",
+      "Short practical rules the passages state, such as when to move on, hold back, stop or change something. Up to 8 lines.",
   },
 ]
 const COURSE_INSTRUCTION =
   "Write a short overview of a whole course, for a coach who wants to know what it teaches before working through it. The passages are the most important ones from each part of the course, in reading order. Choose what matters most across the whole course, not one point from every part."
 const COURSE_SECTIONS: SectionSpec[] = [
-  { key: "key_ideas", about: "The main ideas of the whole course, the most important first. Up to 8 lines." },
+  { key: "key_ideas", about: "The main ideas of the whole course, the most important first. Up to 12 lines." },
   {
     key: "rules_of_thumb",
-    about: "The practical rules from the passages that a coach would use most often. Up to 6 lines.",
+    about: "The practical rules from the passages that a coach would use most often. Up to 8 lines.",
   },
 ]
 

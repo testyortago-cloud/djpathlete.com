@@ -223,6 +223,12 @@ describe("generateOverview", () => {
       ["key_ideas", "tests_and_exercises", "rules_of_thumb"],
       ["key_ideas", "rules_of_thumb"],
     ])
+    const limits = (b: { messages: { content: string }[] }) => b.messages[0].content.match(/Up to \d+ lines/g)
+    expect(bodies.map(limits)).toEqual([
+      ["Up to 12 lines", "Up to 16 lines", "Up to 8 lines"],
+      ["Up to 12 lines", "Up to 16 lines", "Up to 8 lines"],
+      ["Up to 12 lines", "Up to 8 lines"],
+    ])
   })
 
   it("files in no module form a last group, and a module with no passages costs nothing", async () => {
