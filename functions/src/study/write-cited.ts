@@ -66,10 +66,14 @@ const answerSchema = (sections: SectionSpec[]) => ({
   ),
 })
 
-/** Each section's lines as the model gave them (cites still handles), or null when a section is missing. */
+/**
+ * Each section's lines as the model gave them (cites still handles), or null when a section is missing or
+ * one was added. An added section has no place to go, and its lines must not disappear without being counted.
+ */
 function readAnswer(content: string, sections: SectionSpec[]): CitedLine[][] | null {
   const answer = parseJsonObject(content)
   if (!answer || !sections.every((s) => Array.isArray(answer[s.key]))) return null
+  if (Object.keys(answer).length !== sections.length) return null
   // An item of the wrong shape becomes a line with no text or no source, so the validator drops and counts it.
   return sections.map((s) =>
     (answer[s.key] as ({ text?: unknown; cites?: unknown } | null)[]).map((item) => ({
@@ -102,6 +106,9 @@ export async function writeCitedLines({
   if (passages.some((p) => p.business_id !== passages[0].business_id)) {
     throw new Error("[study] writeCitedLines was given passages of more than one business")
   }
+  if (new Set(sections.map((s) => s.key)).size !== sections.length) {
+    throw new Error("[study] writeCitedLines was given two sections with the same key")
+  }
   const model = toOpenRouterModel(MODEL_SONNET)
   const dropped: Record<DropReason, number> = {
     no_source: 0,
@@ -123,7 +130,8 @@ export async function writeCitedLines({
     const given = new Set(passages.map((p) => p.id))
     const known = new Set(given)
     const toId = (handle: string) => {
-      const id = idByHandle.get(handle)
+      // "p1" and " P1" can only mean P1.
+      const id = idByHandle.get(handle.trim().toUpperCase())
       if (id) return id
       const invented = `invented handle ${handle}`
       known.add(invented)

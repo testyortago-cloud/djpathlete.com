@@ -41,7 +41,9 @@ const reply = (content: unknown, { finish = "stop", usage = {} }: { finish?: str
   ],
   usage: { cost: 0.01, ...usage },
 })
-const yes = { "1": true, "2": true, "3": true, "4": true, "5": true }
+/** The checker's answer: one verdict a line, numbered from 1. */
+const verdicts = (...each: boolean[]) => ({ verdicts: each.map((supported, i) => ({ line: i + 1, supported })) })
+const yes = verdicts(true)
 const GOOD = { key_ideas: [{ text: "Hold a plank for 30 seconds.", cites: ["P1"] }], tests: [] }
 
 beforeEach(() => {
@@ -61,7 +63,7 @@ describe("writeCitedLines", () => {
           tests: [],
         }),
       )
-      .mockResolvedValueOnce(reply(yes))
+      .mockResolvedValueOnce(reply(verdicts(true, true)))
     const out = await writeCitedLines(args())
     expect(out).toEqual({
       sections: [
@@ -141,13 +143,46 @@ describe("writeCitedLines", () => {
           tests: [{ text: "Walk for ten minutes.", cites: ["P3"] }],
         }),
       )
-      .mockResolvedValueOnce(reply({ "1": false, "2": true }))
+      .mockResolvedValueOnce(reply(verdicts(false, true)))
     const out = await writeCitedLines(args())
     expect(out.dropped).toEqual({ no_source: 3, unknown_source: 0, other_business: 0, empty: 1, unsupported: 1 })
     expect(out.sections).toEqual([
       { key: "key_ideas", lines: [] },
       { key: "tests", lines: [{ text: "Walk for ten minutes.", cites: [ID(5)] }] },
     ])
+  })
+
+  it("reads a handle in lower case or with spaces around it, and still drops an invented one", async () => {
+    createMock
+      .mockResolvedValueOnce(
+        reply({
+          key_ideas: [
+            { text: "Hold a plank for 30 seconds.", cites: ["p1", " P1 "] },
+            { text: "Made up.", cites: [" p99"] },
+          ],
+          tests: [],
+        }),
+      )
+      .mockResolvedValueOnce(reply(yes))
+    const out = await writeCitedLines(args())
+    expect(out.sections[0].lines).toEqual([{ text: "Hold a plank for 30 seconds.", cites: [ID(7)] }])
+    expect(out.dropped.unknown_source).toBe(1)
+  })
+
+  it("treats an answer with a section nobody asked for as unreadable, so its lines are never lost unseen", async () => {
+    createMock
+      .mockResolvedValueOnce(reply({ ...GOOD, extra: [{ text: "Walk for ten minutes.", cites: ["P3"] }] }))
+      .mockResolvedValueOnce(reply(GOOD))
+      .mockResolvedValueOnce(reply(yes))
+    const out = await writeCitedLines(args())
+    expect(createMock).toHaveBeenCalledTimes(3)
+    expect(out.sections.map((s) => s.key)).toEqual(["key_ideas", "tests"])
+    expect(out.costUsd).toBeCloseTo(0.03, 10)
+  })
+
+  it("refuses two sections with one key before any call", async () => {
+    await expect(writeCitedLines(args({ sections: [...SECTIONS, SECTIONS[0]] }))).rejects.toThrow(/same key/)
+    expect(createMock).not.toHaveBeenCalled()
   })
 
   it("refuses passages of two businesses before any call", async () => {
@@ -217,7 +252,7 @@ describe("writeCitedLines", () => {
     const many = Array.from({ length: 16 }, (_, i) => ({ text: `Line ${i}.`, cites: ["P1"] }))
     createMock
       .mockResolvedValueOnce(reply({ key_ideas: many, tests: [] }, { usage: { cost: 0.04 } }))
-      .mockResolvedValueOnce(reply(yes, { usage: { cost: 0.002 } }))
+      .mockResolvedValueOnce(reply(verdicts(...Array(15).fill(true)), { usage: { cost: 0.002 } }))
       .mockRejectedValueOnce(new Error("socket closed"))
     const err = await writeCitedLines(args()).catch((e) => e)
     expect(err.costUsd).toBeCloseTo(0.042, 10)
