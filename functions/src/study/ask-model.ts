@@ -1,6 +1,7 @@
 // functions/src/study/ask-model.ts — one OpenRouter call for the Study writing steps: what it answered, whether it
 // was cut off, and what it cost. No Anthropic fallback, which would hide an empty balance behind a second provider.
-import { getOpenRouterClient } from "../ai/openrouter.js"
+import { setTimeout as wait } from "node:timers/promises"
+import { getOpenRouterClient, isDroppedStream } from "../ai/openrouter.js"
 
 /**
  * OpenRouter list prices per token, read 2026-12-18. Used only when a response carries no cost.
@@ -25,6 +26,43 @@ export function costOfError(err: unknown): number {
   return typeof cost === "number" ? cost : 0
 }
 
+/** The waits before the second and the third try, when the provider does not say how long. */
+const WAITS_MS = [1_000, 4_000]
+const LONGEST_WAIT_MS = 20_000
+
+/** A timeout, a clash, too many requests, the provider's own failure or a dropped connection: the same call may work. */
+function mayWorkAgain(err: unknown): boolean {
+  const status = (err as { status?: unknown } | null)?.status
+  return typeof status === "number" ? [408, 409, 429].includes(status) || status >= 500 : isDroppedStream(err)
+}
+
+/** What Retry-After asks for, in seconds or as a date, and never more than LONGEST_WAIT_MS. Undefined when it cannot be read. */
+function askedWaitMs(err: unknown): number | undefined {
+  const asked = (err as { headers?: Headers }).headers?.get("retry-after")
+  if (!asked) return undefined
+  const seconds = Number(asked)
+  const ms = Number.isNaN(seconds) ? Date.parse(asked) - Date.now() : seconds * 1_000
+  return Number.isNaN(ms) ? undefined : Math.min(Math.max(ms, 0), LONGEST_WAIT_MS)
+}
+
+/**
+ * Three tries at most. The client's own are off: it waits as long as Retry-After says, and `signal` does not end that wait.
+ * A failure inside a 200 answer is not tried again, as before: it is an answer, and may have cost money.
+ */
+async function send(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+  for (let tries = 0; ; tries++) {
+    try {
+      return await getOpenRouterClient().chat.completions.create(body as never, { signal, maxRetries: 0 })
+    } catch (err) {
+      if (signal?.aborted || tries === WAITS_MS.length || !mayWorkAgain(err)) throw err
+      const ms = askedWaitMs(err) ?? WAITS_MS[tries]
+      const { status = "no connection" } = err as { status?: number }
+      console.warn(`[study] a model call failed (${status}); trying again in ${ms / 1_000} s`)
+      await wait(ms, undefined, { signal })
+    }
+  }
+}
+
 export async function askStudyModel(
   body: Record<string, unknown>,
   price: { input: number; output: number },
@@ -32,7 +70,7 @@ export async function askStudyModel(
   signal?: AbortSignal,
 ): Promise<{ content: string; cutOff: boolean; costUsd: number }> {
   signal?.throwIfAborted()
-  const res = (await getOpenRouterClient().chat.completions.create(body as never, { signal })) as {
+  const res = (await send(body, signal)) as {
     usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number } | null
     choices?: { message?: { content?: string | null }; finish_reason?: string | null; error?: ProviderError }[]
     error?: ProviderError
