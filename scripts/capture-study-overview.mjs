@@ -4,12 +4,14 @@
 //   node scripts/capture-study-overview.mjs cost     # P3.2: a course with no overview yet, and the box with the cost
 //   node scripts/capture-study-overview.mjs switch   # P3.3: the switch on Overview and on Listen, wide and on a phone
 //   node scripts/capture-study-overview.mjs finished # P3.5: a finished overview, a picture shown large, and a phone
+//   node scripts/capture-study-overview.mjs slides   # P4.3: the Slides tab, a phone, and a printed page (needs pdftoppm)
 //
-// "cost" and "switch" need a course with no overview yet; "finished" needs one that has been made. STUDY_COURSE=<id>
+// "cost" and "switch" need a course with no overview yet; "finished" and "slides" need one that has been made. STUDY_COURSE=<id>
 // picks another course.
 //
 // LIGHT ONLY (admin). DEV CLONE ONLY. Read-only: opens the box and presses Cancel; it can start nothing.
 
+import { execFileSync } from "node:child_process"
 import { mkdirSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { chromium } from "playwright"
@@ -18,10 +20,10 @@ import { annotate } from "./_annotate-lib.mjs"
 const DEV_REF = "anjvztjiokcgiyhobknq"
 const APP = process.env.APP ?? "http://localhost:3050"
 const SHOTS = process.argv[2]
-if (!["cost", "switch", "finished"].includes(SHOTS)) {
-  throw new Error('Say which shots: "cost", "switch" or "finished"')
+if (!["cost", "switch", "finished", "slides"].includes(SHOTS)) {
+  throw new Error('Say which shots: "cost", "switch", "finished" or "slides"')
 }
-const OUT = SHOTS === "cost" ? "screenshots/study-p3.2" : "screenshots/study-p3.3"
+const OUT = { cost: "screenshots/study-p3.2", slides: "screenshots/study-p4.3" }[SHOTS] ?? "screenshots/study-p3.3"
 const DSF = 2
 const BUSINESS = process.env.STUDY_BUSINESS ?? "95ea4120-dc97-4faf-a0f3-20eb7f9959e5"
 const COURSE = process.env.STUDY_COURSE ?? "5fe59ad0-4e42-422e-baa7-dff9a0574ba8"
@@ -226,6 +228,79 @@ async function finishedShots(page, block) {
   })
 }
 
+async function slideShots(page, block) {
+  const before = { before: true }
+  const toTop = () => block.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 80))
+  await block.getByRole("tab", { name: "Slides" }).click()
+  const deck = block.getByRole("group", { name: "Slides" })
+  const button = (name) => deck.getByRole("button", { name })
+  const place = deck.getByRole("status")
+  const source = deck.getByRole("link", { name: /\.(pdf|jpe?g|png|heic)/i })
+
+  await toTop()
+  await shoot(page, "01-module-title.png", {
+    title: "Each module opens with its name",
+    subtitle: "The slides are made from the finished overview. There is nothing to pay and nothing to wait for.",
+    markers: [
+      [deck.getByRole("heading"), "The module."],
+      [deck.getByText(/^\d+ slides?$/), "How many slides it has.", before],
+      [button("Next"), "Next slide. The arrow keys work too."],
+    ],
+  })
+
+  // The last slide: one of the course's own.
+  while ((await button("Next").getAttribute("aria-disabled")) !== "true") await button("Next").click()
+  await button("Next").blur()
+  await toTop()
+  await picturesLoaded(page)
+  await page.setViewportSize({ width: 1440, height: 1200 })
+  await toTop()
+  await shoot(page, "02-slide.png", {
+    title: "One of the course's own slides",
+    subtitle: "The picture is large, with the points made from it underneath.",
+    markers: [
+      [place, "Where you are in the slides."],
+      [deck.getByRole("listitem").first(), "The points made from this picture.", before],
+      [source, "Opens the file it came from.", before],
+      [button("Full screen"), "Fills the screen. Escape leaves it."],
+      [deck.getByRole("link", { name: "Save as PDF" }), "Opens the slides for printing, in a new tab."],
+    ],
+  })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await toTop()
+  await picturesLoaded(page)
+  await shoot(page, "03-phone.png", {
+    scale: 1.5,
+    title: "On a phone",
+    subtitle: "Swipe left for the next slide and right for the one before.",
+    markers: [
+      [place, "Where you are in the slides."],
+      [deck.getByRole("listitem").first(), "The points made from this picture.", before],
+    ],
+  })
+
+  const paper = await page.context().newPage()
+  await paper.addInitScript(() => (window.print = () => (window.printAsked = true)))
+  await paper.goto(`${APP}/admin/study/courses/${COURSE}/slides/print`, { waitUntil: "domcontentloaded" })
+  await paper.waitForFunction(() => window.printAsked, null, { timeout: 60000 })
+  const pdf = join(OUT, ".raw-deck.pdf")
+  await paper.pdf({ path: pdf, format: "Letter", landscape: true })
+  // Page 2, at 150 dots an inch: the first picture of the first module.
+  execFileSync("pdftoppm", ["-r", "150", "-f", "2", "-l", "2", "-singlefile", "-png", pdf, join(OUT, ".raw-page")])
+  const inches = (x, y) => ({ x: x * 150, y: y * 150 })
+  await annotate(join(OUT, ".raw-page.png"), `${OUT}/04-printed-page.png`, {
+    title: "One printed page",
+    subtitle: "One slide on each page, on its side. No menu and no buttons.",
+    markers: [
+      { ...inches(3.3, 2.2), caption: "The picture gets smaller when there are many points." },
+      { ...inches(0.14, 5.05), caption: "Every point is on the same page as its picture." },
+      { ...inches(10.1, 7.55), caption: "The slide's number." },
+    ],
+  })
+  console.log("  04-printed-page.png done")
+}
+
 const browser = await launchChromium()
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: DSF })
 mkdirSync(OUT, { recursive: true })
@@ -253,9 +328,9 @@ try {
   const again = block.getByRole("button", { name: "Make again" })
   // Whatever the course's state, its block is on the page; only then is a missing button an answer, not a slow page.
   await block.getByRole("tab", { name: "Overview" }).waitFor({ timeout: 30000 })
-  if (SHOTS === "finished") {
-    if (!(await again.count())) throw new Error('"finished" needs a course whose overview is made. This one has none.')
-    await finishedShots(page, block)
+  if (SHOTS === "finished" || SHOTS === "slides") {
+    if (!(await again.count())) throw new Error(`"${SHOTS}" needs a course whose overview is made. This one has none.`)
+    await (SHOTS === "slides" ? slideShots : finishedShots)(page, block)
   } else {
     if (!(await make.count())) {
       throw new Error(
