@@ -267,8 +267,8 @@ describe("the report, through the same route", () => {
   const word = "word ".repeat(1_000)
   const passage = (id: string) => ({ id: `${id}-0`, file_id: id, position: 0, text: word })
   const done = { modules: [{ chapters: [{ source_hash: sourceHash(["f1-0"]) }] }], unread_files: 0 }
-  // Two chapters of 1,000 words: 1,350 tokens read and 44 lines of 120 tokens written, each.
-  const EACH = 0.0027 + 0.0528 + 0.000798 + 0.00066
+  // Two chapters of 1,000 words: 1,350 tokens read and 6,300 written (44 lines of 75, and 3,000), each.
+  const EACH = 0.0027 + 0.063 + 0.0009 + 0.0007875
   const REPORT = { kind: "report", confirm: true, mode: "new", shownUsd: 2 * EACH }
   beforeEach(() => {
     const files = ["f1", "f2"].map((id) => ({ id, kind: "pdf", lesson_id: null }))
@@ -279,7 +279,7 @@ describe("the report, through the same route", () => {
   it("GET shows its own cost, from its own row", async () => {
     const res = await get("?kind=report")
     expect(await res.json()).toEqual({
-      estimate: { usd: expect.closeTo(2 * EACH, 10), label: "about $0.12" },
+      estimate: { usd: expect.closeTo(2 * EACH, 10), label: "about $0.14" },
       unreadFiles: 1,
       resumes: false,
     })
@@ -292,7 +292,15 @@ describe("the report, through the same route", () => {
     expect((await post(REPORT)).status).toBe(200)
     expect(claimMock).toHaveBeenCalledWith(BIZ, { courseId: COURSE, kind: "report", mode: "new", userId: USER_ID })
     expect(enqueueMock.mock.calls).toEqual([[BIZ, ID, "run-1"]])
-    expect(auditFor("study.report_started")).toMatchObject({ outcome: "success" })
+    expect(auditFor("study.report_started")).toMatchObject({ outcome: "success", metadata: { kind: "report" } })
+  })
+
+  it.each([
+    ["a kind that cannot be made", { ...REPORT, kind: "audio" }, "audio"],
+    ["no body", null, null],
+  ])("a refused start with %s is audited with what was asked for", async (_name, body, kind) => {
+    expect((await post(body)).status).toBe(400)
+    expect(auditFor("study.overview_started")).toMatchObject({ outcome: "failure", metadata: { kind } })
   })
 
   it("carrying on counts only the chapters left", async () => {

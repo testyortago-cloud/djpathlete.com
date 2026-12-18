@@ -79,12 +79,19 @@ const start: Parameters<typeof withAudit>[1] = async (request, ctx) => {
   return NextResponse.json({ status: "queued" })
 }
 
-/** The audit row names the kind that was asked for, so it is read before the handler runs. */
+/**
+ * The audit row's action depends on the kind, so the kind is read before the handler runs. A refused kind has no action
+ * of its own: it goes under the overview's, as it always has, and the row's `kind` says what was really asked for.
+ */
 export const POST: typeof start = async (request, ctx) => {
   const asked = (await request
     .clone()
     .json()
     .catch(() => null)) as { kind?: unknown } | null
   const action = asked?.kind === "report" ? STARTED.report : STARTED.overview
-  return withAudit({ action, category: "admin_write", target: idTarget("study_course") }, start)(request, ctx)
+  const kind = typeof asked?.kind === "string" ? asked.kind.slice(0, 40) : null
+  return withAudit(
+    { action, category: "admin_write", target: idTarget("study_course"), metadata: () => ({ kind }) },
+    start,
+  )(request, ctx)
 }
