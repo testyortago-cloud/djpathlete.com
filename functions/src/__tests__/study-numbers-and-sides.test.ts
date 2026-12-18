@@ -186,6 +186,13 @@ describe("what only looks like the number", () => {
     ["Rest for 90 seconds.", "Rest 1 minute"],
     ["Do 60 sets.", "Rest 1 minute"],
     ["Start at -5 degrees.", "5 degrees"],
+    ["Hold for 5 s.", "The fifth rib"],
+    ["Add 5%.", "The fifth rib"],
+    ["Take 5 g.", "The fifth rib"],
+    ["Do 3x10.", "The third rib, 10 reps"],
+    ["Do 3 × 10.", "The third rib, 10 reps"],
+    ["Bend to 10°.", "The tenth rib"],
+    ["Walk 3 miles.", "The third rib"],
     // The letter of a vertebra goes over a slash, never over a comma or "and".
     ["It attaches at C3.", "C4, 3 sets"],
     ["It attaches at C2.", "The second photo"],
@@ -247,6 +254,9 @@ describe("a passage is read generously", () => {
     ["Give IV fluids.", "Intravenous fluids"],
     ["Rest –30 seconds.", "Rest 30 seconds"],
     ["Breathe into the left side.", "Breathe into the left half of the chest"],
+    ["Test the VO2 max.", "VO 2 max"],
+    ["It clears CO2.", "Clears CO 2"],
+    ["It carries O2.", "Carries O 2"],
   ])("lets through %j from %j", (line, passage) => expect(stops(line, passage)).toBe(false))
 
   it("but an IV is no 4", () => expect(stops("Do 4 sets.", "IV fluids")).toBe(true))

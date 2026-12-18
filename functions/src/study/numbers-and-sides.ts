@@ -92,7 +92,7 @@ const TOKEN = /([a-z]+)(\d+(?:\.\d+)?)|(~?)([#@]?)(\d+(?:\.\d+)?|(?<!\w)\.\d+)(\
 
 /** Right after a number: what makes even a small one a dose. */
 const DOSE =
-  /^\s*(?:(?:to|or|[-–—])\s*#?\d+(?:\.\d+)?)?[\s-]*(?:or more\s+)?(?:(?:slow|full|more|hard|easy|heavy|light|working)\s+)?(?:sets?|reps?|repetitions?|rounds?|times|sessions?|sec(?:ond)?s?|min(?:ute)?s?|hours?|days?|weeks?|months?|years?|percent|degrees?|(?:kilo|centi|milli)?met(?:re|er)s?|kilo(?:gram)?s?|[kcm]?m|kgs?|lbs?|breaths?|pounds?|inch(?:es)?|(?:a|per|each|every)\s+(?:day|week|month|session|side|arm|leg)|daily|weekly)\b/
+  /^\s*(?:(?:to|or|[-–—])\s*#?\d+(?:\.\d+)?)?[\s-]*(?:or more\s+)?(?:(?:(?:slow|full|more|hard|easy|heavy|light|working)\s+)?(?:sets?|reps?|repetitions?|rounds?|times|sessions?|sec(?:ond)?s?|min(?:ute)?s?|hours?|days?|weeks?|months?|years?|percent|degrees?|(?:kilo|centi|milli)?met(?:re|er)s?|kilo(?:gram)?s?|[kcm]?m|kgs?|lbs?|breaths?|pounds?|inch(?:es)?|(?:a|per|each|every)\s+(?:day|week|month|session|side|arm|leg)|daily|weekly|miles?|[gsx])\b|[%°×])/
 
 /** "1-2 min" and "60 to 120 seconds" are the same: the unit counts for both ends. */
 const TIME = /^(?:\s*(?:to|or|[-–—])\s*#?\d+(?:\.\d+)?)?[\s-]*(?:(min(?:ute)?s?)|s(?:ec(?:ond)?s?)?)\b/
@@ -102,6 +102,8 @@ const DEGREES = /^[^a-z]*(?:to [^a-z]*)?(?:°|deg)/
 
 /** Where the number belongs to the letters before it, so that it is no plain number: a vertebra, "co2", "vo2". */
 const NAME = /^(?:[ctlsho]|co|vo)$/
+/** In a line only these need their letter: a "VO 2 max" in a passage is the line's "VO2 max". */
+const VERTEBRA = /^[ctls]$/
 
 const numbersIn = (text: string) => {
   const plain = inDigits(text)
@@ -117,7 +119,14 @@ const numbersIn = (text: string) => {
     if (mark !== "@" && !NAME.test(word)) keys.push(`${value}`)
     return {
       /** In a line: one of these must be in a passage. "Phase 2" may be "the second phase", "2 sets" may not. */
-      needs: below && DEGREES.test(after) ? [`-${value}`] : dose || word ? keys : [...keys, `@${value}`],
+      needs:
+        below && DEGREES.test(after)
+          ? [`-${value}`]
+          : word
+            ? [...keys, ...(VERTEBRA.test(word) ? [] : [`${value}`])]
+            : dose
+              ? keys
+              : [...keys, `@${value}`],
       /** In a passage: what it backs. "-3 sets" may be a list's dash. */
       backs: below ? [`-${value}`, ...keys] : keys,
       value,
