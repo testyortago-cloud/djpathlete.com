@@ -120,7 +120,9 @@ describe("toAudioView", () => {
       generated_at: "2026-12-18T10:00:00+00:00",
       ...extra,
     }) as StudyOutput<"audio">
-  const sources = new Map([["p1", { fileId: "f1", fileName: "a.pdf", page: 4, seconds: null, pictureOf: null }]])
+  const sources = new Map([
+    ["p1", { courseId: "c1", fileId: "f1", fileName: "a.pdf", page: 4, seconds: null, pictureOf: null }],
+  ])
 
   it("has each line with its sources, and never where the file is", () => {
     const view = toAudioView(output(), sources, { generated_at: "R1" })

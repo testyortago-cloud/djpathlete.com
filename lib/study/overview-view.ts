@@ -1,10 +1,11 @@
 // lib/study/overview-view.ts — the part of a write-up's row the course page shows, with each cited passage turned into a
 // link. What is particular to a report is in report-view.ts. The draft, the cost and the run's key never leave the server.
-import type { StudyOutput, StudySource, WriteUpKind } from "@/lib/db/study-outputs"
+import type { StudyOutput, StudySource } from "@/lib/db/study-outputs"
 import { formatLoomTime } from "@/lib/study/loom"
 import type { AudioContent } from "@/lib/study/audio-plan"
 import type { OverviewContent, WrittenSection } from "@/lib/study/overview-plan"
 import type { ReportContent } from "@/lib/study/report-plan"
+import type { TopicContent } from "@/lib/study/topic-plan"
 
 /** `href` is null for a passage that no longer exists. */
 export interface OverviewSource {
@@ -46,12 +47,18 @@ const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", y
 
 export const SOURCE_REMOVED = "Source removed"
 
-type AnyContent = OverviewContent | ReportContent | AudioContent
+type AnyContent = OverviewContent | ReportContent | AudioContent | TopicContent
 
-/** Every part of a write-up that has lines of its own: the modules and the whole course, or the chapters. */
+/** Every part of a write-up that has lines of its own: the modules and the whole course, the chapters, or a topic's whole page. */
 function partsOf(content: AnyContent): { sections: WrittenSection[]; dropped: number }[] {
   if ("audio_path" in content)
     return content.chapters.map((c) => ({ sections: [{ key: "", lines: c.lines }], dropped: 0 }))
+  if ("covered" in content) {
+    const { differ, ...rest } = content.sections
+    const sides = differ.flatMap((d) => d.sides)
+    const sections = Object.entries({ ...rest, differ: sides }).map(([key, lines]) => ({ key, lines }))
+    return [{ sections, dropped: content.dropped }]
+  }
   if ("course" in content) return [...content.modules, ...(content.course ? [content.course] : [])]
   return content.modules.flatMap((m) => m.chapters)
 }
@@ -64,9 +71,9 @@ export function citedIds(content: AnyContent | null): string[] {
     .flatMap((l) => l.cites)
 }
 
-function toSource(courseId: string, source: StudySource | undefined): OverviewSource {
+function toSource(source: StudySource | undefined): OverviewSource {
   if (!source) return { label: SOURCE_REMOVED, href: null, pictureUrl: null }
-  const { fileId, fileName, page, seconds } = source
+  const { courseId, fileId, fileName, page, seconds } = source
   const pictureUrl = source.pictureOf && `/api/admin/study/passages/${source.pictureOf}/picture`
   const href = `/admin/study/courses/${courseId}/files/${fileId}`
   if (page !== null) return { label: `${fileName}, page ${page}`, href: `${href}?page=${page}`, pictureUrl }
@@ -78,7 +85,6 @@ function toSource(courseId: string, source: StudySource | undefined): OverviewSo
 
 /** Lines with their cited passages as links. */
 export function toLineViews(
-  courseId: string,
   lines: WrittenSection["lines"],
   sources: ReadonlyMap<string, StudySource>,
 ): OverviewSectionView["lines"] {
@@ -86,7 +92,7 @@ export function toLineViews(
     // Two passages of one page are one link, with the picture of the first that has one.
     const links = new Map<string, OverviewSource>()
     for (const id of l.cites) {
-      const link = toSource(courseId, sources.get(id))
+      const link = toSource(sources.get(id))
       const key = link.label + link.href
       if (!links.get(key)?.pictureUrl) links.set(key, link)
     }
@@ -96,19 +102,16 @@ export function toLineViews(
 
 /** The sections that have lines, as links too. */
 export function toSectionViews(
-  courseId: string,
   sections: WrittenSection[],
   sources: ReadonlyMap<string, StudySource>,
 ): OverviewSectionView[] {
-  return sections
-    .filter((s) => s.lines.length > 0)
-    .map((s) => ({ key: s.key, lines: toLineViews(courseId, s.lines, sources) }))
+  return sections.filter((s) => s.lines.length > 0).map((s) => ({ key: s.key, lines: toLineViews(s.lines, sources) }))
 }
 
 /** How a run is going, and the last finished write-up as `body` shows it. */
-export function toWriteUpView<K extends WriteUpKind, B>(
-  output: StudyOutput<K>,
-  body: (content: NonNullable<StudyOutput<K>["content"]>) => B,
+export function toWriteUpView<C extends AnyContent, B>(
+  output: Pick<StudyOutput, "status" | "error" | "generated_at" | "updated_at"> & { content: C | null },
+  body: (content: C) => B,
 ): WriteUpView<Made & B> {
   const { content } = output
   return {
@@ -125,7 +128,7 @@ export function toWriteUpView<K extends WriteUpKind, B>(
 }
 
 export function toOverviewView(output: StudyOutput, sources: ReadonlyMap<string, StudySource>): OverviewView {
-  const view = (sections: WrittenSection[]) => toSectionViews(output.course_id, sections, sources)
+  const view = (sections: WrittenSection[]) => toSectionViews(sections, sources)
   return toWriteUpView(output, (content) => ({
     course: view(content.course?.sections ?? []),
     modules: content.modules.map((m) => ({ id: m.module_id ?? "none", title: m.title, sections: view(m.sections) })),

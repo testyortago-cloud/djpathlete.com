@@ -10,6 +10,14 @@ let rows: Row[] = []
 let chunks: Row[] = []
 let files: Row[] = []
 
+/** Postgres's @> for jsonb: every part of `part` is somewhere in `whole`. */
+const contains = (whole: unknown, part: unknown): boolean =>
+  Array.isArray(part)
+    ? Array.isArray(whole) && part.every((p) => whole.some((w) => contains(w, p)))
+    : part && typeof part === "object"
+      ? Object.entries(part).every(([k, v]) => contains((whole as Row | null)?.[k], v))
+      : whole === part
+
 /**
  * study_outputs as Postgres would treat it: an update moves the rows its filters match, and (course, kind) and (topic)
  * are unique, where a row with no course, or no topic, clashes with none.
@@ -23,7 +31,9 @@ function respond(q: RecordedQuery) {
           ? (v as unknown[]).includes(r[col as string])
           : m === "not"
             ? r[col as string] !== null
-            : true,
+            : m === "contains"
+              ? contains(r[col as string], v)
+              : true,
     )
   if (q.table === "study_chunks") return { data: chunks.filter(keep), error: null }
   if (q.table === "study_files") return { data: files.filter(keep), error: null }
@@ -50,7 +60,10 @@ import {
   failStudyOutput,
   getStudyOutput,
   getStudyTopicOutput,
+  listStudyTopicPages,
+  listTopicIdsFromCourse,
   resolveStudySources,
+  setStudyTopicCheck,
 } from "@/lib/db/study-outputs"
 
 const claim = (mode: "new" | "resume" = "new") =>
@@ -203,6 +216,67 @@ describe("a topic's page", () => {
   })
 })
 
+describe("the mark on a topic's page", () => {
+  const MADE = "2026-12-18T10:00:00.123+00:00"
+  const page = (extra: Row = {}) => ({
+    ...row({ generated_at: MADE, checked_at: null, checked_by: null, ...extra }),
+    kind: "topic",
+    course_id: null,
+    topic_id: "t1",
+  })
+
+  it.each(["ready", "generating", "failed"])("is put on and taken off the text it names, while %s", async (status) => {
+    rows = [page({ status })]
+    expect(await setStudyTopicCheck(BIZ, "t1", MADE, "u1")).toBe(true)
+    expect(rows[0]).toEqual(page({ status, checked_at: expect.any(String), checked_by: "u1" }))
+    expect(await setStudyTopicCheck(BIZ, "t1", MADE, null)).toBe(true)
+    expect(rows[0]).toEqual(page({ status }))
+    expectAllScoped(rec.queries, BIZ)
+  })
+
+  it("touches nothing when the page was made again since, has no text, or is another business's or topic's", async () => {
+    const others = [page({ generated_at: "2026-12-18T11:00:00+00:00" }), page({ generated_at: null })]
+    for (const other of [...others, { ...page(), business_id: "biz-2" }, { ...page(), topic_id: "t2" }]) {
+      rows = [{ ...other }]
+      expect(await setStudyTopicCheck(BIZ, "t1", MADE, "u1")).toBe(false)
+      expect(rows).toEqual([other])
+    }
+  })
+
+  it("two people on the same text: both are told it is marked, and the later one's name stands", async () => {
+    rows = [page()]
+    expect(await Promise.all(["u1", "u2"].map((u) => setStudyTopicCheck(BIZ, "t1", MADE, u)))).toEqual([true, true])
+    expect(rows[0]).toMatchObject({ checked_by: "u2" })
+  })
+
+  it("starting a remake leaves it on", async () => {
+    rows = [page({ status: "ready", checked_at: MADE, checked_by: "u1" })]
+    await claimStudyOutput(BIZ, { kind: "topic", topicId: "t1", mode: "new", userId: "u2" })
+    expect(rows[0]).toMatchObject({ status: "queued", checked_at: MADE, checked_by: "u1" })
+  })
+})
+
+it("listStudyTopicPages reads the business's topic pages, past 1,000", async () => {
+  rec = createStudyRecorder((q) => ({
+    data: Array(hasOp(q, "range", 0, 999) ? 1000 : 3).fill({}),
+    error: null,
+  }))
+  expect(await listStudyTopicPages(BIZ)).toHaveLength(1003)
+  expect(rec.queries.every((q) => hasOp(q, "eq", "kind", "topic"))).toBe(true)
+  expectAllScoped(rec.queries, BIZ)
+})
+
+it("listTopicIdsFromCourse finds the pages with a line from the course", async () => {
+  const page = (topic_id: string, courses: string[] | null, business_id = BIZ) => ({
+    business_id,
+    topic_id,
+    kind: "topic",
+    content: courses && { courses: courses.map((course_id) => ({ course_id, title: "x" })) },
+  })
+  rows = [page("a", ["c9", COURSE]), page("b", ["c9"]), page("c", null), page("d", [COURSE], "biz-2")]
+  expect(await listTopicIdsFromCourse(BIZ, COURSE)).toEqual(["a"])
+})
+
 it("failStudyOutput fails only the run it was given, and only while it is still waiting", async () => {
   rows = [row({ status: "queued", error: null })]
   await failStudyOutput(BIZ, "out-1", "another", "Reason.")
@@ -218,6 +292,7 @@ describe("resolveStudySources", () => {
     chunks = ids.slice(0, 249).map((id, i) => ({
       id,
       business_id: BIZ,
+      course_id: COURSE,
       file_id: i % 2 ? "f1" : "f2",
       page_number: i % 2 ? i : null,
       start_seconds: i % 2 ? null : 250.5,
@@ -237,8 +312,22 @@ describe("resolveStudySources", () => {
     ]
     const out = await resolveStudySources(BIZ, [...ids, "p1", "theirs"])
     expect(out.size).toBe(249)
-    expect(out.get("p1")).toEqual({ fileId: "f1", fileName: "a.pdf", page: 1, seconds: null, pictureOf: "p1" })
-    expect(out.get("p2")).toEqual({ fileId: "f2", fileName: "Lesson 2", page: null, seconds: 250.5, pictureOf: null })
+    expect(out.get("p1")).toEqual({
+      courseId: COURSE,
+      fileId: "f1",
+      fileName: "a.pdf",
+      page: 1,
+      seconds: null,
+      pictureOf: "p1",
+    })
+    expect(out.get("p2")).toEqual({
+      courseId: COURSE,
+      fileId: "f2",
+      fileName: "Lesson 2",
+      page: null,
+      seconds: 250.5,
+      pictureOf: null,
+    })
     expect(out.has("p249")).toBe(false)
     expect(out.has("theirs")).toBe(false)
     expect(JSON.stringify([...out])).not.toContain("secret")

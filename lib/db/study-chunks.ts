@@ -156,11 +156,19 @@ export async function listStudyTopicPassages(supabase: SupabaseClient, businessI
   )
 }
 
-/** Whether any file of the business has been read. */
-export async function hasStudyPassages(supabase: SupabaseClient, businessId: string): Promise<boolean> {
-  const { data, error } = await supabase.from("study_chunks").select("id").eq("business_id", businessId).limit(1)
-  if (error) throw new Error(`[study] could not look for passages: ${error.message}`)
-  return (data ?? []).length > 0
+/** The same without the words, to tell whether a topic's page is out of date. */
+export async function listStudyPassageAreas(
+  supabase: SupabaseClient,
+  businessId: string,
+): Promise<Pick<TopicPassage, "id" | "file_id" | "body_areas">[]> {
+  return allPassages((from, to) =>
+    supabase
+      .from("study_chunks")
+      .select("id, file_id, body_areas")
+      .eq("business_id", businessId)
+      .order("id")
+      .range(from, to),
+  )
 }
 
 /** Where one passage's picture is in the bucket. Null when it has none, or is not in this business. */

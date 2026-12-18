@@ -5,7 +5,7 @@ import { createStudyRecorder, expectAllScoped, hasOp } from "../../helpers/study
 import {
   clearStudyChunksForFile,
   countStudyChunksByFile,
-  hasStudyPassages,
+  listStudyPassageAreas,
   listStudyTopicPassages,
   matchStudyChunks,
 } from "@/lib/db/study-chunks"
@@ -95,12 +95,13 @@ describe("the passages topics are suggested from", () => {
     expectAllScoped(rec.queries, BIZ)
   })
 
-  it.each([
-    [[{ id: "p1" }], true],
-    [[], false],
-  ])("says whether there are any, for the business: %j", async (data, has) => {
-    const rec = createStudyRecorder(() => ({ data, error: null }))
-    expect(await hasStudyPassages(rec.client as unknown as SupabaseClient, BIZ)).toBe(has)
+  it("and without their words, to tell whether a page is out of date", async () => {
+    const rec = createStudyRecorder((q) => ({
+      data: Array(hasOp(q, "range", 0, 999) ? 1000 : 2).fill({}),
+      error: null,
+    }))
+    expect(await listStudyPassageAreas(rec.client as unknown as SupabaseClient, BIZ)).toHaveLength(1002)
+    expect(hasOp(rec.queries[0], "select", "id, file_id, body_areas")).toBe(true)
     expectAllScoped(rec.queries, BIZ)
   })
 })

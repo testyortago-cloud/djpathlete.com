@@ -35,7 +35,7 @@ export function toAudioView(
     chapters: content.chapters.map(({ title, start_seconds, lines }) => ({
       title,
       start: start_seconds,
-      lines: toLineViews(output.course_id, lines, sources).map((l, i) => ({ ...l, heading: !!lines[i].heading })),
+      lines: toLineViews(lines, sources).map((l, i) => ({ ...l, heading: !!lines[i].heading })),
     })),
     reportChanged: (report?.generated_at ?? null) !== content.report_generated_at,
   }))

@@ -41,13 +41,13 @@ describe("study-files DAL", () => {
     expect(hasOp(rec.queries[0], "eq", "course_id", COURSE)).toBe(true)
   })
 
-  it("summaries: one query, scoped by business, selecting only id, course_id and status", async () => {
+  it("summaries: one query, scoped by business, selecting only what a list needs", async () => {
     reply = () => ({ data: [{ id: "f1", course_id: COURSE, status: "ready" }], error: null })
     expect(await listStudyFileSummaries(BIZ)).toEqual([{ id: "f1", course_id: COURSE, status: "ready" }])
     expect(rec.queries).toHaveLength(1)
     expect(rec.queries[0].table).toBe("study_files")
     expect(hasOp(rec.queries[0], "eq", "business_id", BIZ)).toBe(true)
-    expect(hasOp(rec.queries[0], "select", "id, course_id, status")).toBe(true)
+    expect(hasOp(rec.queries[0], "select", "id, course_id, status, processed_at")).toBe(true)
   })
 
   it("summaries: reads past PostgREST's 1000-row cap in pages, each page scoped", async () => {

@@ -60,7 +60,7 @@ const output = {
   updated_at: "2026-12-18T10:00:00Z",
 } as StudyOutput<"report">
 const sources = new Map<string, StudySource>([
-  ["p1", { fileId: "f1", fileName: "Neck.pdf", page: 4, seconds: null, pictureOf: "p1" }],
+  ["p1", { courseId: "c1", fileId: "f1", fileName: "Neck.pdf", page: 4, seconds: null, pictureOf: "p1" }],
 ])
 
 describe("toReportView", () => {

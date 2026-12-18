@@ -202,6 +202,9 @@ export async function runOutput<C, D>(
         error: null,
         dropped_lines: done.dropped,
         generated_at: new Date().toISOString(),
+        // Nobody has read the new words yet (migration 00310).
+        checked_at: null,
+        checked_by: null,
       })
     } catch (err) {
       if (err instanceof Replaced) await done.settled?.(false)

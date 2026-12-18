@@ -24,11 +24,12 @@ export interface TopicContent {
   title: string
   /** False when no course says anything about the topic: a normal answer, with every section empty. */
   covered: boolean
-  /**
-   * The courses with at least one line here. `source_hash` is over the ids of ALL the passages of the course's ready
-   * files, sorted (not only those used here), so it can be worked out again without a search.
-   */
-  courses: { course_id: string; title: string; source_hash: string }[]
+  /** When the courses were read for it: a file that was ready only after this is not in it. */
+  read_at: string
+  /** Lines left out of it. The row's own dropped_lines belongs to the latest run. */
+  dropped: number
+  /** The courses with at least one line here. */
+  courses: { course_id: string; title: string }[]
   sections: {
     summary: TopicLine[]
     agree: TopicLine[]
@@ -134,6 +135,7 @@ export function generateTopic(supabase: SupabaseClient, run: StudyRun, limitMs?:
     const { subjectId, earlier, signal, spend, saveDraft } = its
     const write = writer("topic", outputId, its)
     const title = await loadTitle(supabase, businessId, subjectId)
+    const read_at = new Date().toISOString()
     const courses = await loadTopicCourses(supabase, businessId)
     if (!courses.length) throw new StudyReadError(NO_COURSE_READ)
 
@@ -174,7 +176,7 @@ export function generateTopic(supabase: SupabaseClient, run: StudyRun, limitMs?:
     const joined = (parts: CitedLine[]) => toLine({ text: parts[0].text, cites: parts.flatMap((p) => p.cites) })
 
     const sections: TopicContent["sections"] = { summary: [], agree: [], differ: [], hands_on: [], refer: [] }
-    const finished = (): TopicContent => {
+    const finished = (dropped: number): TopicContent => {
       const lines = [...sections.summary, ...sections.agree, ...sections.hands_on, ...sections.refer]
       const used = new Set([
         ...lines.flatMap((l) => l.course_ids),
@@ -183,9 +185,9 @@ export function generateTopic(supabase: SupabaseClient, run: StudyRun, limitMs?:
       return {
         title,
         covered: used.size > 0,
-        courses: courses.flatMap((c) =>
-          used.has(c.id) ? [{ course_id: c.id, title: c.title, source_hash: c.source_hash }] : [],
-        ),
+        read_at,
+        dropped,
+        courses: courses.flatMap((c) => (used.has(c.id) ? [{ course_id: c.id, title: c.title }] : [])),
         sections,
       }
     }
@@ -198,7 +200,7 @@ export function generateTopic(supabase: SupabaseClient, run: StudyRun, limitMs?:
         maxTokens: MAX_TOKENS,
       })
       // Nothing was written, so there was nothing to say. Lines written and all left out are a failure, below.
-      if (!linesIn(out).length && !out.dropped) return { content: finished(), dropped: 0 }
+      if (!linesIn(out).length && !out.dropped) return { content: finished(0), dropped: 0 }
       first = { source_hash, passage_ids: passages.map((p) => p.id), ...out }
       await saveDraft(first, first.dropped)
     }
@@ -215,7 +217,7 @@ export function generateTopic(supabase: SupabaseClient, run: StudyRun, limitMs?:
       }
     }
 
-    const covering = new Set(finished().courses.map((c) => c.course_id))
+    const covering = new Set(finished(dropped).courses.map((c) => c.course_id))
     if (covering.size > 1) {
       const there = [...sections.agree]
       const out = await write("where they agree and differ", {
@@ -260,7 +262,7 @@ export function generateTopic(supabase: SupabaseClient, run: StudyRun, limitMs?:
       dropped += sides.length - sections.differ.reduce((n, d) => n + d.sides.length, 0)
     }
 
-    const content = finished()
+    const content = finished(dropped)
     const counts = Object.entries(sections).map(([key, lines]) => `${key} ${lines.length}`)
     console.log(`[study] topic ${outputId}: ${passages.length} passages, ${counts.join(", ")}, left out ${dropped}`)
     return content.covered ? { content, dropped } : null

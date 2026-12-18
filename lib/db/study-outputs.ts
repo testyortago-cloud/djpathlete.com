@@ -49,15 +49,21 @@ export interface StudyTopicOutput extends Omit<StudyOutput, "course_id" | "kind"
   kind: "topic"
   content: TopicContent | null
   draft: TopicDraft | null
+  /** When somebody read the finished page and marked it as checked (migration 00310), and who; null for who has left. */
+  checked_at: string | null
+  checked_by: string | null
 }
+/** Enough of every topic's page to say how it stands. */
+export type StudyTopicPage = Pick<StudyTopicOutput, "topic_id" | "status" | "content">
 
 /** What a run is for. */
 type StudyOutputSubject =
   | { kind: Exclude<StudyOutputKind, "topic">; courseId: string }
   | { kind: "topic"; topicId: string }
 
-/** Where a cited passage is: its file, and the page or the second. */
+/** Where a cited passage is: its course and file, and the page or the second. */
 export interface StudySource {
+  courseId: string
   fileId: string
   fileName: string
   page: number | null
@@ -102,6 +108,60 @@ export async function getStudyTopicOutput(businessId: string, topicId: string): 
     .maybeSingle()
   if (error) fail("getStudyTopicOutput", error)
   return (data as StudyTopicOutput | null) ?? null
+}
+
+/** Every topic's page of the business, in one read. */
+// ponytail: whole pages, to know what they cite. Some 10 KB each; store the cited ids beside them if there are hundreds.
+export async function listStudyTopicPages(businessId: string): Promise<StudyTopicPage[]> {
+  const PAGE = 1000 // PostgREST answers 1000 rows at most
+  const out: StudyTopicPage[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await getClient()
+      .from("study_outputs")
+      .select("topic_id, status, content")
+      .eq("business_id", businessId)
+      .eq("kind", "topic")
+      .order("id")
+      .range(from, from + PAGE - 1)
+    if (error) fail("listStudyTopicPages", error)
+    const rows = (data ?? []) as StudyTopicPage[]
+    out.push(...rows)
+    if (rows.length < PAGE) return out
+  }
+}
+
+/** The topics whose finished page has a line from this course. */
+export async function listTopicIdsFromCourse(businessId: string, courseId: string): Promise<string[]> {
+  const { data, error } = await getClient()
+    .from("study_outputs")
+    .select("topic_id")
+    .eq("business_id", businessId)
+    .eq("kind", "topic")
+    .contains("content", { courses: [{ course_id: courseId }] })
+  if (error) fail("listTopicIdsFromCourse", error)
+  return ((data ?? []) as { topic_id: string }[]).map((r) => r.topic_id)
+}
+
+/**
+ * Marks a topic's page as checked by `userId`, or takes the mark off (null). Only the text made at `generatedAt`: false,
+ * and nothing is changed, when the page has been made again since, or there is none. A run that is going, or that
+ * failed, does not matter: the old text is still the one on the page.
+ */
+export async function setStudyTopicCheck(
+  businessId: string,
+  topicId: string,
+  generatedAt: string,
+  userId: string | null,
+): Promise<boolean> {
+  const { data, error } = await getClient()
+    .from("study_outputs")
+    .update({ checked_at: userId && new Date().toISOString(), checked_by: userId })
+    .eq("business_id", businessId)
+    .eq("topic_id", topicId)
+    .eq("generated_at", generatedAt)
+    .select("id")
+  if (error) fail("setStudyTopicCheck", error)
+  return (data ?? []).length > 0
 }
 
 /**
@@ -184,6 +244,7 @@ export async function resolveStudySources(businessId: string, passageIds: string
   const db = getClient()
   const passages: {
     id: string
+    course_id: string
     file_id: string
     page_number: number | null
     start_seconds: number | null
@@ -192,7 +253,7 @@ export async function resolveStudySources(businessId: string, passageIds: string
   for (const ids of inBatches([...new Set(passageIds)])) {
     const { data, error } = await db
       .from("study_chunks")
-      .select("id, file_id, page_number, start_seconds, snapshot_path")
+      .select("id, course_id, file_id, page_number, start_seconds, snapshot_path")
       .eq("business_id", businessId)
       .in("id", ids)
     if (error) fail("resolveStudySources", error)
@@ -215,12 +276,18 @@ export async function resolveStudySources(businessId: string, passageIds: string
     if (snapshot_path && !(pictureOf.get(snapshot_path)! < id)) pictureOf.set(snapshot_path, id)
   }
   return new Map(
-    passages.flatMap(({ id, file_id, page_number, start_seconds, snapshot_path }) => {
+    passages.flatMap(({ id, course_id, file_id, page_number, start_seconds, snapshot_path }) => {
       const file = files.get(file_id)
       if (!file) return []
       // A picture is stored as a one-page file; "page 1" of a photo says nothing.
       const page = file.kind === "image" ? null : page_number
-      const source = { fileId: file_id, fileName: file.original_name, page, seconds: start_seconds }
+      const source = {
+        courseId: course_id,
+        fileId: file_id,
+        fileName: file.original_name,
+        page,
+        seconds: start_seconds,
+      }
       return [[id, { ...source, pictureOf: pictureOf.get(snapshot_path ?? "") ?? null }] as const]
     }),
   )

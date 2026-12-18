@@ -51,7 +51,7 @@ beforeEach(() => {
   )
   vi.mocked(getStudyOutput).mockResolvedValue(row as unknown as Awaited<ReturnType<typeof getStudyOutput>>)
   vi.mocked(resolveStudySources).mockResolvedValue(
-    new Map([["p1", { fileId: "f1", fileName: "a.pdf", page: 4, seconds: null, pictureOf: "p1" }]]),
+    new Map([["p1", { courseId: "c1", fileId: "f1", fileName: "a.pdf", page: 4, seconds: null, pictureOf: "p1" }]]),
   )
 })
 

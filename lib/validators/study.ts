@@ -68,5 +68,10 @@ export const studyTopicCreateSchema = z.object({
 })
 export type StudyTopicCreateInput = z.infer<typeof studyTopicCreateSchema>
 
+/** Checking a topic's page, or undoing it: the text it is for, by when that was made (the row's generated_at). */
+export const studyTopicCheckSchema = z.object({
+  generated_at: z.iso.datetime({ offset: true, error: "Refresh the page and try again." }),
+})
+
 /** The only change a topic can be given. Removing one is a DELETE. */
 export const studyTopicKeepSchema = z.object({ status: z.literal("kept") })

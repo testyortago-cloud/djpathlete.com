@@ -40,6 +40,7 @@ const source = (
   seconds: number | null = null,
   pictureOf: string | null = null,
 ): StudySource => ({
+  courseId: "c1",
   fileId,
   fileName,
   page,

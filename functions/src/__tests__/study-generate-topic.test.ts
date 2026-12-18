@@ -17,7 +17,7 @@ import {
   type TopicDraft,
 } from "../study/generate-topic.js"
 import { generateWriteUp } from "../study/generate-write-up.js"
-import { NOTHING_BACKED_UP, sourceHash, WRITING_TOOK_TOO_LONG } from "../study/run-write-up.js"
+import { NOTHING_BACKED_UP, WRITING_TOOK_TOO_LONG } from "../study/run-write-up.js"
 import { BIZ, error402, fakeDb, isCheck, reply, RUN, type Row } from "./study-write-up-fakes.js"
 
 const own = { business_id: BIZ }
@@ -152,11 +152,9 @@ describe("a finished page", () => {
     expect(content(row)).toEqual({
       title: "Serratus anterior",
       covered: true,
-      courses: ["c1", "c2"].map((id) => ({
-        course_id: id,
-        title: `Course ${id}`,
-        source_hash: sourceHash([`${id}-0`, `${id}-1`]),
-      })),
+      read_at: expect.any(String),
+      dropped: 0,
+      courses: ["c1", "c2"].map((id) => ({ course_id: id, title: `Course ${id}` })),
       sections: {
         summary: [
           { text: "One says.", cites: ["c1-0"], course_ids: ["c1"] },
@@ -445,7 +443,7 @@ describe("nothing to write", () => {
     const { client, row } = library(2)
     const { steps } = model()
     expect(await generateTopic(client, RUN)).toBe("ready")
-    expect(content(row)).toEqual({ title: "Serratus anterior", covered: false, courses: [], sections: empty })
+    expect(content(row)).toMatchObject({ title: "Serratus anterior", covered: false, dropped: 0, courses: [], sections: empty })
     expect(row).toMatchObject({ status: "ready", draft: null, error: null })
     expect(steps()).toEqual(["first"])
   })
@@ -493,6 +491,48 @@ describe("what reaches the writer", () => {
     await generateTopic(client, RUN)
     for (const c of ["c2", "c3", "c4", "c5"]) expect(calls[0].user.split(`of ${c}.`)).toHaveLength(3)
     expect(calls[0].user.split("of c1.")).toHaveLength(13)
+  })
+})
+
+describe("what the page says about itself", () => {
+  it("when its courses were read, before the writing, and what was left out of it", async () => {
+    const { client, row } = library(2)
+    let wrote = ""
+    model({
+      first: { summary: [...BOTH.summary, line("Not so.", "P2")] },
+      backs: (text) => text !== "Not so.",
+      before: async (step) => {
+        if (step !== "first") return
+        await new Promise((done) => setTimeout(done, 5))
+        wrote = new Date().toISOString()
+      },
+    })
+    expect(await generateTopic(client, RUN)).toBe("ready")
+    expect(content(row)).toMatchObject({ dropped: 1, read_at: expect.any(String) })
+    expect(content(row).read_at < wrote).toBe(true)
+    expect(content(row).read_at < (row.generated_at as string)).toBe(true)
+  })
+
+  const checked = { checked_at: "2026-12-18T10:00:00Z", checked_by: "u1" }
+  it("a new text has not been checked by anybody, and loses the old one's mark in the write that saves it", async () => {
+    const { client, row, queries } = library(2, { output: checked })
+    model({ first: BOTH })
+    expect(await generateTopic(client, RUN)).toBe("ready")
+    expect(row).toMatchObject({ checked_at: null, checked_by: null })
+    const writes = queries.filter((q) => q.payload && "checked_at" in q.payload)
+    expect(writes.map((w) => "content" in w.payload!)).toEqual([true])
+  })
+  it("a run that fails leaves the old text and its mark", async () => {
+    const old = { title: "Before" }
+    const { client, row } = library(2, { output: { ...checked, content: old } })
+    model({
+      first: BOTH,
+      before: () => {
+        throw new Error("boom")
+      },
+    })
+    expect(await generateTopic(client, RUN)).toBe("failed")
+    expect(row).toMatchObject({ ...checked, content: old })
   })
 })
 

@@ -84,6 +84,7 @@ describe("toSlideDeck", () => {
 it("from the stored overview: two passages of one page are one slide, and the whole course is left out", () => {
   const line = (text: string, ...cites: string[]) => ({ text, cites })
   const source = (n: number): StudySource => ({
+    courseId: "c1",
     fileId: "f1",
     fileName: "a.pdf",
     page: n,

@@ -20,8 +20,12 @@ export interface TopicContent {
   title: string
   /** False when no course says anything about the topic: a normal answer, with every section empty. */
   covered: boolean
-  /** The courses with at least one line here, each with its topicCourseHash when this was written. */
-  courses: { course_id: string; title: string; source_hash: string }[]
+  /** When the courses were read for it: a file that was ready only after this is not in it. */
+  read_at: string
+  /** Lines left out of it. The row's own dropped_lines belongs to the latest run. */
+  dropped: number
+  /** The courses with at least one line here. */
+  courses: { course_id: string; title: string }[]
   sections: {
     summary: TopicLine[]
     agree: TopicLine[]

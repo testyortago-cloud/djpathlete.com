@@ -39,7 +39,6 @@ export function toReportView(output: StudyOutput<"report">, sources: ReadonlyMap
         .map((c) => ({
           title: c.title,
           sections: toSectionViews(
-            output.course_id,
             c.sections.map((s) => (s.key === "teaching" ? { ...s, lines: toParagraphs(s.lines) } : s)),
             sources,
           ),
