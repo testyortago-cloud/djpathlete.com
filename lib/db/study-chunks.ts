@@ -82,27 +82,55 @@ export async function countStudyChunksByFile(
   }
 }
 
+type PassagePlace = { id: string; file_id: string; position: number }
+
+/** Every row of a query. PostgREST answers 1000 at most: one request would silently cut a big course short. */
+async function allPassages<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>,
+): Promise<T[]> {
+  const PAGE = 1000
+  const out: T[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await page(from, from + PAGE - 1)
+    if (error) throw new Error(`[study] could not read passages: ${error.message}`)
+    const rows = (data ?? []) as T[]
+    out.push(...rows)
+    if (rows.length < PAGE) return out
+  }
+}
+
 /** Every passage of a course with its words, to work out what a write-up would cost. Ordered by id, not for reading. */
 export async function listStudyPassageTexts(
   supabase: SupabaseClient,
   businessId: string,
   courseId: string,
-): Promise<{ id: string; file_id: string; position: number; text: string }[]> {
-  const PAGE = 1000 // PostgREST's max rows: one request would silently cut a big course short.
-  const out: { id: string; file_id: string; position: number; text: string }[] = []
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase
+): Promise<(PassagePlace & { text: string })[]> {
+  return allPassages((from, to) =>
+    supabase
       .from("study_chunks")
       .select("id, file_id, position, text")
       .eq("business_id", businessId)
       .eq("course_id", courseId)
       .order("id")
-      .range(from, from + PAGE - 1)
-    if (error) throw new Error(`[study] could not read passages: ${error.message}`)
-    const rows = (data ?? []) as typeof out
-    out.push(...rows)
-    if (rows.length < PAGE) return out
-  }
+      .range(from, to),
+  )
+}
+
+/** The same without the words, for the course page, which only asks whether the files have changed. */
+export async function listStudyPassageIds(
+  supabase: SupabaseClient,
+  businessId: string,
+  courseId: string,
+): Promise<PassagePlace[]> {
+  return allPassages((from, to) =>
+    supabase
+      .from("study_chunks")
+      .select("id, file_id, position")
+      .eq("business_id", businessId)
+      .eq("course_id", courseId)
+      .order("id")
+      .range(from, to),
+  )
 }
 
 /** Where one passage's picture is in the bucket. Null when it has none, or is not in this business. */

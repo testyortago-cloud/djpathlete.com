@@ -1,7 +1,7 @@
 // lib/study/overview-plan.ts — what an overview run would write from a course right now, and what that costs. Spends
 // nothing. Server only (node:crypto).
 import { createHash } from "node:crypto"
-import { listStudyFiles } from "@/lib/db/study-files"
+import { listStudyFiles, type StudyFile } from "@/lib/db/study-files"
 import { listStudyLessonsForCourse } from "@/lib/db/study-lessons"
 import { listStudyModules } from "@/lib/db/study-modules"
 import { listStudyPassageTexts } from "@/lib/db/study-chunks"
@@ -41,21 +41,26 @@ const compare = (a: Sortable[], b: Sortable[]) => {
   return i === -1 ? 0 : a[i] < b[i] ? -1 : 1
 }
 
+type Placed = { id: string; position: number }
+
 /**
- * The same files and the same order as loadPassages in functions/src/study/load-passages.ts, so the hashes agree on
- * what Try again still has to write. __tests__/lib/study/overview-plan.test.ts runs both over one course.
+ * A course's passages by module, in reading order: the same files and the same order as loadPassages in
+ * functions/src/study/load-passages.ts, so the hashes agree on what Try again still has to write, and on whether the
+ * files have changed since. __tests__/lib/study/overview-plan.test.ts runs both over one course.
  */
-export async function loadOverviewPlan(
-  businessId: string,
-  courseId: string,
-): Promise<{ parts: OverviewPart[]; unreadFiles: number }> {
-  const [modules, lessons, files, passages] = await Promise.all([
-    listStudyModules(businessId, courseId),
-    listStudyLessonsForCourse(businessId, courseId),
-    listStudyFiles(businessId, courseId),
-    listStudyPassageTexts(createServiceRoleClient(), businessId, courseId),
-  ])
-  const rankIn = (rows: { id: string; position: number }[]) => {
+export function groupPassages<P extends Placed & { file_id: string }>(
+  {
+    modules,
+    lessons,
+    files,
+  }: {
+    modules: Placed[]
+    lessons: Placed[]
+    files: Pick<StudyFile, "id" | "status" | "module_id" | "lesson_id" | "created_at">[]
+  },
+  passages: P[],
+): { module_id: string | null; source_hash: string; passages: P[] }[] {
+  const rankIn = (rows: Placed[]) => {
     const order = [...rows].sort((a, b) => compare([a.position, a.id], [b.position, b.id])).map((r) => r.id)
     return (id: string | null) => (id !== null && order.includes(id) ? order.indexOf(id) : rows.length)
   }
@@ -67,20 +72,37 @@ export async function loadOverviewPlan(
   )
   const moduleOf = new Map(ready.map((f) => [f.id, f.module_id]))
 
-  const groups = new Map<string | null, typeof passages>()
+  const groups = new Map<string | null, P[]>()
   for (const p of passages
     .filter((p) => placeOf.has(p.file_id))
     .sort((a, b) => compare([...placeOf.get(a.file_id)!, a.position], [...placeOf.get(b.file_id)!, b.position]))) {
     const module_id = moduleOf.get(p.file_id)!
     groups.set(module_id, [...(groups.get(module_id) ?? []), p])
   }
+  return [...groups].map(([module_id, own]) => ({
+    module_id,
+    source_hash: sourceHash(own.map((p) => p.id)),
+    passages: own,
+  }))
+}
+
+export async function loadOverviewPlan(
+  businessId: string,
+  courseId: string,
+): Promise<{ parts: OverviewPart[]; unreadFiles: number }> {
+  const [modules, lessons, files, passages] = await Promise.all([
+    listStudyModules(businessId, courseId),
+    listStudyLessonsForCourse(businessId, courseId),
+    listStudyFiles(businessId, courseId),
+    listStudyPassageTexts(createServiceRoleClient(), businessId, courseId),
+  ])
   return {
-    parts: [...groups].map(([module_id, own]) => ({
+    parts: groupPassages({ modules, lessons, files }, passages).map(({ module_id, source_hash, passages: own }) => ({
       module_id,
-      source_hash: sourceHash(own.map((p) => p.id)),
+      source_hash,
       words: own.reduce((n, p) => n + p.text.trim().split(/\s+/).length, 0),
     })),
-    unreadFiles: files.length - ready.length,
+    unreadFiles: files.filter((f) => f.status !== "ready").length,
   }
 }
 
