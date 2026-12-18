@@ -7,14 +7,18 @@ import { getStudyCourse } from "@/lib/db/study-courses"
 import { listStudyModules } from "@/lib/db/study-modules"
 import { listStudyLessonsForCourse } from "@/lib/db/study-lessons"
 import { listStudyFiles } from "@/lib/db/study-files"
+import { listStudyPassageIds } from "@/lib/db/study-chunks"
 import { getStudyOutput, resolveStudySources } from "@/lib/db/study-outputs"
 import { CourseHeader } from "@/components/admin/study/CourseHeader"
 import { CourseOverview } from "@/components/admin/study/CourseOverview"
 import { CourseStructure } from "@/components/admin/study/CourseStructure"
 import { StudyUploader } from "@/components/admin/study/StudyUploader"
 import { toStudyFileView } from "@/lib/study/file-view"
+import { overviewChanges } from "@/lib/study/overview-changes"
+import { groupPassages } from "@/lib/study/overview-plan"
 import { citedIds, toOverviewView } from "@/lib/study/overview-view"
 import { processRefusal } from "@/lib/study/start-processing"
+import { createServiceRoleClient } from "@/lib/supabase"
 
 export const metadata = { title: "Course | Study | Admin | DJP Athlete" }
 
@@ -32,7 +36,14 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
     listStudyFiles(businessId, id),
     getStudyOutput(businessId, id, "overview"),
   ])
-  const overview = output && toOverviewView(output, await resolveStudySources(businessId, citedIds(output.content)))
+  const [sources, passages] = await Promise.all([
+    resolveStudySources(businessId, citedIds(output?.content ?? null)),
+    output?.content ? listStudyPassageIds(createServiceRoleClient(), businessId, id) : [],
+  ])
+  const overview = output && toOverviewView(output, sources)
+  const changes = output?.content
+    ? overviewChanges(output.content.modules, groupPassages({ modules, lessons, files }, passages), modules)
+    : []
 
   return (
     <div className="space-y-6">
@@ -41,7 +52,7 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
         fileCount={files.length}
         readableCount={files.filter((f) => !processRefusal(f)).length}
       />
-      <CourseOverview courseId={course.id} overview={overview} />
+      <CourseOverview courseId={course.id} overview={overview} changes={changes} />
       <CourseStructure
         courseId={course.id}
         modules={modules.map(({ id, title }) => ({ id, title }))}

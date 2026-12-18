@@ -150,6 +150,7 @@ describe("CourseStructure", () => {
     const patch = calls.find((c) => c.method === "PATCH")!
     expect(patch.url).toBe("/api/admin/study/files/f3")
     expect(patch.body).toEqual({ module_id: M1, lesson_id: L2 })
+    await waitFor(() => expect(refresh).toHaveBeenCalled()) // the page works out again whether the overview is out of date
   })
 
   it("Move to… 'Not in a module' clears both", async () => {
@@ -190,6 +191,7 @@ describe("CourseStructure", () => {
     expect(put.body).toEqual({ ids: [L2, L1] })
     const [squats, intro] = textOrder("Squats", "Intro")
     expect(squats).toBeLessThan(intro)
+    expect(refresh).toHaveBeenCalled()
   })
 
   it("deleting a module says its files move to 'Not in a module', and does it", async () => {
@@ -205,6 +207,7 @@ describe("CourseStructure", () => {
     await waitFor(() => expect(screen.queryByText("Intro")).toBeNull())
     const [notIn, intro] = textOrder("Not in a module", "intro.pdf")
     expect(notIn).toBeLessThan(intro)
+    expect(refresh).toHaveBeenCalled()
   })
 })
 

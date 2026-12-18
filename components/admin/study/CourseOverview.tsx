@@ -2,9 +2,9 @@
 
 // components/admin/study/CourseOverview.tsx — the ways to study a course, at the top of its page. The overview: making
 // one (the cost is shown first, and nothing is sent before it is accepted), how the run is going, and the last finished
-// one, with the picture and the sources of each point. The slides, in CourseSlides.tsx, are drawn from it. The other two
+// one, with the picture and the sources of each point, and whether the files have changed since. The slides, in CourseSlides.tsx, are drawn from it. The other two
 // are still to come.
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -23,6 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CourseSlides } from "@/components/admin/study/CourseSlides"
 import { SourceLinks } from "@/components/admin/study/SourceLinks"
 import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
+import type { OverviewChange } from "@/lib/study/overview-changes"
 import type { OverviewView } from "@/lib/study/overview-view"
 
 type Finished = NonNullable<OverviewView["finished"]>
@@ -61,7 +62,16 @@ const SWITCH =
 const TAB =
   "h-10 gap-2 px-4 font-semibold text-muted-foreground hover:bg-primary/10 hover:text-primary data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-sm data-[state=active]:hover:bg-primary data-[state=active]:hover:text-white"
 
-export function CourseOverview({ courseId, overview }: { courseId: string; overview: OverviewView | null }) {
+export function CourseOverview({
+  courseId,
+  overview,
+  changes,
+}: {
+  courseId: string
+  overview: OverviewView | null
+  /** What is different in the course's files since the finished overview was made. */
+  changes: OverviewChange[]
+}) {
   const router = useRouter()
   const [asking, setAsking] = useState(false)
   const overviewTab = useRef<HTMLButtonElement>(null)
@@ -76,6 +86,12 @@ export function CourseOverview({ courseId, overview }: { courseId: string; overv
   }, [writing, router])
 
   const finished = overview?.finished ?? null
+  const outOfDate = finished !== null && !writing && changes.length > 0
+  const makeAgain = (
+    <Button variant="outline" size="sm" onClick={() => setAsking(true)}>
+      Make again
+    </Button>
+  )
   return (
     <section aria-labelledby="study-ways" className="rounded-xl border border-border bg-white shadow-sm">
       <Tabs defaultValue="overview" className="gap-0">
@@ -113,13 +129,7 @@ export function CourseOverview({ courseId, overview }: { courseId: string; overv
               </Button>
             </div>
           )}
-          {overview?.state === "ready" && (
-            <div className="flex justify-end">
-              <Button variant="outline" size="sm" onClick={() => setAsking(true)}>
-                Make again
-              </Button>
-            </div>
-          )}
+          {overview?.state === "ready" && !outOfDate && <div className="flex justify-end">{makeAgain}</div>}
           {writing && (
             <p role="status" className="rounded-lg bg-surface px-4 py-3">
               Writing the overview. This takes a few minutes.
@@ -133,6 +143,8 @@ export function CourseOverview({ courseId, overview }: { courseId: string; overv
               </Button>
             </div>
           )}
+          {/* After a failed run, Try again is just above. */}
+          {outOfDate && <FilesChanged changes={changes}>{overview?.state === "ready" && makeAgain}</FilesChanged>}
           {finished && <FinishedOverview overview={finished} />}
         </TabsContent>
         {SOON.map(({ value, text }) => (
@@ -140,7 +152,12 @@ export function CourseOverview({ courseId, overview }: { courseId: string; overv
             {text}
           </TabsContent>
         ))}
-        <TabsContent value="slides" className="px-6 py-4 text-sm">
+        <TabsContent value="slides" className="space-y-4 px-6 py-4 text-sm">
+          {outOfDate && (
+            <FilesChanged changes={changes}>
+              <p>To bring the slides up to date, make the overview again on the Overview tab.</p>
+            </FilesChanged>
+          )}
           <CourseSlides
             courseId={courseId}
             finished={finished}
@@ -237,6 +254,30 @@ function CostDialog({ url, onClose, onStarted }: { url: string; onClose: () => v
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+const CHANGES: [OverviewChange["change"], string][] = [
+  ["changed", "Changed"],
+  ["new", "Not in it yet"],
+  ["gone", "Nothing left to read in"],
+]
+
+/** A notice, not an error: what was made is still there to read. `children` is what to do about it. */
+function FilesChanged({ changes, children }: { changes: OverviewChange[]; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning/10 px-4 py-3">
+      <div className="min-w-0 space-y-1 wrap-anywhere">
+        <p className="font-medium">Your files have changed since this was made.</p>
+        <ul role="list">
+          {CHANGES.map(([change, label]) => {
+            const titles = changes.filter((c) => c.change === change).map((c) => c.title)
+            return titles.length > 0 && <li key={change}>{`${label}: ${titles.join(", ")}`}</li>
+          })}
+        </ul>
+      </div>
+      {children}
+    </div>
   )
 }
 

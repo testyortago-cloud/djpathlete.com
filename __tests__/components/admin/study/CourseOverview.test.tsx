@@ -9,6 +9,7 @@ const router = { refresh }
 vi.mock("next/navigation", () => ({ useRouter: () => router }))
 
 import { CourseOverview } from "@/components/admin/study/CourseOverview"
+import type { OverviewChange } from "@/lib/study/overview-changes"
 import type { OverviewView } from "@/lib/study/overview-view"
 
 const URL = "/api/admin/study/courses/c1/generate"
@@ -34,7 +35,8 @@ const finished: NonNullable<OverviewView["finished"]> = {
   ],
 }
 const view = (extra: Partial<OverviewView> = {}): OverviewView => ({ state: "ready", reason: null, finished, ...extra })
-const show = (overview: OverviewView | null) => render(<CourseOverview courseId="c1" overview={overview} />)
+const show = (overview: OverviewView | null, changes: OverviewChange[] = []) =>
+  render(<CourseOverview courseId="c1" overview={overview} changes={changes} />)
 
 function stubFetch(cost: object, postReply: Response = new Response("{}")) {
   const calls: { method: string; url: string; body: unknown }[] = []
@@ -143,7 +145,7 @@ describe("CourseOverview", () => {
     expect(screen.queryByRole("button")).toBeNull()
     act(() => void vi.advanceTimersByTime(10_000))
     expect(refresh).toHaveBeenCalledTimes(2)
-    rerender(<CourseOverview courseId="c1" overview={view()} />)
+    rerender(<CourseOverview courseId="c1" overview={view()} changes={[]} />)
     act(() => void vi.advanceTimersByTime(10_000))
     expect(refresh).toHaveBeenCalledTimes(2)
   })
@@ -286,7 +288,7 @@ describe("a picture when a new overview arrives", () => {
   it("stays with its own point: a failed one does not hide another, an open one does not become another", () => {
     const { rerender } = show(withPoints(first, second))
     const arrive = (...lines: ReturnType<typeof point>[]) =>
-      rerender(<CourseOverview courseId="c1" overview={withPoints(...lines)} />)
+      rerender(<CourseOverview courseId="c1" overview={withPoints(...lines)} changes={[]} />)
     fireEvent.error(screen.getByRole("button", { name: "Enlarge: a.pdf, page 1" }).querySelector("img")!)
     expect(pictures()).toEqual(["Enlarge: a.pdf, page 2"])
 
@@ -355,5 +357,62 @@ describe("the switch", () => {
     open("Slides")
     act(() => void vi.advanceTimersByTime(5_000))
     expect(refresh).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("when the files have changed since it was made", () => {
+  const openSlides = () => fireEvent.mouseDown(screen.getByRole("tab", { name: "Slides" }), { button: 0 })
+  const NOTICE = "Your files have changed since this was made."
+  const changes: OverviewChange[] = [
+    { change: "changed", title: "Warm up" },
+    { change: "new", title: "Knee" },
+    { change: "changed", title: "Shoulder" },
+    { change: "gone", title: "Hip" },
+  ]
+  const lines = ["Changed: Warm up, Shoulder", "Not in it yet: Knee", "Nothing left to read in: Hip"]
+  const noticeLines = () => within(screen.getByText(NOTICE).parentElement!).getAllByRole("listitem")
+
+  it("says which modules, above the overview, with the one Make again button, which shows the cost first", async () => {
+    const calls = stubFetch(COST)
+    show(view(), changes)
+    expect(noticeLines().map((l) => l.textContent)).toEqual(lines)
+    const text = document.body.textContent ?? ""
+    expect(text.indexOf("Course point.")).toBeGreaterThan(text.indexOf(NOTICE))
+    press("Make again")
+    await within(screen.getByRole("dialog")).findByText("This will cost about $0.08.")
+    expect(calls.map((c) => c.method)).toEqual(["GET"])
+  })
+
+  it("says only the kinds of change there are", () => {
+    show(view(), [{ change: "new", title: "Knee" }])
+    expect(noticeLines().map((l) => l.textContent)).toEqual(["Not in it yet: Knee"])
+  })
+
+  it("on the Slides tab, points to the Overview tab and has no button of its own", () => {
+    show(view(), changes)
+    openSlides()
+    expect(noticeLines().map((l) => l.textContent)).toEqual(lines)
+    expect(screen.getByText(/make the overview again on the Overview tab/)).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Make again" })).toBeNull()
+    expect(screen.getByRole("group", { name: "Slides" })).toBeTruthy()
+  })
+
+  it("after a failed run, the button is Try again", () => {
+    show(view({ state: "failed", reason: "It broke." }), changes)
+    expect(screen.getByText(NOTICE)).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Make again" })).toBeNull()
+  })
+
+  it.each([
+    ["while one is being written", view({ state: "writing" }), changes],
+    ["when nothing has changed", view(), []],
+    ["when none was ever finished", view({ state: "failed", reason: "It broke.", finished: null }), changes],
+  ])("is not there %s, on either tab", (_name, overview, changed) => {
+    show(overview, changed)
+    expect(screen.queryByText(NOTICE)).toBeNull()
+    openSlides()
+    expect(screen.getByRole("tabpanel").textContent).not.toBe("")
+    expect(screen.queryByText(NOTICE)).toBeNull()
   })
 })

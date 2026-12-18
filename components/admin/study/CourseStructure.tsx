@@ -144,6 +144,7 @@ export function CourseStructure({
     setLessons([...before.filter((l) => l.module_id !== moduleId), ...moved])
     try {
       await studyApi(`${STUDY_API}/modules/${moduleId}/lessons`, "PUT", { ids: moved.map((l) => l.id) })
+      router.refresh() // the files' order changed, so the overview may be out of date: the page works that out
     } catch (err) {
       setLessons(before)
       toast.error(messageOf(err))
@@ -178,6 +179,7 @@ export function CourseStructure({
     setLessons((prev) => prev.filter((l) => l.module_id !== id))
     setFiles((prev) => prev.map((f) => (f.module_id === id ? { ...f, module_id: null, lesson_id: null } : f)))
     toast.success("Module deleted")
+    router.refresh() // as after reordering lessons
   }
 
   async function deleteLesson(id: string) {
@@ -185,6 +187,7 @@ export function CourseStructure({
     setLessons((prev) => prev.filter((l) => l.id !== id))
     setFiles((prev) => prev.map((f) => (f.lesson_id === id ? { ...f, lesson_id: null } : f)))
     toast.success("Lesson deleted")
+    router.refresh() // as after reordering lessons
   }
 
   async function deleteFile(id: string) {
@@ -199,6 +202,7 @@ export function CourseStructure({
       await studyApi(`${STUDY_API}/files/${id}`, "PATCH", { module_id, lesson_id })
       setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, module_id, lesson_id } : f)))
       toast.success("Moved")
+      router.refresh() // as after reordering lessons
     } catch (err) {
       toast.error(messageOf(err))
     }

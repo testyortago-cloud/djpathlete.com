@@ -72,7 +72,9 @@ describe("overviewChanges", () => {
   })
 
   it("a rename, or another order of the modules, is no change", () => {
-    expect(changes({ modules: modules.map((m) => ({ ...m, title: `${m.title} 2`, position: -m.position })) })).toEqual([])
+    expect(changes({ modules: modules.map((m) => ({ ...m, title: `${m.title} 2`, position: -m.position })) })).toEqual(
+      [],
+    )
   })
 
   it("a renamed module that did change goes by its name now, even with nothing left in it", () => {
@@ -93,11 +95,7 @@ describe("overviewChanges", () => {
   })
 
   it("files not read when it was made, and read now, show their modules; still unread ones do not", () => {
-    const unread = [
-      ...files,
-      file("f5", "m2", { status: "processing" }),
-      file("f6", "m3", { status: "uploaded" }),
-    ]
+    const unread = [...files, file("f5", "m2", { status: "processing" }), file("f6", "m3", { status: "uploaded" })]
     expect(changes({ files: unread })).toEqual([])
     expect(changes({ files: unread.map((f) => ({ ...f, status: "ready" as const })) }, { files: unread })).toEqual([
       ["changed", "Shoulder"],
