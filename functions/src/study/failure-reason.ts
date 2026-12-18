@@ -16,7 +16,7 @@ export const GENERIC_FAILURE = "Something went wrong reading this file. Press Tr
  * True when the error, or anything down its cause chain, carries HTTP 402. OpenRouter's SDK error has `.status`;
  * ProviderFallbackError keeps the OpenRouter error as `.cause`.
  */
-function isPaymentRequired(err: unknown): boolean {
+export function isPaymentRequired(err: unknown): boolean {
   for (let e = err, depth = 0; e && typeof e === "object" && depth < 5; depth++) {
     const o = e as { status?: unknown; statusCode?: unknown; cause?: unknown }
     if (o.status === 402 || o.statusCode === 402) return true

@@ -6,7 +6,7 @@ import type { CitedLine } from "./citations.js"
 import { StudyReadError } from "./failure-reason.js"
 import { findTopicPassages, loadTopicCourses, topicSourceHash } from "./find-topic-passages.js"
 import { linesIn, runOutput, writer, type Output, type StudyRun, type WriteUpOutcome } from "./run-write-up.js"
-import { checkDifferences, checkSupport, type Difference } from "./support-check.js"
+import { checkDifferences, partsThatStand, type Difference } from "./support-check.js"
 import type { Section, SectionSpec, SourcePassage } from "./write-cited.js"
 
 /** TWIN of the same types in lib/study/topic-plan.ts (functions/ cannot import lib/). */
@@ -151,27 +151,11 @@ export function generateTopic(supabase: SupabaseClient, run: StudyRun, limitMs?:
     const coursesOf = (line: CitedLine) => [...new Set(line.cites.map((id) => courseOf.get(id)!))]
     const toLine = ({ text, cites }: CitedLine): TopicLine => ({ text, cites, course_ids: coursesOf({ text, cites }) })
 
-    /**
-     * For each line of more than one course, the part of its citations that stands: those of every course whose own
-     * passages back up the whole line without the others'. One course at a time: side by side in one call, a course's
-     * passages could pass for another's.
-     */
-    async function partsThatStand(lines: CitedLine[]): Promise<Map<CitedLine, CitedLine[]>> {
-      const parts = lines.flatMap((line) =>
-        coursesOf(line).map((course) => ({
-          line,
-          course,
-          part: { text: line.text, cites: line.cites.filter((id) => courseOf.get(id) === course) },
-        })),
-      )
-      const kept = new Set<CitedLine>()
-      for (const { id } of courses) {
-        const own = parts.filter((p) => p.course === id).map((p) => p.part)
-        const checked = await checkSupport(own, passagesById, signal)
-        spend(checked.costUsd)
-        for (const part of checked.kept) kept.add(part)
-      }
-      return new Map(lines.map((l) => [l, parts.filter((p) => p.line === l && kept.has(p.part)).map((p) => p.part)]))
+    /** The part of each line that stands in every course by itself (support-check.ts). */
+    async function standing(lines: CitedLine[]): Promise<Map<CitedLine, CitedLine[]>> {
+      const { parts, costUsd } = await partsThatStand(lines, courseOf, passagesById, signal)
+      spend(costUsd)
+      return parts
     }
     const joined = (parts: CitedLine[]) => toLine({ text: parts[0].text, cites: parts.flatMap((p) => p.cites) })
 
@@ -206,7 +190,7 @@ export function generateTopic(supabase: SupabaseClient, run: StudyRun, limitMs?:
     }
 
     let dropped = first.dropped
-    const shared = await partsThatStand(linesIn(first).filter((l) => coursesOf(l).length > 1))
+    const shared = await standing(linesIn(first).filter((l) => coursesOf(l).length > 1))
     for (const key of ["summary", "hands_on", "refer"] as const) {
       for (const line of linesOf(first.sections, key)) {
         const parts = shared.get(line) ?? [line]
@@ -232,7 +216,7 @@ export function generateTopic(supabase: SupabaseClient, run: StudyRun, limitMs?:
       dropped += out.dropped
 
       const agree = linesOf(out.sections, "agree")
-      const backed = await partsThatStand(agree.filter((l) => coursesOf(l).length > 1))
+      const backed = await standing(agree.filter((l) => coursesOf(l).length > 1))
       for (const line of agree) {
         const parts = backed.get(line) ?? []
         const shared = parts.length > 1 ? joined(parts) : null

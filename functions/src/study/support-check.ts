@@ -172,6 +172,44 @@ export async function checkSupport(
   }
 }
 
+/**
+ * For each line of more than one course, the part of its citations that stands: those of every course whose own
+ * passages back up the whole line without the others'. One course at a time: side by side in one call, a course's
+ * passages could pass for another's.
+ */
+export async function partsThatStand(
+  lines: CitedLine[],
+  /** The course of every passage, the courses in order. */
+  courseOf: ReadonlyMap<string, string>,
+  passagesById: ReadonlyMap<string, { text: string }>,
+  signal?: AbortSignal,
+  onBatch?: (batch: CheckedBatch) => void,
+): Promise<{ parts: Map<CitedLine, CitedLine[]>; costUsd: number }> {
+  const parts = lines.flatMap((line) =>
+    [...new Set(line.cites.map((id) => courseOf.get(id)))].map((course) => ({
+      line,
+      course,
+      part: { text: line.text, cites: line.cites.filter((id) => courseOf.get(id) === course) },
+    })),
+  )
+  const kept = new Set<CitedLine>()
+  let costUsd = 0
+  for (const course of new Set(courseOf.values())) {
+    const own = parts.filter((p) => p.course === course).map((p) => p.part)
+    try {
+      const checked = await checkSupport(own, passagesById, signal, onBatch)
+      costUsd += checked.costUsd
+      for (const part of checked.kept) kept.add(part)
+    } catch (err) {
+      throw addCost(err, costUsd)
+    }
+  }
+  return {
+    parts: new Map(lines.map((l) => [l, parts.filter((p) => p.line === l && kept.has(p.part)).map((p) => p.part)])),
+    costUsd,
+  }
+}
+
 /** What courses say differently about one thing. */
 export interface Difference {
   about: string

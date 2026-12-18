@@ -7,7 +7,7 @@ vi.mock("../ai/openrouter.js", async (importOriginal) => ({
   getOpenRouterClient: () => ({ chat: { completions: { create: createMock } } }),
 }))
 
-import { checkDifferences, checkSupport } from "../study/support-check.js"
+import { checkDifferences, checkSupport, partsThatStand } from "../study/support-check.js"
 
 const passages = new Map([
   ["a", { text: "Hold the plank for 30 seconds." }],
@@ -239,5 +239,29 @@ describe("checkSupport", () => {
       passages,
     )
     expect(out.costUsd).toBeCloseTo(0.002 + 0.02 + 0.01, 10)
+  })
+})
+
+describe("partsThatStand", () => {
+  const courseOf = new Map([
+    ["a", "c1"],
+    ["b", "c2"],
+  ])
+  const both = line("Both say this.", "a", "b")
+
+  it("keeps the part of the course that backs the line alone, each asked about without the other's passages", async () => {
+    createMock.mockResolvedValueOnce(answer(says([1, false]))).mockResolvedValueOnce(answer(says([1, true])))
+    const { parts, costUsd } = await partsThatStand([both], courseOf, passages)
+    expect(parts.get(both)).toEqual([line("Both say this.", "b")])
+    expect(costUsd).toBeCloseTo(0.002, 10)
+    expect(sent(0)).toContain("Hold the plank")
+    expect(sent(0)).not.toContain("Rest one minute")
+    expect(sent(1)).toContain("Rest one minute")
+    expect(sent(1)).not.toContain("Hold the plank")
+  })
+
+  it("carries what the first course's check cost when the second's fails", async () => {
+    createMock.mockResolvedValueOnce(answer(allTrue(1))).mockRejectedValueOnce(new Error("socket closed"))
+    await expect(partsThatStand([both], courseOf, passages)).rejects.toMatchObject({ costUsd: 0.001 })
   })
 })
