@@ -1,8 +1,8 @@
 // functions/src/study/read-video.ts — a video's first stage: what is said in it, as timed lines. Its pictures are the
 // second stage (video-frames.ts), a task of its own, so each fits in the 30 minutes a task can run.
 import { readFile, rm } from "node:fs/promises"
-import { OPENROUTER_BASE_URL } from "../ai/openrouter.js"
 import { TASK_TRIGGER_BUDGET_MS } from "../lib/generation-budget.js"
+import { askAudio } from "./ask-audio.js"
 import { StudyReadError } from "./failure-reason.js"
 import { countWords, savePagesJson, sourcePath, studyFileDir, type StudySegment } from "./output.js"
 import { MIN_READABLE_WORDS, type StudyFileRow, type StudyReader } from "./process-file.js"
@@ -29,7 +29,6 @@ export const SPEECH = { model: "openai/whisper-large-v3", usdPerSecond: 0.000007
 
 /** The provider stops at about 60 seconds; past this the request is lost. */
 const REQUEST_TIMEOUT_MS = 120_000
-const ATTEMPTS = 2
 
 export const speechCost = (seconds: number) => seconds * SPEECH.usdPerSecond
 
@@ -53,39 +52,19 @@ export function parseSpeech(answer: unknown, pieceIndex: number): StudySegment[]
     .filter((s) => s.text && Number.isFinite(s.start) && Number.isFinite(s.end))
 }
 
-async function transcribePiece(mp3: Buffer, signal: AbortSignal, onSend: () => void): Promise<unknown> {
-  const key = process.env.OPENROUTER_API_KEY
-  if (!key) throw new Error("OPENROUTER_API_KEY is not set")
-  const body = JSON.stringify({
-    model: SPEECH.model,
-    input_audio: { data: mp3.toString("base64"), format: "mp3" },
-    response_format: "verbose_json",
-    timestamp_granularities: ["segment"],
-  })
-  for (let attempt = 1; ; attempt++) {
-    let failure: Error
-    signal.throwIfAborted()
-    onSend()
-    try {
-      const res = await fetch(`${OPENROUTER_BASE_URL}/audio/transcriptions`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-        body,
-        signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
-      })
-      if (res.ok) return await res.json()
-      const detail = (await res.text().catch(() => "")).slice(0, 500)
-      // `status` is what studyFailureReason looks at: 402 is the empty balance.
-      failure = Object.assign(new Error(`speech-to-text answered ${res.status}: ${detail}`), { status: res.status })
-      if (res.status < 500 && res.status !== 429) attempt = ATTEMPTS
-    } catch (err) {
-      failure = err as Error
-    }
-    if (attempt >= ATTEMPTS || signal.aborted) throw failure
-    // One more try, so a blip on piece 20 does not throw away the 19 already paid for.
-    console.warn("[study] speech-to-text failed once, trying again", failure.message)
-  }
-}
+const transcribePiece = (mp3: Buffer, signal: AbortSignal, onSend: () => void): Promise<unknown> =>
+  askAudio(
+    "speech-to-text",
+    "/audio/transcriptions",
+    {
+      model: SPEECH.model,
+      input_audio: { data: mp3.toString("base64"), format: "mp3" },
+      response_format: "verbose_json",
+      timestamp_granularities: ["segment"],
+    },
+    (res) => res.json(),
+    { signal, timeoutMs: REQUEST_TIMEOUT_MS, onSend },
+  )
 
 /**
  * Every piece's lines, in the order of the video, sending AT_ONCE at a time. The first failure, or `deadline`, stops

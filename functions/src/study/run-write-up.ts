@@ -1,6 +1,7 @@
-// functions/src/study/run-write-up.ts — one run of one write-up (an overview or a report): the claim, the time limit, the
-// saves and how it ends. What is written, and from which passages, is up to the write-up itself (generate-overview.ts,
-// generate-report.ts). One study_outputs row holds it all (migration 00307): `draft` is saved after every part, so a run
+// functions/src/study/run-write-up.ts — one run of one study_outputs row: the claim, the time limit, the saves and how it
+// ends (runOutput). What is made is up to its kind: an overview or a report is written from the course's passages through
+// runWriteUp (generate-overview.ts, generate-report.ts); the audio is made from the finished report (generate-audio.ts).
+// One study_outputs row holds it all (migration 00307): `draft` is saved after every part, so a run
 // that stops is carried on and not paid for twice; `content` changes only when the whole run is done.
 import { createHash } from "node:crypto"
 import type { SupabaseClient } from "@supabase/supabase-js"
@@ -9,7 +10,7 @@ import { studyFailureReason, StudyReadError } from "./failure-reason.js"
 import { loadPassages, type LoadedPassage } from "./load-passages.js"
 import { writeCitedLines, type Section, type SectionSpec } from "./write-cited.js"
 
-export type WriteUpKind = "overview" | "report"
+export type WriteUpKind = "overview" | "report" | "audio"
 export type WriteUpOutcome = "ready" | "failed" | "skipped"
 
 /** Which row to write, and the run's own key. */
@@ -77,8 +78,34 @@ export interface WriteUp<C> {
   compose: (run: WriteUpRun<C>) => Promise<{ content: C; dropped: number } | null>
 }
 
+/** What any kind's run is given. `D` is what it keeps in draft. */
+export interface OutputRun<D> {
+  courseId: string
+  /** What an earlier run saved, for this one to carry on from. */
+  earlier: D | null
+  /** Fires at the time limit. */
+  signal: AbortSignal
+  /** Adds money spent to the row's cost, saved with the next save. An error thrown may carry its own (addCost). */
+  spend: (usd: number, model?: string) => void
+  /** Saves must not overlap: an older draft could land last. */
+  saveDraft: (draft: D, dropped: number) => Promise<void>
+}
+
+export interface Output<C, D> {
+  kind: WriteUpKind
+  /** Shown when a run fails for a reason that has no plain words of its own. */
+  failed: string
+  /**
+   * What was made, or null when not one line survived. `settled` is told whether it was saved, or the run was replaced at
+   * the last moment; it must not throw.
+   */
+  compose: (
+    run: OutputRun<D>,
+  ) => Promise<{ content: C; dropped: number; settled?: (saved: boolean) => Promise<void> } | null>
+}
+
 /** This run is no longer the row's run (replaced, or failed by the reaper): stop, and write nothing. */
-class Replaced extends Error {}
+export class Replaced extends Error {}
 
 /** The course's files that are not ready, so are not in the write-up. */
 async function countUnreadFiles(supabase: SupabaseClient, businessId: string, courseId: string): Promise<number> {
@@ -92,10 +119,10 @@ async function countUnreadFiles(supabase: SupabaseClient, businessId: string, co
   return count ?? 0
 }
 
-export async function runWriteUp<C>(
+export async function runOutput<C, D>(
   supabase: SupabaseClient,
   { businessId, outputId, runToken }: StudyRun,
-  { kind, failed, compose }: WriteUp<C>,
+  { kind, failed, compose }: Output<C, D>,
   limitMs = WRITING_LIMIT_MS,
 ): Promise<WriteUpOutcome> {
   // The claim: only a row still queued under this run's token moves, so a second delivery of the task stops here.
@@ -109,7 +136,7 @@ export async function runWriteUp<C>(
     .eq("run_token", runToken)
     .select("course_id, draft, cost_usd")
   if (claim.error) throw new Error(`[study] could not start ${kind} ${outputId}: ${claim.error.message}`)
-  const row = claim.data?.[0] as { course_id: string; draft: C | null; cost_usd: number } | undefined
+  const row = claim.data?.[0] as { course_id: string; draft: D | null; cost_usd: number } | undefined
   if (!row) {
     console.log(`[study] ${kind} ${outputId} already started by another run or replaced, skipping`)
     return "skipped"
@@ -141,27 +168,15 @@ export async function runWriteUp<C>(
     throw new Replaced()
   }
 
-  const write: WriteUpRun<C>["write"] = async (name, from) => {
-    stop.signal.throwIfAborted()
-    const out = await writeCitedLines({ ...from, signal: stop.signal })
-    costUsd += out.costUsd
-    model = out.model
-    // Counts only: the words of a course never go in the log.
-    const counts = Object.entries(out.dropped).map(([reason, n]) => `${reason} ${n}`)
-    console.log(`[study] ${kind} ${outputId}, ${name}: kept ${linesIn(out).length}, left out: ${counts.join(", ")}`)
-    return { sections: out.sections, dropped: sum(out.dropped) }
-  }
-
   try {
-    const unread_files = await countUnreadFiles(supabase, businessId, row.course_id)
-    const passages = await loadPassages(supabase, { businessId, courseId: row.course_id })
-    if (!passages.length) throw new StudyReadError(NOTHING_READ)
     const done = await compose({
+      courseId: row.course_id,
       earlier: row.draft,
-      passages,
-      modules: byModule(passages),
-      unread_files,
-      write,
+      signal: stop.signal,
+      spend: (usd, by) => {
+        costUsd += usd
+        model = by ?? model
+      },
       saveDraft: async (next, dropped) => {
         draft = next
         await save({ draft, dropped_lines: dropped, model })
@@ -172,14 +187,20 @@ export async function runWriteUp<C>(
       draft = null
       throw new StudyReadError(NOTHING_BACKED_UP)
     }
-    await save({
-      status: "ready",
-      content: done.content,
-      draft: null,
-      error: null,
-      dropped_lines: done.dropped,
-      generated_at: new Date().toISOString(),
-    })
+    try {
+      await save({
+        status: "ready",
+        content: done.content,
+        draft: null,
+        error: null,
+        dropped_lines: done.dropped,
+        generated_at: new Date().toISOString(),
+      })
+    } catch (err) {
+      if (err instanceof Replaced) await done.settled?.(false)
+      throw err
+    }
+    await done.settled?.(true)
     return "ready"
   } catch (err) {
     if (err instanceof Replaced) return "skipped"
@@ -199,4 +220,36 @@ export async function runWriteUp<C>(
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** A run of a kind that is written, line by line, from the course's passages. */
+export function runWriteUp<C>(
+  supabase: SupabaseClient,
+  run: StudyRun,
+  { kind, failed, compose }: WriteUp<C>,
+  limitMs?: number,
+): Promise<WriteUpOutcome> {
+  const { businessId, outputId } = run
+  const fromPassages: Output<C, C>["compose"] = async ({ courseId, earlier, signal, spend, saveDraft }) => {
+    const unread_files = await countUnreadFiles(supabase, businessId, courseId)
+    const passages = await loadPassages(supabase, { businessId, courseId })
+    if (!passages.length) throw new StudyReadError(NOTHING_READ)
+    return compose({
+      earlier,
+      passages,
+      modules: byModule(passages),
+      unread_files,
+      write: async (name, from) => {
+        signal.throwIfAborted()
+        const out = await writeCitedLines({ ...from, signal })
+        spend(out.costUsd, out.model)
+        // Counts only: the words of a course never go in the log.
+        const counts = Object.entries(out.dropped).map(([reason, n]) => `${reason} ${n}`)
+        console.log(`[study] ${kind} ${outputId}, ${name}: kept ${linesIn(out).length}, left out: ${counts.join(", ")}`)
+        return { sections: out.sections, dropped: sum(out.dropped) }
+      },
+      saveDraft,
+    })
+  }
+  return runOutput(supabase, run, { kind, failed, compose: fromPassages }, limitMs)
 }
