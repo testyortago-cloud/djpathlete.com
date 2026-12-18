@@ -290,10 +290,10 @@ describe("writeCitedLines", () => {
   })
 
   it("adds the earlier check's cost too when a later check fails", async () => {
-    const many = Array.from({ length: 16 }, (_, i) => ({ text: `Line ${i}.`, cites: ["P1"] }))
+    const many = Array.from({ length: 6 }, (_, i) => ({ text: `Line ${i}.`, cites: ["P1"] }))
     createMock
       .mockResolvedValueOnce(reply({ key_ideas: many, tests: [] }, { usage: { cost: 0.04 } }))
-      .mockResolvedValueOnce(reply(verdicts(...Array(15).fill(true)), { usage: { cost: 0.002 } }))
+      .mockResolvedValueOnce(reply(verdicts(...Array(5).fill(true)), { usage: { cost: 0.002 } }))
       .mockRejectedValueOnce(new Error("socket closed"))
     const err = await writeCitedLines(args()).catch((e) => e)
     expect(err.costUsd).toBeCloseTo(0.042, 10)

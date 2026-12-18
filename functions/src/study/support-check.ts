@@ -6,7 +6,8 @@ import { toOpenRouterModel } from "../ai/openrouter.js"
 import { addCost, askStudyModel, HAIKU_PRICE, insideBlock, parseJsonObject } from "./ask-model.js"
 import type { CitedLine, DroppedLine } from "./citations.js"
 
-export const SUPPORT_BATCH_SIZE = 15
+/** Small, so that an answer that cannot be trusted costs few lines. Calls go one after another: each takes about 2 s. */
+export const SUPPORT_BATCH_SIZE = 5
 
 const SYSTEM = `You check lines written from a sports-rehab course against the course itself.
 Each numbered line comes with the passages it names as its sources. For each line, answer one question: do those passages say this?
@@ -113,6 +114,10 @@ export async function checkSupport(
     costUsd += answer.costUsd
     const verdicts = readVerdicts(answer.content, batch.length)
     if (!verdicts) console.warn(`[study] support check of ${batch.length} lines could not be trusted; all dropped`)
+    else if (verdicts.size < batch.length) {
+      const missing = batch.length - verdicts.size
+      console.warn(`[study] support check gave no verdict for ${missing} of ${batch.length} lines; those were dropped`)
+    }
     batch.forEach((line, j) => {
       if (verdicts?.get(j + 1)) supported.add(line)
     })

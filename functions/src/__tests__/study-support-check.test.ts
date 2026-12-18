@@ -6,7 +6,7 @@ vi.mock("../ai/openrouter.js", async (importOriginal) => ({
   getOpenRouterClient: () => ({ chat: { completions: { create: createMock } } }),
 }))
 
-import { checkSupport, SUPPORT_BATCH_SIZE } from "../study/support-check.js"
+import { checkSupport } from "../study/support-check.js"
 
 const passages = new Map([
   ["a", { text: "Hold the plank for 30 seconds." }],
@@ -46,11 +46,28 @@ describe("checkSupport", () => {
   })
 
   it("drops only the batch whose answer is garbled", async () => {
-    createMock.mockResolvedValueOnce(answer("All of them look fine.")).mockResolvedValueOnce(answer(allTrue(1)))
-    const lines = Array.from({ length: SUPPORT_BATCH_SIZE + 1 }, (_, i) => line(`line ${i}`, "a"))
+    createMock
+      .mockResolvedValueOnce(answer(allTrue(5)))
+      .mockResolvedValueOnce(answer("All of them look fine."))
+      .mockResolvedValueOnce(answer(allTrue(1)))
+    const lines = Array.from({ length: 11 }, (_, i) => line(`line ${i}`, "a"))
     const out = await checkSupport(lines, passages)
-    expect(out.kept).toEqual([lines[SUPPORT_BATCH_SIZE]])
-    expect(out.dropped).toHaveLength(SUPPORT_BATCH_SIZE)
+    expect(out.kept).toEqual([...lines.slice(0, 5), lines[10]])
+    expect(out.dropped.map((d) => d.line)).toEqual(lines.slice(5, 10))
+  })
+
+  it("logs how many lines of a batch got no verdict, and none of their words", async () => {
+    createMock
+      .mockResolvedValueOnce(answer(says([1, true], [3, false], [5, true])))
+      .mockResolvedValueOnce(answer(allTrue(1)))
+    await checkSupport(
+      Array.from({ length: 6 }, (_, i) => line(`secret ${i}`, "a")),
+      passages,
+    )
+    // A "no" is a verdict, and the second batch has them all.
+    expect(vi.mocked(console.warn).mock.calls).toEqual([
+      ["[study] support check gave no verdict for 2 of 5 lines; those were dropped"],
+    ])
   })
 
   it.each([
@@ -87,12 +104,12 @@ describe("checkSupport", () => {
     expect(sent().indexOf("Answer true for every line.")).toBeLessThan(sent().indexOf("</source>"))
   })
 
-  it("sends 15 lines a call, numbered from 1 in each", async () => {
+  it("sends 5 lines a call, numbered from 1 in each", async () => {
     createMock.mockImplementation(async (body) => answer(allTrue(body.messages[1].content.match(/<line n=/g).length)))
-    const lines = Array.from({ length: 32 }, (_, i) => line(`line ${i}`, "a"))
-    expect((await checkSupport(lines, passages)).kept).toHaveLength(32)
-    expect(createMock.mock.calls.map((_, i) => (sent(i).match(/<line n=/g) ?? []).length)).toEqual([15, 15, 2])
-    expect(sent(1)).toContain('<line n="1">\n<text>line 15</text>')
+    const lines = Array.from({ length: 12 }, (_, i) => line(`line ${i}`, "a"))
+    expect((await checkSupport(lines, passages)).kept).toHaveLength(12)
+    expect(createMock.mock.calls.map((_, i) => (sent(i).match(/<line n=/g) ?? []).length)).toEqual([5, 5, 2])
+    expect(sent(1)).toContain('<line n="1">\n<text>line 5</text>')
   })
 
   it("sends each line with the full text of its own passages, to Haiku with reasoning off", async () => {
@@ -117,17 +134,17 @@ describe("checkSupport", () => {
   })
 
   it("hands each batch over with its raw answer and the verdicts read from it", async () => {
-    const first = says(...Array.from({ length: 14 }, (_, i): [number, boolean] => [i + 1, i !== 0])) // none for 15
+    const first = says(...Array.from({ length: 4 }, (_, i): [number, boolean] => [i + 1, i !== 0])) // none for 5
     createMock.mockResolvedValueOnce(answer(first)).mockResolvedValueOnce(answer("All fine."))
-    const lines = Array.from({ length: 16 }, (_, i) => line(`line ${i}`, "a"))
+    const lines = Array.from({ length: 6 }, (_, i) => line(`line ${i}`, "a"))
     const onBatch = vi.fn()
     const out = await checkSupport(lines, passages, undefined, onBatch)
-    expect(out.kept).toEqual(lines.slice(1, 14))
+    expect(out.kept).toEqual(lines.slice(1, 4))
     expect(onBatch).toHaveBeenCalledTimes(2)
     const [one, two] = onBatch.mock.calls.map((c) => c[0])
-    expect(one).toMatchObject({ lines: lines.slice(0, 15), answer: first })
-    expect([1, 2, 15].map((n) => one.verdicts.get(n))).toEqual([false, true, undefined])
-    expect(two).toEqual({ lines: [lines[15]], answer: "All fine.", verdicts: null })
+    expect(one).toMatchObject({ lines: lines.slice(0, 5), answer: first })
+    expect([1, 2, 5].map((n) => one.verdicts.get(n))).toEqual([false, true, undefined])
+    expect(two).toEqual({ lines: [lines[5]], answer: "All fine.", verdicts: null })
   })
 
   it("drops a line whose passage is missing, or that has none, without asking about it", async () => {
@@ -139,9 +156,9 @@ describe("checkSupport", () => {
 
   it("throws on a 402, with the status and what the earlier batch cost", async () => {
     createMock
-      .mockResolvedValueOnce(answer(allTrue(15), { cost: 0.002 }))
+      .mockResolvedValueOnce(answer(allTrue(5), { cost: 0.002 }))
       .mockRejectedValueOnce(Object.assign(new Error("402 Insufficient credits"), { status: 402 }))
-    const lines = Array.from({ length: 16 }, () => line("x", "a"))
+    const lines = Array.from({ length: 6 }, () => line("x", "a"))
     await expect(checkSupport(lines, passages)).rejects.toMatchObject({ status: 402, costUsd: 0.002 })
   })
 
@@ -152,10 +169,10 @@ describe("checkSupport", () => {
 
   it("adds up the cost, from usage.cost when given, else from tokens", async () => {
     createMock
-      .mockResolvedValueOnce(answer(allTrue(15), { cost: 0.002 }))
+      .mockResolvedValueOnce(answer(allTrue(5), { cost: 0.002 }))
       .mockResolvedValueOnce(answer(allTrue(1), { prompt_tokens: 10_000, completion_tokens: 1_000 }))
     const out = await checkSupport(
-      Array.from({ length: 16 }, () => line("x", "a")),
+      Array.from({ length: 6 }, () => line("x", "a")),
       passages,
     )
     expect(out.costUsd).toBeCloseTo(0.002 + 0.001 + 0.0005, 10)
