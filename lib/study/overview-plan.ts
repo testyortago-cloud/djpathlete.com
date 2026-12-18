@@ -5,7 +5,7 @@ import { listStudyFiles, type StudyFile } from "@/lib/db/study-files"
 import { listStudyLessonsForCourse } from "@/lib/db/study-lessons"
 import { listStudyModules } from "@/lib/db/study-modules"
 import { listStudyPassageTexts } from "@/lib/db/study-chunks"
-import { estimateGenerationCost } from "@/lib/study/estimate"
+import { costLabel, estimateGenerationCost } from "@/lib/study/estimate"
 import { createServiceRoleClient } from "@/lib/supabase"
 
 export type WrittenSection = { key: string; lines: { text: string; cites: string[] }[] }
@@ -33,6 +33,8 @@ export interface OverviewPart {
   module_id: string | null
   source_hash: string
   words: number
+  /** The words of its longest passage. */
+  longest: number
 }
 
 type Sortable = string | number
@@ -104,6 +106,12 @@ export async function loadCoursePassages(businessId: string, courseId: string) {
 export const countWords = (passages: { text: string }[]) =>
   passages.reduce((n, p) => n + p.text.split(/\s+/).filter(Boolean).length, 0)
 
+/** What a part's cost goes by. */
+export const sizeOf = (passages: { text: string }[]) => ({
+  words: countWords(passages),
+  longest: Math.max(...passages.map((p) => countWords([p]))),
+})
+
 export async function loadOverviewPlan(
   businessId: string,
   courseId: string,
@@ -113,13 +121,11 @@ export async function loadOverviewPlan(
     parts: modules.map(({ module_id, source_hash, passages }) => ({
       module_id,
       source_hash,
-      words: countWords(passages),
+      ...sizeOf(passages),
     })),
     unreadFiles,
   }
 }
-
-const wordsIn = (parts: OverviewPart[]) => parts.reduce((n, p) => n + p.words, 0)
 
 /**
  * Output tokens allowed for, thinking included. A module of 23 lines used about 5,000, going by its cost
@@ -140,9 +146,16 @@ export function estimateOverview(parts: OverviewPart[], draft: OverviewContent |
   const left = parts.filter(
     (p) => !draft?.modules.some((m) => m.module_id === p.module_id && m.source_hash === p.source_hash),
   )
-  return estimateGenerationCost({
-    passageWords: wordsIn(left) + wordsIn(parts),
-    outputTokens: left.length * MODULE_TOKENS + COURSE_TOKENS,
-    lines: left.length * MODULE_LINES + COURSE_LINES,
+  const course = estimateGenerationCost({
+    words: parts.reduce((n, p) => n + p.words, 0),
+    longest: Math.max(0, ...parts.map((p) => p.longest)),
+    outputTokens: COURSE_TOKENS,
+    lines: COURSE_LINES,
   })
+  const usd = left.reduce(
+    (n, { words, longest }) =>
+      n + estimateGenerationCost({ words, longest, outputTokens: MODULE_TOKENS, lines: MODULE_LINES }),
+    course,
+  )
+  return { usd, label: costLabel(usd) }
 }

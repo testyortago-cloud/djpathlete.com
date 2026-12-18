@@ -147,12 +147,12 @@ describe("the sections", () => {
 
 describe("making the page", () => {
   it("shows the cost first, then starts it with that cost", async () => {
-    const cost = { estimate: { usd: 0.25, label: "about $0.25" }, unreadFiles: 1, resumes: false }
+    const cost = { estimate: { usd: 0.25, label: "up to about $0.25" }, unreadFiles: 1, resumes: false }
     const calls = stubFetch((m) => new Response(JSON.stringify(m === "GET" ? cost : {})))
     show(null)
     press("Make page")
     const dialog = within(screen.getByRole("dialog", { name: "Make page" }))
-    await dialog.findByText("This will cost about $0.25.")
+    await dialog.findByText("This will cost up to about $0.25.")
     press("Make page", dialog)
     await waitFor(() => expect(refresh).toHaveBeenCalled())
     expect(calls).toEqual([

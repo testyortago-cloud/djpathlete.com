@@ -49,14 +49,14 @@ const START_FAILED = "We couldn't start writing this. Press Try again."
 const NOTHING_READ = "None of this course's files have been read yet."
 const PLAN = {
   parts: [
-    { module_id: "m1", source_hash: "h1", words: 10_000 },
-    { module_id: "m2", source_hash: "h2", words: 10_000 },
+    { module_id: "m1", source_hash: "h1", words: 10_000, longest: 400 },
+    { module_id: "m2", source_hash: "h2", words: 10_000, longest: 400 },
   ],
   unreadFiles: 6,
 }
 /** What PLAN costs from nothing, and with module 1 already written. */
-const FULL = 0.6032
-const LEFT = 0.3846
+const FULL = 0.70752
+const LEFT = 0.46336
 const GO = { kind: "overview", confirm: true, mode: "new", shownUsd: FULL }
 const DRAFT = { modules: [{ module_id: "m1", source_hash: "h1" }], course: null, unread_files: 0 }
 const RESUME = { ...GO, mode: "resume", shownUsd: LEFT }
@@ -91,7 +91,7 @@ describe("GET /courses/[id]/generate", () => {
     const res = await get()
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({
-      estimate: { usd: expect.closeTo(FULL, 10), label: "about $0.61" },
+      estimate: { usd: expect.closeTo(FULL, 10), label: "up to about $0.71" },
       unreadFiles: 6,
       resumes: false,
     })
@@ -267,8 +267,9 @@ describe("the report, through the same route", () => {
   const word = "word ".repeat(1_000)
   const passage = (id: string) => ({ id: `${id}-0`, file_id: id, position: 0, text: word })
   const done = { modules: [{ chapters: [{ source_hash: sourceHash(["f1-0"]) }] }], unread_files: 0 }
-  // Two chapters of 1,000 words: 1,350 tokens read and 6,300 written (44 lines of 75, and 3,000), each.
-  const EACH = 0.0027 + 0.063 + 0.0108 + 0.0396
+  // Two chapters of one passage of 1,000 words: 2,700 tokens read and 6,300 written (44 lines of 75, and 3,000), each.
+  // Each line is checked with that passage: 44 x (2,950 x $2/M + 40 x $10/M).
+  const EACH = 0.0054 + 0.063 + 0.2772
   const REPORT = { kind: "report", confirm: true, mode: "new", shownUsd: 2 * EACH }
   beforeEach(() => {
     const files = ["f1", "f2"].map((id) => ({ id, kind: "pdf", lesson_id: null }))
@@ -279,7 +280,7 @@ describe("the report, through the same route", () => {
   it("GET shows its own cost, from its own row", async () => {
     const res = await get("?kind=report")
     expect(await res.json()).toEqual({
-      estimate: { usd: expect.closeTo(2 * EACH, 10), label: "about $0.24" },
+      estimate: { usd: expect.closeTo(2 * EACH, 10), label: "up to about $0.70" },
       unreadFiles: 1,
       resumes: false,
     })
@@ -337,7 +338,7 @@ describe("the audio, through the same route", () => {
     const body = await (await get("?kind=audio")).json()
     // 10 lines, and 121 words at 120 a minute.
     expect(body).toEqual({
-      estimate: { usd: expect.closeTo(10 * 0.00335 + (121 / 120) * 0.0136, 10), label: "about $0.05" },
+      estimate: { usd: expect.closeTo(10 * 0.00335 + (121 / 120) * 0.0136, 10), label: "up to about $0.05" },
       unreadFiles: 0,
       resumes: false,
     })

@@ -108,7 +108,7 @@ async function costShots(page, block, make) {
     title: "The cost is shown before anything is spent",
     subtitle: "Worked out from this course's own files.",
     markers: [
-      await markerOn(cost, "About what this course's overview will cost.", { before: true }),
+      await markerOn(cost, "The most this course's overview should cost.", { before: true }),
       await markerOn(dialog.getByText(/not been read yet/), "Files that will be missing from it.", { before: true }),
       await markerOn(dialog.getByRole("button", { name: "Make overview" }), "Only this button starts it."),
     ],

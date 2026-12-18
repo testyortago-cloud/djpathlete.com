@@ -115,7 +115,7 @@ describe("estimateTopic", () => {
   it("counts both calls and the checks", () => {
     expect(estimateTopic(plan, null)).toEqual({
       usd: expect.closeTo(FIRST + SECOND + CHECKS, 10),
-      label: "about $0.53",
+      label: "up to about $0.53",
     })
   })
   it("one course has no second call", () => {

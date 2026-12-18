@@ -19,8 +19,8 @@ import { MAX_TOKENS, MODULE_INSTRUCTION, MODULE_SECTIONS, sourceHash } from "../
 import { loadPassages, type LoadedPassage } from "../functions/src/study/load-passages"
 import { SUPPORT_BATCH_SIZE, type CheckedBatch } from "../functions/src/study/support-check"
 import { checkWrittenLines, writeCitedLines, type CheckedLines } from "../functions/src/study/write-cited"
-import { checkCost, CHECKED_TOKENS_PER_WORD, costLabel, estimateGenerationCost } from "../lib/study/estimate"
-import { MODULE_LINES, MODULE_TOKENS } from "../lib/study/overview-plan"
+import { checkCost, costLabel, estimateGenerationCost, TOKENS_PER_WORD } from "../lib/study/estimate"
+import { MODULE_LINES, MODULE_TOKENS, sizeOf } from "../lib/study/overview-plan"
 import { devCloneDb } from "./lib/study-dev-clone"
 
 const savedLines = z.object({
@@ -42,7 +42,7 @@ function estimateCheck({ sections }: SavedLines, passages: LoadedPassage[]): num
   const wordsOf = new Map(passages.map((p) => [p.id, words(p.text)]))
   const lines = sections.flatMap((s) => s.lines)
   const sent = lines.reduce((n, l) => n + words(l.text) + l.cites.reduce((m, id) => m + (wordsOf.get(id) ?? 0), 0), 0)
-  return checkCost(lines.length, sent * CHECKED_TOKENS_PER_WORD)
+  return checkCost(lines.length, sent * TOKENS_PER_WORD)
 }
 
 const fenced = (text: string) => `~~~text\n${text.replaceAll("~~~", "~ ~ ~")}\n~~~`
@@ -129,7 +129,7 @@ export async function main(argv: string[]) {
 
   const usd = saved
     ? estimateCheck(saved, passages)
-    : estimateGenerationCost({ passageWords: wordsIn(passages), outputTokens: MODULE_TOKENS, lines: MODULE_LINES }).usd
+    : estimateGenerationCost({ ...sizeOf(passages), outputTokens: MODULE_TOKENS, lines: MODULE_LINES })
   const name = `${title}: ${passages[0].module_title}`
   console.log(`[study:check-lines] ${name}`)
   console.log(`  ${passages.length} passages, ${wordsIn(passages)} words`)

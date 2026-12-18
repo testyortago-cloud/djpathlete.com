@@ -3,12 +3,12 @@
 import type { StudyFile } from "@/lib/db/study-files"
 import type { StudyOutput, WriteUpKind } from "@/lib/db/study-outputs"
 import { estimateAudio, loadAudioPlan, type AudioDraft } from "@/lib/study/audio-plan"
-import { estimateGenerationCost } from "@/lib/study/estimate"
+import { costLabel, estimateGenerationCost } from "@/lib/study/estimate"
 import {
-  countWords,
   estimateOverview,
   loadCoursePassages,
   loadOverviewPlan,
+  sizeOf,
   sourceHash,
   type OverviewContent,
   type WrittenSection,
@@ -41,6 +41,8 @@ export interface ReportPart {
   file_ids: string[]
   source_hash: string
   words: number
+  /** The words of its longest passage. */
+  longest: number
 }
 
 /** TWIN of teachingLines in functions/src/study/generate-report.ts. */
@@ -69,7 +71,7 @@ export function groupChapters(
   return groups.map((own) => ({
     file_ids: [...new Set(own.map((p) => p.file_id))],
     source_hash: sourceHash(own.map((p) => p.id)),
-    words: countWords(own),
+    ...sizeOf(own),
   }))
 }
 
@@ -95,12 +97,13 @@ const TOKENS_PER_LINE = 75
 export function estimateReport(parts: ReportPart[], draft: ReportContent | null): { usd: number; label: string } {
   const written = new Set(draft?.modules.flatMap((m) => m.chapters).map((c) => c.source_hash))
   const left = parts.filter((p) => !written.has(p.source_hash))
-  const lines = left.reduce((n, p) => n + teachingLines(p.words) + LIST_LINES, 0)
-  return estimateGenerationCost({
-    passageWords: left.reduce((n, p) => n + p.words, 0),
-    outputTokens: left.length * TOKENS_PER_CHAPTER + lines * TOKENS_PER_LINE,
-    lines,
-  })
+  const usd = left.reduce((n, { words, longest }) => {
+    const lines = teachingLines(words) + LIST_LINES
+    return (
+      n + estimateGenerationCost({ words, longest, outputTokens: TOKENS_PER_CHAPTER + lines * TOKENS_PER_LINE, lines })
+    )
+  }, 0)
+  return { usd, label: costLabel(usd) }
 }
 
 /** `estimate` takes the draft to carry on from, or null for everything. */

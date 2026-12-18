@@ -50,7 +50,7 @@ function stubFetch(cost: object, postReply: Response = new Response("{}")) {
   })
   return calls
 }
-const COST = { estimate: { usd: 0.08, label: "about $0.08" }, unreadFiles: 6, resumes: false }
+const COST = { estimate: { usd: 0.08, label: "up to about $0.08" }, unreadFiles: 6, resumes: false }
 const press = (name: string, within_: { getByRole: typeof screen.getByRole } = screen) =>
   fireEvent.click(within_.getByRole("button", { name }))
 
@@ -70,7 +70,7 @@ describe("CourseOverview", () => {
     const dialog = within(screen.getByRole("dialog"))
     expect(dialog.getByText("Working out the cost…")).toBeTruthy()
     expect(dialog.getByRole("button", { name: "Make overview" })).toHaveProperty("disabled", true)
-    await dialog.findByText("This will cost about $0.08.")
+    await dialog.findByText("This will cost up to about $0.08.")
     expect(dialog.getByText("6 files have not been read yet, so they will not be in it.")).toBeTruthy()
     expect(calls).toEqual([{ method: "GET", url: `${URL}?kind=overview`, body: undefined }])
 
@@ -97,7 +97,7 @@ describe("CourseOverview", () => {
     stubFetch({ ...COST, unreadFiles: 0 })
     show(null)
     press("Make overview")
-    await screen.findByText("This will cost about $0.08.")
+    await screen.findByText("This will cost up to about $0.08.")
     expect(screen.queryByText(/not been read yet/)).toBeNull()
   })
 
@@ -114,7 +114,7 @@ describe("CourseOverview", () => {
     stubFetch(COST, new Response(JSON.stringify({ error: "Already being written." }), { status: 409 }))
     show(null)
     press("Make overview")
-    await screen.findByText("This will cost about $0.08.")
+    await screen.findByText("This will cost up to about $0.08.")
     press("Make overview", within(screen.getByRole("dialog")))
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("Already being written."))
     expect(refresh).toHaveBeenCalled()
@@ -123,14 +123,14 @@ describe("CourseOverview", () => {
 
   it("a cost that went up stays in the dialog, shown afresh, and needs another press", async () => {
     const error = "The cost has changed. Please check it again."
-    const now = { error, estimate: { usd: 0.2, label: "about $0.20" }, unreadFiles: 2, resumes: false }
+    const now = { error, estimate: { usd: 0.2, label: "up to about $0.20" }, unreadFiles: 2, resumes: false }
     const calls = stubFetch(COST, new Response(JSON.stringify(now), { status: 409 }))
     show(null)
     press("Make overview")
     const dialog = within(screen.getByRole("dialog"))
-    await dialog.findByText("This will cost about $0.08.")
+    await dialog.findByText("This will cost up to about $0.08.")
     press("Make overview", dialog)
-    await dialog.findByText("This will cost about $0.20.")
+    await dialog.findByText("This will cost up to about $0.20.")
     expect(dialog.getByRole("alert").textContent).toBe(error)
     expect(dialog.getByText(/^2 files have not been read yet/)).toBeTruthy()
     expect(calls.map((c) => c.method)).toEqual(["GET", "POST"])
@@ -159,7 +159,7 @@ describe("CourseOverview", () => {
     expect(screen.getByRole("alert").textContent).toBe("The AI balance is empty.")
     press("Try again")
     const dialog = within(await screen.findByRole("dialog"))
-    await dialog.findByText("This will cost about $0.08.")
+    await dialog.findByText("This will cost up to about $0.08.")
     press("Make overview", dialog)
     await waitFor(() =>
       expect(calls.at(-1)).toMatchObject({ method: "POST", body: { mode: "resume", shownUsd: 0.08 } }),
@@ -392,7 +392,7 @@ describe("when the files have changed since it was made", () => {
     const text = document.body.textContent ?? ""
     expect(text.indexOf("Course point.")).toBeGreaterThan(text.indexOf(NOTICE))
     press("Make again")
-    await within(screen.getByRole("dialog")).findByText("This will cost about $0.08.")
+    await within(screen.getByRole("dialog")).findByText("This will cost up to about $0.08.")
     expect(calls.map((c) => c.method)).toEqual(["GET"])
   })
 
@@ -472,7 +472,7 @@ describe("the Report tab", () => {
     expect(showReport(null).textContent).toContain("A longer write-up of every file")
     press("Make report")
     const dialog = within(screen.getByRole("dialog", { name: "Make report" }))
-    await dialog.findByText("This will cost about $0.08.")
+    await dialog.findByText("This will cost up to about $0.08.")
     press("Make report", dialog)
     await waitFor(() => expect(refresh).toHaveBeenCalled())
     expect(calls).toEqual([
@@ -559,7 +559,7 @@ describe("the Listen tab", () => {
     open("Listen")
     press("Make audio")
     const dialog = within(screen.getByRole("dialog", { name: "Make audio" }))
-    await dialog.findByText("This will cost about $0.08.")
+    await dialog.findByText("This will cost up to about $0.08.")
     press("Make audio", dialog)
     await waitFor(() => expect(refresh).toHaveBeenCalled())
     expect(calls).toEqual([

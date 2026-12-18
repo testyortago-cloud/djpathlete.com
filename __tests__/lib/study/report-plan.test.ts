@@ -12,7 +12,7 @@ import {
   teachingLines,
   type ReportContent,
 } from "@/lib/study/report-plan"
-import { loadOverviewPlan } from "@/lib/study/overview-plan"
+import { countWords, loadOverviewPlan } from "@/lib/study/overview-plan"
 import {
   groupChapters,
   RULE_LINES,
@@ -35,9 +35,12 @@ describe("loadReportPlan", () => {
     for (const p of await loadPassages(client as never, { businessId: BIZ, courseId: "c1" })) {
       modules.set(p.module_id, [...(modules.get(p.module_id) ?? []), p])
     }
-    return [...modules.values()]
-      .flatMap(groupChapters)
-      .map(({ file_ids, source_hash, words }) => ({ file_ids, source_hash, words }))
+    return [...modules.values()].flatMap(groupChapters).map(({ file_ids, source_hash, words, passages }) => ({
+      file_ids,
+      source_hash,
+      words,
+      longest: Math.max(...passages.map((p) => countWords([p]))),
+    }))
   }
 
   it("has exactly the chapters the writer makes, so the cost is for what is really written", async () => {
@@ -58,22 +61,23 @@ describe("loadReportPlan", () => {
 
 describe("estimateReport", () => {
   const parts = [
-    { file_ids: ["f1"], source_hash: "h1", words: 1_000 },
-    { file_ids: ["f2"], source_hash: "h2", words: 10_000 },
+    { file_ids: ["f1"], source_hash: "h1", words: 1_000, longest: 250 },
+    { file_ids: ["f2"], source_hash: "h2", words: 10_000, longest: 400 },
   ]
   const draft = (source_hash: string) =>
     ({ modules: [{ chapters: [{ source_hash }] }], unread_files: 0 }) as unknown as ReportContent
 
   it("allows for every line each chapter may have, by its length, and for starting each chapter", () => {
-    // 11,000 words = 14,850 tokens read. Lines: 20 + 24 and 40 + 24 = 108, at 75 tokens, and 3,000 a chapter = 14,100.
-    // Writing: 0.0297 + 0.141. Checking: 59,400 x $2/M, the passages twice over at 2.7 tokens a word, and 108 x 0.0009.
-    expect(estimateReport(parts, null).usd).toBeCloseTo(0.3867, 10)
+    // 11,000 words = 29,700 tokens read. Lines: 20 + 24 and 40 + 24 = 108, at 75 tokens, and 3,000 a chapter = 14,100.
+    // Writing: 0.0594 + 0.141. Checking, each line with its chapter's longest passage, 675 and 1,080 tokens:
+    // 44 x 0.00225 + 64 x 0.00306 = 0.29484.
+    expect(estimateReport(parts, null).usd).toBeCloseTo(0.49524, 10)
   })
 
   it("leaves out a chapter the draft already has, unless its passages changed", () => {
-    // 10,000 words = 13,500 tokens, 64 lines = 7,800 tokens: 0.027 + 0.078, and 0.108 + 0.0576 for the check.
-    expect(estimateReport(parts, draft("h1")).usd).toBeCloseTo(0.2706, 10)
-    expect(estimateReport(parts, draft("old")).usd).toBeCloseTo(0.3867, 10)
+    // 10,000 words = 27,000 tokens, 64 lines = 7,800 tokens: 0.054 + 0.078, and 64 x 0.00306 for the check.
+    expect(estimateReport(parts, draft("h1")).usd).toBeCloseTo(0.32784, 10)
+    expect(estimateReport(parts, draft("old")).usd).toBeCloseTo(0.49524, 10)
   })
 
   it("the writer has the same limits", () => {
@@ -81,10 +85,25 @@ describe("estimateReport", () => {
     expect(LIST_LINES).toBe(TEST_LINES + RULE_LINES)
   })
 
+  it.each([
+    ["one dense page, all that Try again has left", 340, 2_400, 340, 2_400],
+    ["a long page among many title slides", 3_040, 18_600, 280, 1_760],
+  ])("is not under the worst there can be for %s: every line allowed, with the longest passage", (_n, ...sizes) => {
+    const [words, chars, longest, longestChars] = sizes
+    // Going by the real model: a token is 2.2 characters at the least, a line takes 210 tokens more to check and 16 to
+    // answer, the writer's own text is 1,500, and a line takes 70 to write, thinking included.
+    const lines = teachingLines(words) + LIST_LINES
+    const read = chars / 2.2 + 1_500 + lines * (longestChars / 2.2 + 210)
+    const worst = (read * 2 + lines * (70 + 16) * 10) / 1e6
+    const left = [...parts, { file_ids: ["f3"], source_hash: "h3", words, longest }]
+    const done = { modules: [{ chapters: parts }], unread_files: 0 } as unknown as ReportContent
+    expect(estimateReport(left, done).usd).toBeGreaterThan(worst)
+  })
+
   it("leaves room for what real runs used", () => {
     const course = (words: number[]) =>
       estimateReport(
-        words.map((w, i) => ({ file_ids: [`f${i}`], source_hash: `h${i}`, words: w })),
+        words.map((w, i) => ({ file_ids: [`f${i}`], source_hash: `h${i}`, words: w, longest: 400 })),
         null,
       ).usd
     // 18 December 2026, the dev course's 8 chapters: the writing cost up to $0.2563, and

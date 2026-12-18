@@ -105,7 +105,7 @@ describe("study-check-lines", () => {
 
   it("without --spend prints the estimate, calls no model and writes no file", async () => {
     await main([...MODULE, "--out", out])
-    expect(logged.join("\n")).toMatch(/2 passages, 8 words[\s\S]*writing and checking: about \$0\.\d\d/)
+    expect(logged.join("\n")).toMatch(/2 passages, 8 words[\s\S]*writing and checking: up to about \$0\.\d\d/)
     expect(ask).not.toHaveBeenCalled()
     expect(files()).toEqual([])
   })

@@ -1,34 +1,26 @@
 import { describe, it, expect } from "vitest"
 import {
   checkCost,
-  CHECKED_TOKENS_PER_WORD,
   costLabel,
   costsMore,
   estimateGenerationCost,
   MOST_PASSAGE_TOKENS,
   PRICES_PER_MILLION,
+  TOKENS_PER_WORD,
 } from "@/lib/study/estimate"
 import { HAIKU_PRICE, SONNET_PRICE } from "@/functions/src/study/ask-model"
 import { MAX_PASSAGE_WORDS } from "@/functions/src/study/chunk"
 
 describe("estimateGenerationCost", () => {
   it("matches a worked example, support check included", () => {
-    // 10,000 words = 13,500 tokens, and 3,000 tokens written.
-    // Writing:  13,500 x $2/M = 0.027     + 3,000 x $10/M = 0.030       = 0.057
-    // Checking 60 lines: 10,000 words = 27,000 tokens, twice over: 54,000 x $2/M = 0.108
-    //           60 x (250 x $2/M + 40 x $10/M) = 0.054                  = 0.162
-    const { usd, label } = estimateGenerationCost({ passageWords: 10_000, outputTokens: 3_000, lines: 60 })
-    expect(usd).toBeCloseTo(0.219, 10)
-    expect(label).toBe("about $0.22")
-  })
-
-  it("counts the passages twice over for a write-up of many lines", () => {
-    // 1,000 words = 2,700 tokens, twice = 5,400 x $2/M = 0.0108, and 60 lines = 0.054. Writing: 0.0027 + 0.03.
-    expect(estimateGenerationCost({ passageWords: 1_000, outputTokens: 3_000, lines: 60 }).usd).toBeCloseTo(0.0975, 10)
-  })
-
-  it("says less than a cent for a tiny write-up", () => {
-    expect(estimateGenerationCost({ passageWords: 100, outputTokens: 100, lines: 1 }).label).toBe("less than $0.01")
+    // 10,000 words = 27,000 tokens, and 3,000 tokens written.
+    // Writing:  27,000 x $2/M = 0.054     + 3,000 x $10/M = 0.030       = 0.084
+    // Checking 60 lines, each with the longest passage, 400 words = 1,080 tokens:
+    //           60 x (1,330 x $2/M + 40 x $10/M)                        = 0.1836
+    expect(estimateGenerationCost({ words: 10_000, longest: 400, outputTokens: 3_000, lines: 60 })).toBeCloseTo(
+      0.2676,
+      10,
+    )
   })
 })
 
@@ -38,18 +30,18 @@ it("the check is never shown under what it cost on the real model", () => {
 })
 
 it("allows for the longest passage there can be", () => {
-  expect(MOST_PASSAGE_TOKENS).toBeGreaterThanOrEqual(MAX_PASSAGE_WORDS * CHECKED_TOKENS_PER_WORD)
+  expect(MOST_PASSAGE_TOKENS).toBeGreaterThanOrEqual(MAX_PASSAGE_WORDS * TOKENS_PER_WORD)
 })
 
 describe("costLabel", () => {
   it.each([
     [0.0099, "less than $0.01"],
-    [0.01, "about $0.01"],
-    [0.0201, "about $0.03"],
-    [0.03, "about $0.03"],
+    [0.01, "up to about $0.01"],
+    [0.0201, "up to about $0.03"],
+    [0.03, "up to about $0.03"],
     // 0.07 * 100 is a hair over 7 in floating point; it must not become 8 cents.
-    [0.07, "about $0.07"],
-    [1.291, "about $1.30"],
+    [0.07, "up to about $0.07"],
+    [1.291, "up to about $1.30"],
   ])("%s is %s", (usd, label) => {
     expect(costLabel(usd)).toBe(label)
   })

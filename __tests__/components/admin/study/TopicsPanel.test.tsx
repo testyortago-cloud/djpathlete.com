@@ -147,11 +147,11 @@ describe("keep and remove", () => {
 })
 
 describe("suggesting", () => {
-  const cost = json({ estimate: { usd: 0.02, label: "about $0.02" } })
+  const cost = json({ estimate: { usd: 0.02, label: "up to about $0.02" } })
   async function accept() {
     press("Suggest topics")
     const box = within(screen.getByRole("dialog"))
-    await box.findByText("This will cost about $0.02.")
+    await box.findByText("This will cost up to about $0.02.")
     press("Suggest topics", box)
   }
 
@@ -160,7 +160,7 @@ describe("suggesting", () => {
     show([])
     press("Suggest topics")
     const box = within(screen.getByRole("dialog"))
-    await box.findByText("This will cost about $0.02.")
+    await box.findByText("This will cost up to about $0.02.")
     expect(calls).toEqual([{ method: "GET", url: `${API}/suggest`, body: undefined }])
     press("Suggest topics", box)
     expect(box.getByText(/Reading your courses/)).toBeTruthy()
@@ -187,7 +187,7 @@ describe("suggesting", () => {
     await accept()
     expect((await screen.findByRole("alert")).textContent).toMatch(words)
     press("Try again")
-    expect(await within(screen.getByRole("dialog")).findByText("This will cost about $0.02.")).toBeTruthy()
+    expect(await within(screen.getByRole("dialog")).findByText("This will cost up to about $0.02.")).toBeTruthy()
   })
 
   it("says when there was nothing new", async () => {

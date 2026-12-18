@@ -182,7 +182,7 @@ describe("/topics/suggest", () => {
   it("GET answers the cost, and asks the model nothing", async () => {
     const res = await cost()
     expect(await res.json()).toEqual({
-      estimate: { usd: expect.any(Number), label: expect.stringMatching(/^about \$0\.0\d$/) },
+      estimate: { usd: expect.any(Number), label: expect.stringMatching(/^up to about \$0\.0\d$/) },
     })
     expect(passagesMock).toHaveBeenCalledWith(BIZ)
     expect(listMock).toHaveBeenCalledWith(BIZ)

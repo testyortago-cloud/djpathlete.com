@@ -1,7 +1,7 @@
 // lib/study/estimate.ts — what a Study write-up will cost, shown before anything is generated.
 
-/** Rough tokens in an English word. */
-export const TOKENS_PER_WORD = 1.35
+/** Measured on slides, which are full of numbers, signs and short lines. Prose has about 1.35, so it is set high for that. */
+export const TOKENS_PER_WORD = 2.7
 
 /**
  * OpenRouter list prices in US dollars per million tokens, read 2026-12-18 (anthropic/claude-sonnet-5.5 writes
@@ -13,10 +13,8 @@ export const PRICES_PER_MILLION = {
   haiku: { input: 0.1, output: 0.5 },
 }
 
-/** 400 words (MAX_PASSAGE_WORDS in functions/src/study/chunk.ts) at the rate below. On real write-ups a line cited 100 to 710. */
+/** 400 words (MAX_PASSAGE_WORDS in functions/src/study/chunk.ts) at the rate above. On real write-ups a line cited 100 to 710. */
 export const MOST_PASSAGE_TOKENS = 1_100
-/** Slides are full of numbers, signs and short lines, so they have more tokens a word than prose (2.7 measured). */
-export const CHECKED_TOKENS_PER_WORD = 2.7
 
 /**
  * What checking `lines` lines costs: Sonnet reads the passages each cites, `passageTokens` in all. For the line itself,
@@ -32,31 +30,30 @@ export const checkCost = (lines: number, passageTokens: number) =>
   1_000_000
 
 /**
- * Sonnet reads the passages once and writes `outputTokens`, which must include its thinking as well as the lines. Then
- * each of at most `lines` lines is checked beside the passages it cites: counted as the passages twice over, or as one
- * of the longest there can be for each line when that is less.
+ * One part of a write-up, in dollars. Sonnet reads its `words` once and writes `outputTokens`, which must include its
+ * thinking as well as the lines. Then each of at most `lines` lines is checked beside what it cites, counted as the
+ * part's `longest` passage, in words. Once is enough: on real write-ups a line cites 1.0 to 1.07 passages.
  */
-export function estimateGenerationCost({
-  passageWords,
+export const estimateGenerationCost = ({
+  words,
+  longest,
   outputTokens,
   lines,
 }: {
-  passageWords: number
+  words: number
+  longest: number
   outputTokens: number
   lines: number
-}): { usd: number; label: string } {
-  const { sonnet } = PRICES_PER_MILLION
-  const write = (passageWords * TOKENS_PER_WORD * sonnet.input + outputTokens * sonnet.output) / 1_000_000
-  const cited = Math.min(2 * passageWords * CHECKED_TOKENS_PER_WORD, lines * MOST_PASSAGE_TOKENS)
-  const usd = write + checkCost(lines, cited)
-  return { usd, label: costLabel(usd) }
-}
+}) =>
+  (words * TOKENS_PER_WORD * PRICES_PER_MILLION.sonnet.input + outputTokens * PRICES_PER_MILLION.sonnet.output) /
+    1_000_000 +
+  checkCost(lines, lines * longest * TOKENS_PER_WORD)
 
-/** Rounded up to the cent, never down. */
+/** Rounded up to the cent, never down. "Up to": every cost is set high. "About": see checkCost for what is not counted. */
 export function costLabel(usd: number): string {
   if (usd < 0.01) return "less than $0.01"
   // The tiny step back keeps an exact amount exact: 0.07 * 100 is 7.000000000000001 in floating point.
-  return `about $${(Math.ceil(usd * 100 - 1e-9) / 100).toFixed(2)}`
+  return `up to about $${(Math.ceil(usd * 100 - 1e-9) / 100).toFixed(2)}`
 }
 
 export const COST_CHANGED = "The cost has changed. Please check it again."
