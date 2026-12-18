@@ -202,7 +202,7 @@ function Sections({ page: { courses, says, agree, differ, handsOn, refer } }: { 
                     {sides.map(({ course, ...side }) => (
                       <div key={course.id} className={CARD}>
                         <h4 className="font-semibold text-primary wrap-anywhere">{course.title}</h4>
-                        <PointRow point={side} />
+                        <PointRow points={[side]} />
                       </div>
                     ))}
                   </div>

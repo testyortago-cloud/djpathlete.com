@@ -24,56 +24,88 @@ export function PointList({ points }: { points: Point[] }) {
   return (
     // Safari stops calling a list without bullets a list, unless told.
     <ul role="list" className="space-y-4">
-      {withKeys(points).map(([key, point]) => (
+      {withKeys(byPicture(points)).map(([key, group]) => (
         <li key={key}>
-          <PointRow point={point} />
+          <PointRow points={group} />
         </li>
       ))}
     </ul>
   )
 }
 
+const pictured = (point: Point) => point.sources.find((s) => s.pictureUrl)
+
+/** Points one after another with the same picture go together, so that it is shown once. Their order stays. */
+function byPicture(points: Point[]): Point[][] {
+  const groups: Point[][] = []
+  for (const point of points) {
+    const url = pictured(point)?.pictureUrl
+    const last = groups.at(-1)
+    if (last && url && pictured(last[0])?.pictureUrl === url) last.push(point)
+    else groups.push([point])
+  }
+  return groups
+}
+
 /**
- * Keys made of the point itself, not its place: when a new overview arrives, an open picture must not turn into another
- * point's. A point that is there twice is told apart by counting.
+ * Keys made of the points themselves, not their place: when a new overview arrives, an open picture must not turn into
+ * another point's. What is there twice is told apart by counting.
  */
-function withKeys(points: Point[]): [string, Point][] {
+function withKeys<T>(items: T[]): [string, T][] {
   const seen = new Map<string, number>()
-  return points.map((point) => {
-    const self = JSON.stringify(point)
+  return items.map((item) => {
+    const self = JSON.stringify(item)
     const n = seen.get(self) ?? 0
     seen.set(self, n + 1)
-    return [`${n} ${self}`, point]
+    return [`${n} ${self}`, item]
   })
 }
 
-/** One point: its picture on the left (above, where there is little room), its words and sources beside it. */
-export function PointRow({ point }: { point: Point }) {
-  const source = point.sources.find((s) => s.pictureUrl)
+/** Points of one picture: that on the left (above, where there is little room), and beside it each one's words and sources. */
+export function PointRow({ points }: { points: Point[] }) {
+  const source = pictured(points[0])
   return (
     <div className="@container">
       <div className="flex flex-col gap-3 @md:flex-row @md:gap-4">
-        {source?.pictureUrl && <PointPicture source={source} url={source.pictureUrl} text={point.text} />}
-        <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
-          <p>{point.text}</p>
-          {point.courses && (
-            <ul role="list" aria-label="Courses" className="flex flex-wrap gap-1.5 py-0.5">
-              {point.courses.map((title, i) => (
-                <li key={i} className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-                  {title}
-                </li>
-              ))}
-            </ul>
-          )}
-          <SourceLinks sources={point.sources} />
-        </div>
+        {source?.pictureUrl && (
+          <PointPicture source={source} url={source.pictureUrl} texts={points.map((p) => p.text)} />
+        )}
+        {points.length === 1 ? (
+          <PointWords point={points[0]} />
+        ) : (
+          <ul role="list" className="min-w-0 flex-1 space-y-4">
+            {withKeys(points).map(([key, point]) => (
+              <li key={key}>
+                <PointWords point={point} />
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   )
 }
 
-/** A point's picture, and the same one large in a dialog. Nothing at all when it cannot be loaded. */
-function PointPicture({ source, url, text }: { source: Point["sources"][number]; url: string; text: string }) {
+function PointWords({ point }: { point: Point }) {
+  return (
+    <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
+      <p>{point.text}</p>
+      {point.courses && (
+        <ul role="list" aria-label="Courses" className="flex flex-wrap gap-1.5 py-0.5">
+          {point.courses.map((title, i) => (
+            <li key={i} className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+              {title}
+            </li>
+          ))}
+        </ul>
+      )}
+      <SourceLinks sources={point.sources} />
+    </div>
+  )
+}
+
+/** The picture, and the same one large in a dialog, with the points it is for. Nothing at all when it cannot be loaded. */
+function PointPicture({ source, url, texts }: { source: Point["sources"][number]; url: string; texts: string[] }) {
   const [failed, setFailed] = useState(false)
   if (failed) return null
   return (
@@ -99,7 +131,13 @@ function PointPicture({ source, url, text }: { source: Point["sources"][number];
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader className="text-left">
           <DialogTitle className="pr-6 leading-snug wrap-anywhere">{source.label}</DialogTitle>
-          <DialogDescription className="text-foreground wrap-anywhere">{text}</DialogDescription>
+          <DialogDescription className="space-y-2 text-foreground wrap-anywhere">
+            {texts.map((text, i) => (
+              <span key={i} className="block">
+                {text}
+              </span>
+            ))}
+          </DialogDescription>
         </DialogHeader>
         {/* eslint-disable-next-line @next/next/no-img-element -- as above */}
         <img

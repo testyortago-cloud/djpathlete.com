@@ -112,7 +112,7 @@ try {
       [page.getByRole("link", { name: "All topics" }), "Back to the list of topics.", before],
       [page.getByText("Your files have changed since this was made."), "A course was added after this page was made."],
       [says.getByRole("heading", { level: 3 }).nth(0), "The course these points are from.", before],
-      [says.getByRole("button", { name: /^Enlarge/ }).nth(2), "Press a picture to see it large.", before],
+      [says.getByRole("button", { name: /^Enlarge/ }).nth(1), "Press a picture to see it large.", before],
       [says.getByRole("link").nth(2), "Opens the file at that page.", before],
     ],
   })

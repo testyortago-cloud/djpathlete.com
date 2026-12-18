@@ -281,7 +281,7 @@ describe("the picture beside a point", () => {
 describe("a picture when a new overview arrives", () => {
   const point = (text: string, n: number) => ({
     text,
-    sources: [{ label: `a.pdf, page ${n}`, href: `/f?page=${n}`, pictureUrl: `/p${n}/picture` }],
+    sources: [{ label: `a.pdf, page ${n}`, href: `/f?page=${n}`, pictureUrl: `/p${n}/picture` as string | null }],
   })
   const withPoints = (...lines: ReturnType<typeof point>[]) =>
     view({ finished: { ...finished, course: [{ key: "key_ideas", lines }], modules: [] } })
@@ -310,10 +310,26 @@ describe("a picture when a new overview arrives", () => {
     expect(screen.queryByRole("dialog")).toBeNull()
   })
 
+  it("is shown once for points one after another that share it, each with its own words and source", () => {
+    const also = { text: "Also.", sources: [{ ...first.sources[0], label: "b.pdf, page 9", href: "/g?page=9" }] }
+    const none = { text: "No picture.", sources: [{ label: "notes.docx", href: "/n", pictureUrl: null }] }
+    show(withPoints(first, also, second, first, none, none))
+    // Not joined across another point: the order stays.
+    expect(pictures()).toEqual(["Enlarge: a.pdf, page 1", "Enlarge: a.pdf, page 2", "Enlarge: a.pdf, page 1"])
+    const links = ["a.pdf, page 1", "b.pdf, page 9", "a.pdf, page 2", "a.pdf, page 1", "notes.docx", "notes.docx"]
+    expect(screen.getAllByRole("link").map((l) => l.textContent)).toEqual(links)
+    for (const text of ["First.", "Also."]) {
+      expect(screen.getAllByText(text)[0].closest("li")!.querySelectorAll("a")).toHaveLength(1)
+    }
+    // Enlarged, it has the words of every point it is for.
+    fireEvent.click(screen.getAllByRole("button", { name: "Enlarge: a.pdf, page 1" })[0])
+    expect(screen.getByRole("dialog").textContent).toMatch(/First\..*Also\./)
+  })
+
   it("the same point twice is shown twice", () => {
     const complain = vi.spyOn(console, "error").mockImplementation(() => {})
     show(withPoints(first, first))
-    expect(pictures()).toHaveLength(2)
+    expect(screen.getAllByText("First.")).toHaveLength(2)
     expect(complain).not.toHaveBeenCalled()
     complain.mockRestore()
   })
