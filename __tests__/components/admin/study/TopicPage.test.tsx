@@ -167,8 +167,15 @@ describe("making the page", () => {
     expect(screen.getByRole("status").textContent).toContain("Writing this page.")
     expect(screen.getByText("One says.")).toBeTruthy()
     expect(screen.getByText("Checked by you on 18 December 2026")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
     act(() => void vi.advanceTimersByTime(5000))
     expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("cannot be marked as checked while it is made again", () => {
+    show(view({}, { state: "writing" }))
+    expect(screen.getByText("Not checked yet")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Mark as checked" })).toBeNull()
   })
 
   it("after that failed they stay too, under the reason and Try again", () => {
@@ -177,6 +184,7 @@ describe("making the page", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy()
     expect(screen.getByText("One says.")).toBeTruthy()
     expect(screen.getByText("Checked by you on 18 December 2026")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy()
   })
 
   it("out of date: says so, with one button to make it again", () => {

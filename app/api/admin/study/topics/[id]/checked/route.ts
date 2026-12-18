@@ -11,7 +11,7 @@ import { studyTopicCheckSchema } from "@/lib/validators/study"
 
 const PAGE_CHECKED: AuditAction = "study.topic_page_checked"
 const PAGE_UNCHECKED: AuditAction = "study.topic_page_unchecked"
-const MADE_AGAIN = "This page has been made again since you opened it. Read the new one first."
+const MADE_AGAIN = "This page is being made again, or has been since you opened it. Read the new one first."
 
 const handler = (action: AuditAction, checks: boolean) =>
   withAudit({ action, category: "admin_write", target: idTarget("study_topic") }, async (request, ctx) => {

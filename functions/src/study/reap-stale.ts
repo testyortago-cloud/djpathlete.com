@@ -47,7 +47,8 @@ export async function reapStaleStudyFiles(
 /**
  * A write-up being written that nothing has saved to for 40 minutes: its 25-minute limit has long passed. One still
  * waiting gets as long as a file does, because others may be ahead of it in the queue. Its updated_at is when it was
- * started, since nothing touches it while it waits.
+ * started, since nothing touches it while it waits: a topic page's check is refused then (setStudyTopicCheck in
+ * lib/db/study-outputs.ts), because any write moves updated_at.
  */
 export async function reapStaleStudyOutputs(
   supabase: SupabaseClient,

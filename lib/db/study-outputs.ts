@@ -144,8 +144,9 @@ export async function listTopicIdsFromCourse(businessId: string, courseId: strin
 
 /**
  * Marks a topic's page as checked by `userId`, or takes the mark off (null). Only the text made at `generatedAt`: false,
- * and nothing is changed, when the page has been made again since, or there is none. A run that is going, or that
- * failed, does not matter: the old text is still the one on the page.
+ * and nothing is changed, when the page has been made again since, is being made again, or there is none. After a run
+ * that failed the old text is still the one on the page. Not while a run waits or writes: any write moves updated_at, and
+ * the reaper (functions/src/study/reap-stale.ts) goes by that to find a run that died.
  */
 export async function setStudyTopicCheck(
   businessId: string,
@@ -159,6 +160,7 @@ export async function setStudyTopicCheck(
     .eq("business_id", businessId)
     .eq("topic_id", topicId)
     .eq("generated_at", generatedAt)
+    .in("status", ["ready", "failed"])
     .select("id")
   if (error) fail("setStudyTopicCheck", error)
   return (data ?? []).length > 0

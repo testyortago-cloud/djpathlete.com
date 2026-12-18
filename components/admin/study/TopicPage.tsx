@@ -28,7 +28,8 @@ export function TopicPage({
   /** The files have changed since the finished page was made. */
   outOfDate: boolean
 }) {
-  useRefreshWhile(view?.state === "writing")
+  const writing = view?.state === "writing"
+  useRefreshWhile(writing)
   const finished = view?.finished
   return (
     <div className="space-y-6">
@@ -68,7 +69,7 @@ export function TopicPage({
             </>
           )}
         </dl>
-        {finished?.covered && <CheckedLine topicId={topic.id} page={finished} />}
+        {finished?.covered && <CheckedLine topicId={topic.id} page={finished} writing={writing} />}
       </header>
 
       <div className="space-y-8 rounded-xl border border-border bg-white px-4 py-4 text-sm shadow-sm sm:px-6">
@@ -89,8 +90,16 @@ export function TopicPage({
   )
 }
 
-/** Whether somebody has read this text and marked it, and the button to do or undo that. */
-function CheckedLine({ topicId, page: { checked, generatedAt } }: { topicId: string; page: TopicBody }) {
+/** Whether somebody has read this text and marked it, and the button to do or undo that: not while a new one is written. */
+function CheckedLine({
+  topicId,
+  page: { checked, generatedAt },
+  writing,
+}: {
+  topicId: string
+  page: TopicBody
+  writing: boolean
+}) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
 
@@ -115,16 +124,20 @@ function CheckedLine({ topicId, page: { checked, generatedAt } }: { topicId: str
             <CircleCheck className="size-4 shrink-0" aria-hidden="true" />
             Checked {checked.by && `by ${checked.by} `}on {checked.on}
           </p>
-          <Button variant="outline" className={TAP} disabled={busy} onClick={() => void send("DELETE")}>
-            Undo
-          </Button>
+          {!writing && (
+            <Button variant="outline" className={TAP} disabled={busy} onClick={() => void send("DELETE")}>
+              Undo
+            </Button>
+          )}
         </>
       ) : (
         <>
           <p className="text-muted-foreground">Not checked yet</p>
-          <Button variant="outline" className={TAP} disabled={busy} onClick={() => void send("PUT")}>
-            <Check /> Mark as checked
-          </Button>
+          {!writing && (
+            <Button variant="outline" className={TAP} disabled={busy} onClick={() => void send("PUT")}>
+              <Check /> Mark as checked
+            </Button>
+          )}
         </>
       )}
     </div>

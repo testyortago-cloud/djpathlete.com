@@ -36,12 +36,12 @@ describe.each([
     expect(auditFor(action)).toMatchObject({ outcome: "success", target: { type: "study_topic", id: ID } })
   })
 
-  it("409s in plain words when the page was made again since", async () => {
+  it("409s in plain words when the page was made again since, or is being made again", async () => {
     checkMock.mockResolvedValue(false)
     const res = await send(method)
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({
-      error: "This page has been made again since you opened it. Read the new one first.",
+      error: "This page is being made again, or has been since you opened it. Read the new one first.",
     })
   })
 

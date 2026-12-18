@@ -225,7 +225,7 @@ describe("the mark on a topic's page", () => {
     topic_id: "t1",
   })
 
-  it.each(["ready", "generating", "failed"])("is put on and taken off the text it names, while %s", async (status) => {
+  it.each(["ready", "failed"])("is put on and taken off the text it names, while %s", async (status) => {
     rows = [page({ status })]
     expect(await setStudyTopicCheck(BIZ, "t1", MADE, "u1")).toBe(true)
     expect(rows[0]).toEqual(page({ status, checked_at: expect.any(String), checked_by: "u1" }))
@@ -241,6 +241,14 @@ describe("the mark on a topic's page", () => {
       expect(await setStudyTopicCheck(BIZ, "t1", MADE, "u1")).toBe(false)
       expect(rows).toEqual([other])
     }
+  })
+
+  // Any write moves updated_at, and the reaper goes by that: a dead run would look alive.
+  it.each(["queued", "generating"])("is refused while %s, and the row is not written", async (status) => {
+    rows = [page({ status }), page({ status, checked_at: MADE, checked_by: "u1" })]
+    const before = structuredClone(rows)
+    for (const who of ["u2", null]) expect(await setStudyTopicCheck(BIZ, "t1", MADE, who)).toBe(false)
+    expect(rows).toEqual(before)
   })
 
   it("two people on the same text: both are told it is marked, and the later one's name stands", async () => {
