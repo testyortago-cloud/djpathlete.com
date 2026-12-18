@@ -118,6 +118,16 @@ describe("reapStaleStudyOutputs", () => {
       { id: "working", status: "generating", updated_at: minutesAgo(39) },
       { id: "done", status: "ready", updated_at: minutesAgo(90) },
       { id: "already", status: "failed", updated_at: minutesAgo(90), error: "Another reason." },
+      // A topic's page has no course.
+      { id: "topic", kind: "topic", topic_id: "t1", course_id: null, status: "generating", updated_at: minutesAgo(41) },
+      {
+        id: "topic-lost",
+        kind: "topic",
+        topic_id: "t2",
+        course_id: null,
+        status: "queued",
+        updated_at: minutesAgo(7 * 60),
+      },
     ] as Record<string, unknown>[]
     let tests: ((r: Record<string, unknown>) => boolean)[] = []
     let patch = {}
@@ -132,10 +142,22 @@ describe("reapStaleStudyOutputs", () => {
       },
     }
     const client = { from: (t: string) => (expect(t).toBe("study_outputs"), b) } as unknown as SupabaseClient
-    expect(await reapStaleStudyOutputs(client, NOW)).toEqual({ reaped: 2, ids: ["dead", "lost"] })
+    expect(await reapStaleStudyOutputs(client, NOW)).toEqual({
+      reaped: 4,
+      ids: ["dead", "topic", "lost", "topic-lost"],
+    })
     expect(rows[0]).toMatchObject({ status: "failed", error: "We couldn't start writing this. Press Try again." })
     expect(rows[2]).toMatchObject({ status: "failed", error: "This took too long. Press Try again to carry on." })
-    expect(rows.map((r) => r.status)).toEqual(["failed", "queued", "failed", "generating", "ready", "failed"])
+    expect(rows.map((r) => r.status)).toEqual([
+      "failed",
+      "queued",
+      "failed",
+      "generating",
+      "ready",
+      "failed",
+      "failed",
+      "failed",
+    ])
     expect(rows[5].error).toBe("Another reason.")
   })
 })

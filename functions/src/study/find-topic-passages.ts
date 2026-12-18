@@ -55,18 +55,23 @@ export type Hit = { id: string; score: number }
  * `found` is, for each course, its hits in the title search, then in each of the other two, the best first. Answers the
  * ids to use: each course's share, and when that is too many in all, the best scored, but always a course's best 3. So
  * only past 26 courses can there be more than MAX_TOPIC_PASSAGES.
+ * `small` has, at the same place as in `found`, all the ids of a course with no more than its share. Those are used
+ * whatever the search found, because its index can miss a small course. Only when they do not all fit (past 13
+ * courses) are they chosen like the rest, what was not found coming last.
  */
-export function choosePassages(found: Hit[][][]): Set<string> {
-  const byCourse = found.map(([byTitle, ...others]) => {
-    const best = new Map<string, number>()
+export function choosePassages(found: Hit[][][], small: (string[] | undefined)[] = []): Set<string> {
+  const byCourse = found.map(([byTitle, ...others], i) => {
+    const best = new Map<string, number>(small[i]?.map((id) => [id, 0]))
     const taken = [byTitle.slice(0, titleShare(found.length)), ...others.map((hits) => hits.slice(0, EXTRA_SHARE))]
     for (const { id, score } of taken.flat()) best.set(id, Math.max(score, best.get(id) ?? 0))
     return [...best].map(([id, score]) => ({ id, score })).sort((a, b) => b.score - a.score)
   })
-  const always = byCourse.flatMap((hits) => hits.slice(0, ALWAYS_KEPT))
-  const rest = byCourse.flatMap((hits) => hits.slice(ALWAYS_KEPT)).sort((a, b) => b.score - a.score)
-  const room = Math.max(0, MAX_TOPIC_PASSAGES - always.length)
-  return new Set([...always, ...rest.slice(0, room)].map((h) => h.id))
+  const best3 = byCourse.map((hits) => hits.slice(0, ALWAYS_KEPT))
+  const whole = best3.map((hits, i) => (small[i] ? byCourse[i] : hits))
+  const always = new Set((whole.flat().length <= MAX_TOPIC_PASSAGES ? whole : best3).flat())
+  const rest = byCourse.flat().filter((h) => !always.has(h))
+  const room = Math.max(0, MAX_TOPIC_PASSAGES - always.size)
+  return new Set([...always, ...rest.sort((a, b) => b.score - a.score).slice(0, room)].map((h) => h.id))
 }
 
 const HANDS_ON = ["massage", "trigger point release", "stretch", "mobilisation", "exercise"]
@@ -117,5 +122,9 @@ export async function findTopicPassages(
       ),
     )
   }
-  return choosePassages(found)
+  const share = titleShare(courses.length)
+  return choosePassages(
+    found,
+    courses.map(({ passages }) => (passages.length <= share ? passages.map((p) => p.id) : undefined)),
+  )
 }

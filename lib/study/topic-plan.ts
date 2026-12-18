@@ -49,12 +49,12 @@ export const EXTRA_SHARE = 5
 export const MAX_TOPIC_PASSAGES = 80
 export const ALWAYS_KEPT = 3
 
-/** The most lines each call may write: the sums of LINE_LIMITS in functions/src/study/generate-topic.ts (tested). */
+/** The most lines each call is asked for: the sums of LINE_LIMITS in functions/src/study/generate-topic.ts (tested). */
 export const FIRST_LINES = 54
 export const SECOND_LINES = 28
 
 /**
- * All set high: the cost shown must never be under the real one. Going by what the model counted (18 December 2026), a
+ * All set high, so that the cost shown is not under the real one. Going by what the model counted (18 December 2026), a
  * token was 2.3 to 2.5 characters of slides, the instructions 1,500 tokens, and a line about 50.
  * In characters, not words: slides are full of short lines, numbers and bullets, and took 2.7 tokens a word.
  */
@@ -108,8 +108,10 @@ export async function loadTopicPlan(businessId: string): Promise<TopicPlan> {
 }
 
 /**
- * The most a run can cost, unless the model must be asked the same thing twice (an answer cut off or damaged). `draft`
- * is what Try again carries on from; it holds the first call's lines, so only the second call is left.
+ * What a run should cost at most: set high, but not a ceiling. Only the passages are sure. The model is asked to keep to
+ * the line limits and may think for longer than is counted here, and an answer that comes back cut off or damaged is
+ * asked for again. `draft` is what Try again carries on from; it holds the first call's lines, so only the second call
+ * is left.
  */
 export function estimateTopic(plan: TopicPlan, draft: TopicDraft | null): { usd: number; label: string } {
   const carriesOn = draft?.source_hash === topicSourceHash(plan.courses)

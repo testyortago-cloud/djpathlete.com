@@ -3,9 +3,10 @@
 
 /**
  * `cites` are study_chunks.id values. `side_of` is only on one side of a difference between courses (a section with
- * `sides`): which difference of its section it belongs to, and what that one is about.
+ * `sides`): which difference of its section it belongs to, what that one is about, and how many sides it was written
+ * with, so that one dropped since still shows.
  */
-export type CitedLine = { text: string; cites: string[]; side_of?: { item: number; about: string } }
+export type CitedLine = { text: string; cites: string[]; side_of?: { item: number; about: string; of: number } }
 
 export type DropReason = "no_source" | "unknown_source" | "other_business" | "empty" | "unsupported"
 

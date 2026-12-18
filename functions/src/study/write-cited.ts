@@ -116,7 +116,8 @@ function readAnswer(content: string, sections: SectionSpec[]): CitedLine[][] | n
     if (!s.sides) return items.map(readLine)
     return (items as ({ about?: unknown; sides?: unknown } | null)[]).flatMap((d, item) => {
       const about = typeof d?.about === "string" ? d.about.trim() : ""
-      return (Array.isArray(d?.sides) ? d.sides : [null]).map((l) => ({ ...readLine(l), side_of: { item, about } }))
+      const sides: unknown[] = Array.isArray(d?.sides) ? d.sides : [null]
+      return sides.map((l) => ({ ...readLine(l), side_of: { item, about, of: sides.length } }))
     })
   })
 }

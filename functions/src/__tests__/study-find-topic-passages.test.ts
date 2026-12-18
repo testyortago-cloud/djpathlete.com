@@ -49,6 +49,26 @@ describe("choosePassages", () => {
     expect(chosen.size).toBe(90)
   })
 
+  it("a course no bigger than its share gives everything, even what the search did not find", () => {
+    const all = ["a0", "a1", "a2", "a3", "a4"]
+    const big = Array.from({ length: 4 }, (_, i) => [hits(`b${i}-`, 12), hits(`b${i}h`, 5), hits(`b${i}r`, 5)])
+    // 5 and 4 times 22 are over 80, so the weakest go: never the small course's.
+    const chosen = choosePassages([[[], [], []], ...big], [all])
+    expect(chosen.size).toBe(80)
+    expect([...chosen].slice(0, 5)).toEqual(all)
+  })
+
+  it("too many small courses for that: the best 3 of each, the found ones first", () => {
+    const ids = (i: number) => Array.from({ length: 6 }, (_, n) => `c${i}-${n}`)
+    const found = Array.from({ length: 20 }, (_, i) => [[{ id: `c${i}-5`, score: 1 }], [], []])
+    const chosen = choosePassages(
+      found,
+      found.map((_, i) => ids(i)),
+    )
+    expect(chosen.size).toBe(80)
+    for (let i = 0; i < 20; i++) for (const n of [5, 0, 1]) expect(chosen).toContain(`c${i}-${n}`)
+  })
+
   it("a course where the search found nothing is no trouble", () => {
     expect(choosePassages([[[], [], []]]).size).toBe(0)
   })
@@ -133,6 +153,15 @@ describe("the courses and their search", () => {
     const words = searches[0].p_query.trim().split(/\s+/).join(" ")
     expect(words).toBe("Rotator cuff tears strains")
     expect(searches[1].p_query.split(" or ")).toHaveLength(5)
+  })
+
+  it("uses all of a small course when the index finds none of it, and only what was found of a big one", async () => {
+    const all = tables()
+    all.study_chunks = Array.from({ length: 21 }, (_, n) => passage("c1", n)).concat(passage("c2", 0), passage("c2", 1))
+    const { client } = fakeDb(all)
+    const courses = await loadTopicCourses(client, BIZ)
+    client.rpc = (async () => ({ data: [], error: null })) as never
+    expect([...(await findTopicPassages(client, BIZ, "Rotator cuff", courses))]).toEqual(["c2-0", "c2-1"])
   })
 
   it("one hash for the courses in any order, another when one of them changes", () => {

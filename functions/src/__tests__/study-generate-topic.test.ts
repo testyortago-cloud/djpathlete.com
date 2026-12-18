@@ -177,9 +177,9 @@ describe("a finished page", () => {
       },
     })
     // The second call's lines are checked together, and then the shared line once for each course.
-    expect(steps()).toEqual(["first", "check", "second", "check", "check", "conflict"])
+    expect(steps()).toEqual(["first", "check", "second", "check", "check", "check", "conflict"])
     expect(row).toMatchObject({ status: "ready", draft: null, error: null, dropped_lines: 0 })
-    expect(row.cost_usd).toBeCloseTo(0.0231, 10)
+    expect(row.cost_usd).toBeCloseTo(0.0241, 10)
     const drafts = queries.filter((q) => q.payload?.draft).map((q) => q.payload!.draft as TopicDraft)
     expect(drafts).toHaveLength(1)
     expect(drafts[0].passage_ids).toHaveLength(6)
@@ -273,6 +273,48 @@ describe("where they agree", () => {
   it("a line only one of them backs up is left out", async () => {
     expect(await agreeing(["P1", "P3"], ["c1"])).toEqual({ agree: [], dropped: 1 })
   })
+  it("one course's copy of a line is never in the same check as another's", async () => {
+    const { client } = library(2)
+    const { calls } = model({
+      first: { summary: [...BOTH.summary, line("First call.", "P1", "P3")] },
+      second: { agree: [line("Second call.", "P2", "P4")] },
+    })
+    await generateTopic(client, RUN)
+    for (const text of ["First call.", "Second call."]) {
+      const asked = calls.filter((c) => c.step === "check" && c.user.includes(text)).map((c) => c.user)
+      // Once with all its passages, as every line is, and then once for each course.
+      expect(asked.map((u) => [u.includes("of c1."), u.includes("of c2.")]).slice(1)).toEqual([
+        [true, false],
+        [false, true],
+      ])
+    }
+  })
+
+  it("is told what is there already, and a line from the same passages as one of those is left out", async () => {
+    const { client, row } = library(2)
+    const { calls } = model({
+      first: { summary: [...BOTH.summary, line('Both say "rest".', "P1", "P3")] },
+      second: { agree: [line("Rest, they both say.", "P3", "P1"), line("Both say load.", "P2", "P4")] },
+    })
+    expect(await generateTopic(client, RUN)).toBe("ready")
+    expect(texts(content(row).sections.agree)).toEqual(['Both say "rest".', "Both say load."])
+    expect(row.dropped_lines).toBe(1)
+    const asked = calls.find((c) => c.step === "second")!.system
+    expect(asked).toContain(JSON.stringify('Both say "rest".'))
+    expect(asked).not.toContain("One says.")
+  })
+
+  it("two lines of the second call may come from the same passages: one slide can hold two facts", async () => {
+    const { client, row } = library(2)
+    const { calls } = model({
+      first: BOTH,
+      second: { agree: [line("Both say rest.", "P1", "P3"), line("Both say load.", "P1", "P3")] },
+    })
+    await generateTopic(client, RUN)
+    expect(content(row).sections.agree).toHaveLength(2)
+    expect(calls.find((c) => c.step === "second")!.system).not.toContain("already")
+  })
+
   it("a line that names one course is left out", async () => {
     expect(await agreeing(["P1"], ["c1"])).toEqual({ agree: [], dropped: 1 })
   })
@@ -312,6 +354,11 @@ describe("where they differ", () => {
 
   it.each([
     ["both sides from one course", { ...GOOD, sides: [line("A week.", "P1"), line("No rest.", "P2")] }, 2],
+    [
+      "two sides from one course and one from another",
+      { ...GOOD, sides: [line("A week.", "P1"), line("No rest.", "P2"), line("No rest.", "P4")] },
+      3,
+    ],
     ["one side only", { ...GOOD, sides: [line("A week.", "P1")] }, 1],
     ["a side that cites two courses", { ...GOOD, sides: [line("A week.", "P1", "P3"), line("No rest.", "P4")] }, 2],
     ["a side with an invented source", { ...GOOD, sides: [sides[0], line("No rest.", "P99")] }, 2],
@@ -322,6 +369,24 @@ describe("where they differ", () => {
   ])("leaves out one with %s, without asking about it", async (_name, item, dropped) => {
     const out = await differing([item])
     expect(out).toMatchObject({ differ: [], dropped })
+    expect(out.asked).not.toContain("conflict")
+  })
+
+  it("leaves out one with sides from three courses, without asking about it", async () => {
+    const { client, row } = library(3)
+    const { steps } = model({
+      first: { summary: [...BOTH.summary, line("Three says.", "P5")] },
+      second: { differ: [{ ...GOOD, sides: [...sides, line("It depends.", "P5")] }] },
+    })
+    expect(await generateTopic(client, RUN)).toBe("ready")
+    expect([content(row).sections.differ, row.dropped_lines]).toEqual([[], 3])
+    expect(steps()).not.toContain("conflict")
+  })
+
+  it("three sides are not two because one of them failed its check", async () => {
+    const three = { ...GOOD, sides: [...sides, line("Rest a little.", "P1")] }
+    const out = await differing([three], { backs: (text) => text !== "Rest a little." })
+    expect(out).toMatchObject({ differ: [], dropped: 3 })
     expect(out.asked).not.toContain("conflict")
   })
 
@@ -430,11 +495,11 @@ describe("stopping and carrying on", () => {
     embedMock.mockClear()
     const { steps } = model({ second: SECOND_OK })
     expect(await generateTopic(client, RUN)).toBe("ready")
-    expect(steps()).toEqual(["second", "check", "check"])
+    expect(steps()).toEqual(["second", "check", "check", "check"])
     expect(embedMock).not.toHaveBeenCalled()
     expect(texts(content(row).sections.summary)).toEqual(["One says.", "Two says."])
     expect(texts(content(row).sections.agree)).toEqual(["Both say this."])
-    expect(row.cost_usd).toBeCloseTo(0.011 + 0.012, 10)
+    expect(row.cost_usd).toBeCloseTo(0.011 + 0.013, 10)
   })
 
   it("a file read again since: the draft is not used", async () => {
@@ -455,15 +520,17 @@ describe("stopping and carrying on", () => {
     ["the first call", "first", 1, 0, false],
     ["its check", "check", 1, 0.01, false],
     ["the check of a shared line", "check", 2, 0.011, true],
-    ["the second call", "second", 1, 0.012, true],
-    ["its check", "check", 3, 0.022, true],
-    ["the check for each course", "check", 4, 0.023, true],
-    ["the check of a difference", "conflict", 1, 0.024, true],
+    ["the same for the next course", "check", 3, 0.012, true],
+    ["the second call", "second", 1, 0.013, true],
+    ["its check", "check", 4, 0.023, true],
+    ["the check for each course", "check", 5, 0.024, true],
+    ["the same for the next course", "check", 6, 0.025, true],
+    ["the check of a difference", "conflict", 1, 0.026, true],
   ])("a 402 in %s (%s %i): failed with what was spent", async (_name, at, nth, spent, hasDraft) => {
     const { client, row } = library(2)
     let seen = 0
     model({
-      first: { summary: [...BOTH.summary, line("Shared.", "P1", "P3")] },
+      first: { summary: [...BOTH.summary, line("Shared.", "P2", "P4")] },
       second: { ...SECOND_OK, ...DIFFER },
       before: (step) => {
         if (step === at && ++seen === nth) throw error402()
