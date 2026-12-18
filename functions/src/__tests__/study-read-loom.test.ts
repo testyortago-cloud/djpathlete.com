@@ -37,7 +37,8 @@ const GOOD = [
   "Transcript",
   "0:00",
   Array.from({ length: 20 }, (_, i) => `alpha${i}`).join(" "),
-  "0:12 " + Array.from({ length: 20 }, (_, i) => `beta${i}`).join(" "),
+  "0:12",
+  Array.from({ length: 20 }, (_, i) => `beta${i}`).join(" "),
   "1:05",
   Array.from({ length: 20 }, (_, i) => `gamma${i}`).join(" "),
 ].join("\n")
