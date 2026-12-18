@@ -38,18 +38,18 @@ const source = (
   fileName: string,
   page: number | null,
   seconds: number | null = null,
-  hasPicture = false,
+  pictureOf: string | null = null,
 ): StudySource => ({
   fileId,
   fileName,
   page,
   seconds,
-  hasPicture,
+  pictureOf,
 })
 const sources = new Map([
   ["p1", source("f1", "a.pdf", 4)],
   ["p2", source("f1", "a.pdf", 4)],
-  ["p3", source("f2", "Lesson 2", null, 250.6, true)],
+  ["p3", source("f2", "Lesson 2", null, 250.6, "p3")],
   ["p4", source("f3", "notes.docx", null)],
 ])
 
@@ -80,8 +80,8 @@ describe("toOverviewView", () => {
   })
 
   it("two passages of one page stay one link, with the picture of the first that has one", () => {
-    const page = (hasPicture: boolean) => source("f1", "a.pdf", 4, null, hasPicture)
-    const shown = (p1: boolean, p2: boolean) =>
+    const page = (pictureOf: string | null) => source("f1", "a.pdf", 4, null, pictureOf)
+    const shown = (p1: string | null, p2: string | null) =>
       toOverviewView(
         output(),
         new Map([
@@ -90,13 +90,13 @@ describe("toOverviewView", () => {
         ]),
       ).finished!.modules[0].sections[0].lines[0].sources.map((s) => s.pictureUrl)
     // The third citation, p3, is gone here: "Source removed", with no picture.
-    expect(shown(true, true)).toEqual([picture("p1"), null])
-    expect(shown(false, true)).toEqual([picture("p2"), null])
-    expect(shown(false, false)).toEqual([null, null])
+    expect(shown("p1", "p1")).toEqual([picture("p1"), null])
+    expect(shown(null, "p2")).toEqual([picture("p2"), null])
+    expect(shown(null, null)).toEqual([null, null])
   })
 
   it("never hands over where a picture is stored, even if a source came with it", () => {
-    const leaky = { ...source("f1", "a.pdf", 4, null, true), snapshot_path: "study/biz/secret.webp" }
+    const leaky = { ...source("f1", "a.pdf", 4, null, "p1"), snapshot_path: "study/biz/secret.webp" }
     const sent = JSON.stringify(toOverviewView(output(), new Map([["p1", leaky]])))
     expect(sent).toContain(picture("p1"))
     expect(sent).not.toContain("secret.webp")

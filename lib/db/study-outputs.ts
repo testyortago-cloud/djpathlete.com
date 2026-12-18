@@ -34,8 +34,11 @@ export interface StudySource {
   fileName: string
   page: number | null
   seconds: number | null
-  /** Only whether there is one: where it is stored stays on the server. */
-  hasPicture: boolean
+  /**
+   * The passage to ask for its picture: the same one for every passage of one page, photo or video moment, so one
+   * picture has one address. Null when it has none. Where it is stored stays on the server.
+   */
+  pictureOf: string | null
 }
 
 function getClient() {
@@ -168,6 +171,12 @@ export async function resolveStudySources(businessId: string, passageIds: string
     if (error) fail("resolveStudySources", error)
     for (const f of (data ?? []) as { id: string; original_name: string; kind: StudyFileKind }[]) files.set(f.id, f)
   }
+  // The lowest id of those asked for, not the first answered: the database may answer in any order, and a picture whose
+  // address changed would load again at every refresh.
+  const pictureOf = new Map<string, string>()
+  for (const { id, snapshot_path } of passages) {
+    if (snapshot_path && !(pictureOf.get(snapshot_path)! < id)) pictureOf.set(snapshot_path, id)
+  }
   return new Map(
     passages.flatMap(({ id, file_id, page_number, start_seconds, snapshot_path }) => {
       const file = files.get(file_id)
@@ -175,7 +184,7 @@ export async function resolveStudySources(businessId: string, passageIds: string
       // A picture is stored as a one-page file; "page 1" of a photo says nothing.
       const page = file.kind === "image" ? null : page_number
       const source = { fileId: file_id, fileName: file.original_name, page, seconds: start_seconds }
-      return [[id, { ...source, hasPicture: snapshot_path !== null }] as const]
+      return [[id, { ...source, pictureOf: pictureOf.get(snapshot_path ?? "") ?? null }] as const]
     }),
   )
 }

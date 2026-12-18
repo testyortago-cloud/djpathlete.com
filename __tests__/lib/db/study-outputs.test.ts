@@ -177,8 +177,8 @@ describe("resolveStudySources", () => {
     ]
     const out = await resolveStudySources(BIZ, [...ids, "p1", "theirs"])
     expect(out.size).toBe(249)
-    expect(out.get("p1")).toEqual({ fileId: "f1", fileName: "a.pdf", page: 1, seconds: null, hasPicture: true })
-    expect(out.get("p2")).toEqual({ fileId: "f2", fileName: "Lesson 2", page: null, seconds: 250.5, hasPicture: false })
+    expect(out.get("p1")).toEqual({ fileId: "f1", fileName: "a.pdf", page: 1, seconds: null, pictureOf: "p1" })
+    expect(out.get("p2")).toEqual({ fileId: "f2", fileName: "Lesson 2", page: null, seconds: 250.5, pictureOf: null })
     expect(out.has("p249")).toBe(false)
     expect(out.has("theirs")).toBe(false)
     expect(JSON.stringify([...out])).not.toContain("secret")
@@ -205,6 +205,24 @@ describe("resolveStudySources", () => {
     const out = await resolveStudySources(BIZ, ["p-photo", "p-doc"])
     expect(out.get("p-photo")!.page).toBeNull()
     expect(out.get("p-doc")!.page).toBe(1)
+  })
+
+  it("every passage of one page names the same one for its picture, whatever order the database answers in", async () => {
+    const passage = (id: string, path: string | null) => ({
+      id,
+      business_id: BIZ,
+      file_id: "f1",
+      page_number: 4,
+      start_seconds: null,
+      snapshot_path: path,
+    })
+    files = [{ id: "f1", business_id: BIZ, original_name: "a.pdf", kind: "pdf" }]
+    const all = [passage("p2", "page-4"), passage("p1", "page-4"), passage("p3", "page-5"), passage("p4", null)]
+    for (const answer of [all, [...all].reverse()]) {
+      chunks = answer
+      const out = await resolveStudySources(BIZ, ["p1", "p2", "p3", "p4"])
+      expect(["p1", "p2", "p3", "p4"].map((id) => out.get(id)!.pictureOf)).toEqual(["p1", "p1", "p3", null])
+    }
   })
 
   it("asks nothing when nothing is cited", async () => {

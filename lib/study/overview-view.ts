@@ -8,7 +8,10 @@ import type { OverviewContent } from "@/lib/study/overview-plan"
 export interface OverviewSource {
   label: string
   href: string | null
-  /** Our own address for its picture (the slide, the photo, the video moment), never where it is stored. */
+  /**
+   * Our own address for its picture (the slide, the photo, the video moment), never where it is stored. Two sources with
+   * the same picture have the same address.
+   */
   pictureUrl: string | null
 }
 interface OverviewSectionView {
@@ -46,10 +49,10 @@ export function citedIds(content: OverviewContent | null): string[] {
     .flatMap((l) => l.cites)
 }
 
-function toSource(courseId: string, id: string, source: StudySource | undefined): OverviewSource {
+function toSource(courseId: string, source: StudySource | undefined): OverviewSource {
   if (!source) return { label: SOURCE_REMOVED, href: null, pictureUrl: null }
   const { fileId, fileName, page, seconds } = source
-  const pictureUrl = source.hasPicture ? `/api/admin/study/passages/${id}/picture` : null
+  const pictureUrl = source.pictureOf && `/api/admin/study/passages/${source.pictureOf}/picture`
   const href = `/admin/study/courses/${courseId}/files/${fileId}`
   if (page !== null) return { label: `${fileName}, page ${page}`, href: `${href}?page=${page}`, pictureUrl }
   if (seconds !== null) {
@@ -68,7 +71,7 @@ export function toOverviewView(output: StudyOutput, sources: ReadonlyMap<string,
           // Two passages of one page are one link, with the picture of the first that has one.
           const links = new Map<string, OverviewSource>()
           for (const id of l.cites) {
-            const link = toSource(output.course_id, id, sources.get(id))
+            const link = toSource(output.course_id, sources.get(id))
             const key = link.label + link.href
             if (!links.get(key)?.pictureUrl) links.set(key, link)
           }
