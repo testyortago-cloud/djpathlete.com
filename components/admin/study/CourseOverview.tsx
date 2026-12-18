@@ -123,7 +123,7 @@ export function CourseOverview({
             view={report}
             changes={reportChanges}
             intro="A longer write-up of every file, to read from start to finish. Every paragraph links to the page or moment it came from."
-            writing="Writing the report. This can take up to 25 minutes. You can leave this page."
+            writing="Writing the report. This takes a few minutes, or up to 25 for a course with many files. You can leave this page."
           >
             {(finished) => <CourseReport courseId={courseId} modules={finished.modules} />}
           </WriteUpPanel>
