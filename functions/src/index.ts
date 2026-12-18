@@ -540,7 +540,7 @@ export const studyProcessFileTask = onTaskDispatched(
   },
 )
 
-// ─── Study: write a course's overview or report ────────────────────────────
+// ─── Study: make a course's overview, report or audio ──────────────────────
 // Enqueued by app/api/admin/study/courses/[id]/generate (lib/ai-task-queue.ts enqueueStudyGenerateTask). One attempt:
 // a second would pay for the same writing again. A failed run is recorded on its study_outputs row with what it
 // wrote so far, and Darren presses Try again. The core is study/generate-write-up.ts, shared with the dev runner.
@@ -549,7 +549,8 @@ export const studyGenerateTask = onTaskDispatched(
     retryConfig: { maxAttempts: 1 },
     rateLimits: { maxConcurrentDispatches: 2 },
     timeoutSeconds: TASK_FUNCTION_TIMEOUT_SECONDS,
-    memory: "1GiB",
+    // The audio needs it: /tmp is memory, and holds every piece of it (about 1.5 MB a minute) while they are joined.
+    memory: "2GiB",
     region: "us-central1",
     secrets: [supabaseUrl, supabaseServiceRoleKey, openrouterApiKey],
   },

@@ -70,10 +70,16 @@ export function fakeBucket(objects: Record<string, Buffer> = {}) {
   const store = new Map(Object.entries(objects))
   const generations = new Map(Object.keys(objects).map((k) => [k, 1]))
   let nextGeneration = 2
-  const log: { op: "save" | "deleteFiles"; path: string; contentType?: string }[] = []
+  const log: { op: "save" | "delete" | "deleteFiles"; path: string; contentType?: string }[] = []
   const saves = new Map<string, { data: Buffer; contentType?: string }>()
   const bucket = {
     file: (path: string, at?: { generation?: number }) => ({
+      name: path,
+      exists: async () => [store.has(path)],
+      delete: async () => {
+        log.push({ op: "delete", path })
+        store.delete(path)
+      },
       getSignedUrl: async () => [`https://signed.example/${path}`],
       getMetadata: async () => {
         if (!store.has(path)) throw Object.assign(new Error(`No such object: ${path}`), { code: 404 })
@@ -104,6 +110,9 @@ export function fakeBucket(objects: Record<string, Buffer> = {}) {
         log.push({ op: "save", path, contentType: opts?.contentType })
       },
     }),
+    getFiles: async ({ prefix }: { prefix: string }) => [
+      [...store.keys()].filter((k) => k.startsWith(prefix)).map((k) => bucket.file(k)),
+    ],
     deleteFiles: async ({ prefix }: { prefix: string }) => {
       log.push({ op: "deleteFiles", path: prefix })
       for (const k of [...store.keys()]) if (k.startsWith(prefix)) store.delete(k)

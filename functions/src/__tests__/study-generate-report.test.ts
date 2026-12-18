@@ -321,7 +321,7 @@ describe("generateWriteUp", () => {
   it.each([
     ["another business's row", { ...RUN, businessId: "biz-2" }, {}],
     ["a row that is gone", { ...RUN, outputId: "none" }, {}],
-    ["a kind nothing writes yet", RUN, { kind: "audio" }],
+    ["a kind nothing writes yet", RUN, { kind: "slides" }],
   ])("skips %s without a model call", async (_name, run, output) => {
     model()
     const { client, row } = reportOf(1, output)

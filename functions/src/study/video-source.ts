@@ -1,4 +1,5 @@
-// functions/src/study/video-source.ts — everything that runs ffmpeg on a Study video. The video is never downloaded:
+// functions/src/study/video-source.ts — everything that runs ffmpeg for Study: on videos, and on the spoken audio (toFlac
+// and joinSpeech). A video is never downloaded:
 // ffmpeg reads it from Storage in ranges, and only small mp3 pieces or pictures reach /tmp (which is memory here).
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
@@ -235,6 +236,23 @@ export async function extractFrames(url: string, dir: string, options: RunOption
   ]
   await mustRun("take the pictures", args, FRAMES_TIMEOUT_MS, options.signal)
   return outputs(dir, ".webp")
+}
+
+/** One spoken piece, kept without loss and at about half the size, and its measured length in seconds. */
+export async function toFlac(wavPath: string, flacPath: string, signal?: AbortSignal): Promise<number> {
+  const args = ["-y", "-i", wavPath, "-ac", "1", "-ar", "24000", "-c:a", "flac", flacPath]
+  await mustRun("keep the speech", args, PROBE_TIMEOUT_MS, signal)
+  return (await probeVideo(flacPath, { signal })).seconds ?? 0
+}
+
+/** Pieces from toFlac, one after another with nothing between them, as one mono 64 kbps mp3. */
+export async function joinSpeech(pieces: string[], mp3Path: string, signal?: AbortSignal): Promise<void> {
+  const args = [
+    ...["-y", ...pieces.flatMap((p) => ["-i", p])],
+    ...["-filter_complex", `${pieces.map((_, i) => `[${i}:a]`).join("")}concat=n=${pieces.length}:v=0:a=1[out]`],
+    ...["-map", "[out]", "-ac", "1", "-c:a", "libmp3lame", "-b:a", "64k", mp3Path],
+  ]
+  await mustRun("join the speech", args, AUDIO_TIMEOUT_MS, signal)
 }
 
 async function outputs(dir: string, ext: string): Promise<string[]> {
