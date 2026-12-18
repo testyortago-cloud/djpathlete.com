@@ -8,6 +8,7 @@ import type { AuditAction } from "@/lib/audit/actions"
 import { getStudyCourse } from "@/lib/db/study-courses"
 import { claimStudyOutput, getStudyOutput, type StudyOutput, type WriteUpKind } from "@/lib/db/study-outputs"
 import { REPORT_FIRST } from "@/lib/study/audio-view"
+import { COST_CHANGED, costsMore } from "@/lib/study/estimate"
 import { loadWriteUpPlan } from "@/lib/study/report-plan"
 import { idTarget, notFound, parseBody, parseWith, studyGate } from "@/lib/study/route-guard"
 import { sendStudyOutput } from "@/lib/study/start-generating"
@@ -21,7 +22,6 @@ const STARTED: Record<WriteUpKind, AuditAction> = {
 const conflict = (error: string) => NextResponse.json({ error }, { status: 409 })
 const alreadyRunning = (kind: WriteUpKind) => `The ${kind} is already being ${kind === "audio" ? "made" : "written"}.`
 const nothingToCarryOn = (kind: WriteUpKind) => `This ${kind} has changed since you opened this. Please check it again.`
-const COST_CHANGED = "The cost has changed. Please check it again."
 /** Why there is nothing to make it from. The audio is made from the report, the other two from the files. */
 const nothingToUse = (kind: WriteUpKind) =>
   kind === "audio" ? REPORT_FIRST : "None of this course's files have been read yet."
@@ -71,8 +71,7 @@ const start: Parameters<typeof withAudit>[1] = async (request, ctx) => {
   const draft = resumes ? draftToResume(output) : null
   if (resumes && !draft) return conflict(nothingToCarryOn(kind))
   const estimate = plan.estimate(draft)
-  // A cent dearer or more. The tiny step keeps floating point from hiding an exact cent.
-  if (estimate.usd - shownUsd >= 0.01 - 1e-9) {
+  if (costsMore(estimate, shownUsd)) {
     return NextResponse.json({ error: COST_CHANGED, estimate, unreadFiles: plan.unreadFiles, resumes }, { status: 409 })
   }
 

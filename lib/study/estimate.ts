@@ -39,3 +39,10 @@ export function costLabel(usd: number): string {
   // The tiny step back keeps an exact amount exact: 0.07 * 100 is 7.000000000000001 in floating point.
   return `about $${(Math.ceil(usd * 100 - 1e-9) / 100).toFixed(2)}`
 }
+
+export const COST_CHANGED = "The cost has changed. Please check it again."
+
+/** A cent dearer, or more, than the cost that was shown and accepted: the run must not start. */
+export const costsMore = (estimate: { usd: number }, shownUsd: number) =>
+  // The tiny step keeps floating point from hiding an exact cent.
+  estimate.usd - shownUsd >= 0.01 - 1e-9

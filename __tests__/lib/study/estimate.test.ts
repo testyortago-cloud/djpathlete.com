@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { costLabel, estimateGenerationCost, PRICES_PER_MILLION } from "@/lib/study/estimate"
+import { costLabel, costsMore, estimateGenerationCost, PRICES_PER_MILLION } from "@/lib/study/estimate"
 import { HAIKU_PRICE, SONNET_PRICE } from "@/functions/src/study/ask-model"
 
 describe("estimateGenerationCost", () => {
@@ -29,6 +29,16 @@ describe("costLabel", () => {
   ])("%s is %s", (usd, label) => {
     expect(costLabel(usd)).toBe(label)
   })
+})
+
+it.each([
+  [0.3, 0.3, false],
+  [0.3, 0.291, false],
+  [0.3, 0.5, false],
+  [0.3, 0.29, true], // exactly a cent; 0.3 - 0.29 is a hair over it in floating point, 0.07 - 0.06 a hair under
+  [0.07, 0.06, true],
+])("%s is dearer than the %s shown: %s", (usd, shown, dearer) => {
+  expect(costsMore({ usd }, shown)).toBe(dearer)
 })
 
 it("uses the same prices as the functions code that records the real cost", () => {
