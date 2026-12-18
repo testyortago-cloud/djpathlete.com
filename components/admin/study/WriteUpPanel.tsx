@@ -16,18 +16,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { unreadNote } from "@/components/admin/study/write-up-words"
 import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
 import type { WriteUpKind } from "@/lib/db/study-outputs"
 import type { OverviewChange } from "@/lib/study/overview-changes"
 import type { Made, WriteUpView } from "@/lib/study/overview-view"
-
-/** Every section's name on the page, by its key. */
-export const HEADINGS: Record<string, string> = {
-  key_ideas: "Key ideas",
-  teaching: "What it teaches",
-  tests_and_exercises: "Tests and exercises",
-  rules_of_thumb: "Rules of thumb",
-}
 
 export const isOutOfDate = (view: WriteUpView<Made>, changes: OverviewChange[]) =>
   view.finished !== null && view.state !== "writing" && changes.length > 0
@@ -114,8 +107,7 @@ function MadeNote({ made: { madeOn, droppedLines, unreadFiles } }: { made: Made 
       Made on {madeOn}.
       {droppedLines > 0 &&
         ` ${droppedLines} ${droppedLines === 1 ? "line was" : "lines were"} left out because your files did not back ${droppedLines === 1 ? "it" : "them"} up.`}
-      {unreadFiles > 0 &&
-        ` ${unreadFiles} ${unreadFiles === 1 ? "file was" : "files were"} not read yet when this was made.`}
+      {unreadFiles > 0 && ` ${unreadNote(unreadFiles)}`}
     </p>
   )
 }

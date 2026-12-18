@@ -2,12 +2,14 @@
 import { NothingToPrint } from "@/components/admin/study/NothingToPrint"
 import { PrintSlides } from "@/components/admin/study/PrintSlides"
 import { toOverviewView } from "@/lib/study/overview-view"
-import { loadForPrint } from "@/lib/study/print-gate"
+import { loadForPrint, printTitle } from "@/lib/study/print-gate"
 import { toSlideDeck } from "@/lib/study/slide-deck"
 
-export const metadata = { title: "Slides | Study | Admin | DJP Athlete" }
+type Props = { params: Promise<{ id: string }> }
 
-export default async function AdminStudySlidesPrintPage({ params }: { params: Promise<{ id: string }> }) {
+export const generateMetadata = ({ params }: Props) => printTitle(params, "Slides")
+
+export default async function AdminStudySlidesPrintPage({ params }: Props) {
   const { course, output, sources } = await loadForPrint(params, "overview")
   const finished = output && toOverviewView(output, sources).finished
   const slides = finished ? toSlideDeck(finished) : []

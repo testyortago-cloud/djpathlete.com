@@ -17,7 +17,7 @@ import { requirePermission } from "@/lib/permissions/guard"
 import { resolveAdminTenant } from "@/lib/tenancy/resolve"
 import { getStudyCourse } from "@/lib/db/study-courses"
 import { getStudyOutput, resolveStudySources } from "@/lib/db/study-outputs"
-import Page from "@/app/(admin)/admin/study/courses/[id]/slides/print/page"
+import Page, { generateMetadata } from "@/app/(admin)/admin/study/courses/[id]/slides/print/page"
 
 const BIZ = "22222222-2222-2222-2222-222222222222"
 const COURSE = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
@@ -46,7 +46,8 @@ beforeEach(() => {
   vi.mocked(resolveAdminTenant).mockResolvedValue({ businessId: BIZ, choices: [], isOperator: false })
   // Only this business has the course.
   vi.mocked(getStudyCourse).mockImplementation(
-    async (biz, id) => (biz === BIZ && id === COURSE ? { id } : null) as Awaited<ReturnType<typeof getStudyCourse>>,
+    async (biz, id) =>
+      (biz === BIZ && id === COURSE ? { id, title: "My course" } : null) as Awaited<ReturnType<typeof getStudyCourse>>,
   )
   vi.mocked(getStudyOutput).mockResolvedValue(row as unknown as Awaited<ReturnType<typeof getStudyOutput>>)
   vi.mocked(resolveStudySources).mockResolvedValue(
@@ -69,6 +70,15 @@ describe("the slides print page", () => {
     expect(html).toContain("/api/admin/study/passages/p1/picture")
     expect(getStudyOutput).toHaveBeenCalledWith(BIZ, COURSE, "overview")
     expect(resolveStudySources).toHaveBeenCalledWith(BIZ, ["p1"])
+  })
+
+  it("is named after the course, for the saved file, and only for someone who may see it", async () => {
+    const title = () => generateMetadata({ params: Promise.resolve({ id: COURSE }) })
+    expect(await title()).toEqual({ title: { absolute: "My course - Slides" } })
+    vi.mocked(resolveAdminTenant).mockResolvedValue({ businessId: "other", choices: [], isOperator: false })
+    await expect(title()).rejects.toThrow(NotFoundError)
+    vi.mocked(requirePermission).mockRejectedValue(new Error("NO_ACCESS"))
+    await expect(title()).rejects.toThrow("NO_ACCESS")
   })
 
   it("an id that is not one is a 404 that never reaches the database", async () => {

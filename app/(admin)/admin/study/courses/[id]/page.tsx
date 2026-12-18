@@ -8,7 +8,7 @@ import { listStudyModules } from "@/lib/db/study-modules"
 import { listStudyLessonsForCourse } from "@/lib/db/study-lessons"
 import { listStudyFiles } from "@/lib/db/study-files"
 import { listStudyPassageIds } from "@/lib/db/study-chunks"
-import { getStudyOutput, resolveStudySources, type StudyOutputStatus } from "@/lib/db/study-outputs"
+import { getStudyOutput, resolveStudySources } from "@/lib/db/study-outputs"
 import { CourseHeader } from "@/components/admin/study/CourseHeader"
 import { CourseOverview } from "@/components/admin/study/CourseOverview"
 import { CourseStructure } from "@/components/admin/study/CourseStructure"
@@ -38,10 +38,10 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
     getStudyOutput(businessId, id, "overview"),
     getStudyOutput(businessId, id, "report"),
   ])
-  // While a new one is being written the page refreshes every 5 s and shows no notice, so there is nothing to compare.
-  const madeIn = <C,>(row: { status: StudyOutputStatus; content: C | null } | null) =>
-    row?.status === "ready" || row?.status === "failed" ? row.content : null
-  const [made, madeReport] = [madeIn(output), madeIn(reportOutput)]
+  // While either is being written the page refreshes every 5 s, so nothing is compared until it is done.
+  const writing = [output, reportOutput].some((o) => o?.status === "queued" || o?.status === "generating")
+  const made = writing ? null : output?.content
+  const madeReport = writing ? null : reportOutput?.content
   const [sources, reportSources, passages] = await Promise.all([
     resolveStudySources(businessId, citedIds(output?.content ?? null)),
     resolveStudySources(businessId, citedIds(reportOutput?.content ?? null)),

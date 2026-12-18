@@ -17,7 +17,7 @@ import { requirePermission } from "@/lib/permissions/guard"
 import { resolveAdminTenant } from "@/lib/tenancy/resolve"
 import { getStudyCourse } from "@/lib/db/study-courses"
 import { getStudyOutput, resolveStudySources } from "@/lib/db/study-outputs"
-import Page from "@/app/(admin)/admin/study/courses/[id]/report/print/page"
+import Page, { generateMetadata } from "@/app/(admin)/admin/study/courses/[id]/report/print/page"
 
 const BIZ = "22222222-2222-2222-2222-222222222222"
 const COURSE = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
@@ -51,7 +51,7 @@ const row = {
         ],
       },
     ],
-    unread_files: 0,
+    unread_files: 2,
   },
 }
 const show = async (id = COURSE) => renderToStaticMarkup(await Page({ params: Promise.resolve({ id }) }))
@@ -86,10 +86,20 @@ describe("the report print page", () => {
     expect(html).toContain("<p>A point. Another.</p>")
     expect(html.match(/a\.pdf, page 4/g)).toHaveLength(1)
     expect(html).toContain("Source removed")
+    expect(html).toContain("2 files were not read yet when this was made.")
     expect(html).not.toContain("<a ")
     expect(html).not.toContain("<img")
     expect(getStudyOutput).toHaveBeenCalledWith(BIZ, COURSE, "report")
     expect(resolveStudySources).toHaveBeenCalledWith(BIZ, ["p1", "p1", "gone"])
+  })
+
+  it("is named after the course, for the saved file, and only for someone who may see it", async () => {
+    const title = () => generateMetadata({ params: Promise.resolve({ id: COURSE }) })
+    expect(await title()).toEqual({ title: { absolute: "My course - Report" } })
+    vi.mocked(resolveAdminTenant).mockResolvedValue({ businessId: "other", choices: [], isOperator: false })
+    await expect(title()).rejects.toThrow(NotFoundError)
+    vi.mocked(requirePermission).mockRejectedValue(new Error("NO_ACCESS"))
+    await expect(title()).rejects.toThrow("NO_ACCESS")
   })
 
   it("an id that is not one is a 404 that never reaches the database", async () => {

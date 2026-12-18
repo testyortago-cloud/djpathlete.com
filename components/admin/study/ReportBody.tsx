@@ -2,7 +2,7 @@
 // chapters, then the text. Only how sources look is up to the page. On paper no heading is split or left alone at the foot
 // of a page, and no paragraph's sources go over to the next one.
 import type { ReactNode } from "react"
-import { HEADINGS } from "@/components/admin/study/WriteUpPanel"
+import { HEADINGS } from "@/components/admin/study/write-up-words"
 import type { OverviewSource } from "@/lib/study/overview-view"
 import type { ReportModuleView } from "@/lib/study/report-view"
 

@@ -4,18 +4,17 @@
 import { useEffect, useState } from "react"
 import { PrintBar } from "@/components/admin/study/PrintBar"
 import { ReportBody } from "@/components/admin/study/ReportBody"
-import type { ReportModuleView } from "@/lib/study/report-view"
+import { unreadNote } from "@/components/admin/study/write-up-words"
+import type { ReportView } from "@/lib/study/report-view"
 
 const PAGE = "@page { margin: 18mm }"
 
 export function PrintReport({
   title,
-  madeOn,
-  modules,
+  report: { madeOn, unreadFiles, modules },
 }: {
   title: string
-  madeOn: string
-  modules: ReportModuleView[]
+  report: NonNullable<ReportView["finished"]>
 }) {
   const [ready, setReady] = useState(false)
   useEffect(() => {
@@ -36,7 +35,9 @@ export function PrintReport({
       />
       <div className="print-document mx-auto max-w-3xl bg-white p-8 leading-relaxed text-black print:max-w-none print:text-[11pt]">
         <h2 className="text-2xl font-semibold wrap-anywhere">{title}</h2>
-        <p className="mt-1 mb-6 text-sm text-neutral-600">Report made on {madeOn}.</p>
+        <p className="mt-1 mb-6 text-sm text-neutral-600">
+          Report made on {madeOn}.{unreadFiles > 0 && ` ${unreadNote(unreadFiles)}`}
+        </p>
         <ReportBody
           modules={modules}
           sources={(sources) => (
