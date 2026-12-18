@@ -6,9 +6,9 @@
 //   npx tsx scripts/study-measure-checker.ts collect --course <id> [--chapters 1,3] --dir <folder> --spend
 //       SPENDS AI CREDIT: writes a topic's page or a report's chapters without saving them, and adds every line that
 //       was checked, with its passages and Haiku's answer, to <folder>/checked.jsonl
-//   npx tsx scripts/study-measure-checker.ts ask --set <json> [--model haiku] --dir <folder> --spend
+//   npx tsx scripts/study-measure-checker.ts ask --set <json> [--model haiku] [--rules <txt>] --dir <folder> --spend
 //       SPENDS AI CREDIT: asks Sonnet (or Haiku) about a set's lines, 5 at a time within a `group`; the answers go
-//       beside the set
+//       beside the set. --rules adds lines to the list of reasons to answer false
 //
 // <folder>/ledger.jsonl has the cost of every call. The folder holds a course's words: it must never be committed.
 import { config as loadEnv } from "dotenv"
@@ -24,8 +24,13 @@ import { loadPassages, type LoadedPassage } from "../functions/src/study/load-pa
 import { checkSupport } from "../functions/src/study/support-check"
 import { devCloneDb } from "./lib/study-dev-clone"
 
-/** The owner's limit for the whole measurement, less what one more call could cost. */
-const STOP_AT_USD = 0.95
+const option = (name: string) => {
+  const at = process.argv.indexOf(name)
+  return at === -1 ? undefined : process.argv[at + 1]
+}
+
+/** The owner's limit for one folder's measurement, less what one more call could cost. --limit changes it. */
+const STOP_AT_USD = Number(option("--limit") ?? 0.95)
 
 export interface MeasuredLine {
   id: string
@@ -36,11 +41,6 @@ export interface MeasuredLine {
 }
 /** Haiku's answer: null when it gave none that can be used. */
 type CheckedLine = MeasuredLine & { haiku: boolean | null }
-
-const option = (name: string) => {
-  const at = process.argv.indexOf(name)
-  return at === -1 ? undefined : process.argv[at + 1]
-}
 
 type Body = { model: string; messages: { role: string; content: unknown }[]; [key: string]: unknown }
 type Answer = { usage?: { cost?: number }; choices?: { message?: { content?: string | null } }[] }
@@ -59,11 +59,15 @@ function watchCalls(dir: string, change: (body: Body) => Body, seen: (body: Body
   const watched = async (given: Body, options: unknown) => {
     if (spent >= STOP_AT_USD) throw new Error(`stopped: $${spent.toFixed(4)} is spent`)
     const body = change(given)
+    const started = Date.now()
     const answer = await real(body, options)
     const usd = answer.usage?.cost
     if (typeof usd !== "number") throw new Error("stopped: a call came back without its cost")
     spent += usd
-    appendFileSync(ledger, `${JSON.stringify({ at: new Date().toISOString(), model: body.model, usd })}\n`)
+    appendFileSync(
+      ledger,
+      `${JSON.stringify({ at: new Date().toISOString(), model: body.model, usd, ms: Date.now() - started })}\n`,
+    )
     seen(body, answer.choices?.[0]?.message?.content ?? "")
     return answer
   }
@@ -165,10 +169,21 @@ async function ask(dir: string) {
   const model = option("--model") ?? "sonnet"
   if (model !== "sonnet" && model !== "haiku") throw new Error("--model is sonnet or haiku")
   const sonnet = toOpenRouterModel(MODEL_SONNET)
+  const rules = option("--rules") ? readFileSync(option("--rules")!, "utf8") : ""
+  const last = "- you are not sure.\n"
+  const withRules = (body: Body): Body => {
+    const [system, ...rest] = body.messages
+    const parts = String(system.content).split(last)
+    if (parts.length !== 2) throw new Error("the check's instructions have changed: the rules have no place to go")
+    return { ...body, messages: [{ ...system, content: parts.join(rules + last) }, ...rest] }
+  }
   // Its thinking cannot be turned off, so it needs room for it.
   const spent = watchCalls(
     dir,
-    (body) => (model === "haiku" ? body : { ...body, model: sonnet, max_tokens: 4000, reasoning: { effort: "low" } }),
+    (given) => {
+      const body = withRules(given)
+      return model === "haiku" ? body : { ...body, model: sonnet, max_tokens: 4000, reasoning: { effort: "low" } }
+    },
     () => {},
   )
   const out: { id: string; supported: boolean | null }[] = []
