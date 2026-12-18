@@ -1,0 +1,106 @@
+// functions/src/study/load-passages.ts — a course's (or one module's) passages in reading order, for the writing
+// steps. Every query carries business_id.
+import type { SupabaseClient } from "@supabase/supabase-js"
+import type { SourcePassage } from "./write-cited.js"
+
+export interface LoadedPassage extends SourcePassage {
+  file_id: string
+  file_name: string
+}
+
+/** PostgREST's max rows: a single read past this is cut short without an error. */
+const PAGE = 1000
+/** File ids per passages query, so the ids never make the URL too long. */
+const FILES_PER_QUERY = 100
+
+type Page = PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>
+
+async function readAll<T>(what: string, page: (from: number, to: number) => Page): Promise<T[]> {
+  const out: T[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await page(from, from + PAGE - 1)
+    if (error) throw new Error(`[study] could not load ${what}: ${error.message}`)
+    out.push(...((data ?? []) as T[]))
+    if ((data ?? []).length < PAGE) return out
+  }
+}
+
+type Placed = { id: string; position: number }
+type FileRow = { id: string; original_name: string; module_id: string | null; lesson_id: string | null }
+
+/**
+ * Reading order is the course page's order: modules by position; in a module, its lessons' files by lesson position,
+ * then its other files; files in upload order; and files in no module last.
+ */
+export async function loadPassages(
+  supabase: SupabaseClient,
+  { businessId, courseId, moduleId }: { businessId: string; courseId: string; moduleId?: string },
+): Promise<LoadedPassage[]> {
+  const modules = await readAll<Placed>("modules", (from, to) =>
+    supabase
+      .from("study_modules")
+      .select("id, position")
+      .eq("business_id", businessId)
+      .eq("course_id", courseId)
+      .order("position")
+      .order("id")
+      .range(from, to),
+  )
+  const lessons = modules.length
+    ? await readAll<Placed>("lessons", (from, to) =>
+        supabase
+          .from("study_lessons")
+          .select("id, position")
+          .eq("business_id", businessId)
+          .in(
+            "module_id",
+            modules.map((m) => m.id),
+          )
+          .order("position")
+          .order("id")
+          .range(from, to),
+      )
+    : []
+  const courseFiles = await readAll<FileRow>("files", (from, to) =>
+    supabase
+      .from("study_files")
+      .select("id, original_name, module_id, lesson_id")
+      .eq("business_id", businessId)
+      .eq("course_id", courseId)
+      .order("created_at")
+      .order("id")
+      .range(from, to),
+  )
+  const files = moduleId ? courseFiles.filter((f) => f.module_id === moduleId) : courseFiles
+
+  // Rank by place in the ordered lists; "in no module" and "in no lesson" come last. The sort is stable, so files
+  // that tie keep their upload order.
+  const rank = (rows: Placed[]) => {
+    const at = new Map(rows.map((r, i) => [r.id, i]))
+    return (id: string | null) => (id === null ? undefined : at.get(id)) ?? rows.length
+  }
+  const moduleRank = rank(modules)
+  const lessonRank = rank(lessons)
+  files.sort(
+    (a, b) => moduleRank(a.module_id) - moduleRank(b.module_id) || lessonRank(a.lesson_id) - lessonRank(b.lesson_id),
+  )
+
+  const byFile = new Map<string, LoadedPassage[]>(files.map((f) => [f.id, []]))
+  const nameOf = new Map(files.map((f) => [f.id, f.original_name]))
+  for (let i = 0; i < files.length; i += FILES_PER_QUERY) {
+    const ids = files.slice(i, i + FILES_PER_QUERY).map((f) => f.id)
+    const rows = await readAll<Omit<LoadedPassage, "file_name">>("passages", (from, to) =>
+      supabase
+        .from("study_chunks")
+        .select("id, business_id, file_id, text, page_number, start_seconds")
+        .eq("business_id", businessId)
+        .eq("course_id", courseId)
+        .in("file_id", ids)
+        .order("file_id")
+        .order("position")
+        .range(from, to),
+    )
+    for (const r of rows) byFile.get(r.file_id)!.push({ ...r, file_name: nameOf.get(r.file_id)! })
+  }
+  return [...byFile.values()].flat()
+}

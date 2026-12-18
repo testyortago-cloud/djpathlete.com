@@ -74,7 +74,8 @@ describe("checkSupport", () => {
     createMock.mockResolvedValue(answer(allTrue(1)))
     await checkSupport([line("one", "a")], passages)
     const system = createMock.mock.calls[0][0].messages[0].content as string
-    for (const word of ["number", "side", "dose", "time", "body part", "never supported"]) expect(system).toContain(word)
+    for (const word of ["number", "side", "dose", "time", "body part", "never supported"])
+      expect(system).toContain(word)
   })
 
   it("drops a line whose passage is missing, or that has none, without asking about it", async () => {
@@ -101,7 +102,10 @@ describe("checkSupport", () => {
     createMock
       .mockResolvedValueOnce(answer(allTrue(15), { cost: 0.002 }))
       .mockResolvedValueOnce(answer(allTrue(1), { prompt_tokens: 10_000, completion_tokens: 1_000 }))
-    const out = await checkSupport(Array.from({ length: 16 }, () => line("x", "a")), passages)
+    const out = await checkSupport(
+      Array.from({ length: 16 }, () => line("x", "a")),
+      passages,
+    )
     expect(out.costUsd).toBeCloseTo(0.002 + 0.001 + 0.0005, 10)
   })
 })

@@ -160,9 +160,7 @@ export async function writeCitedLines({
       const body = buildChatRequest({
         modelId: MODEL_SONNET,
         systemPrompt: systemPrompt(instruction, sections),
-        userMessage: passages
-          .map((p, i) => `<passage id="P${i + 1}">\n${insideBlock(p.text)}\n</passage>`)
-          .join("\n"),
+        userMessage: passages.map((p, i) => `<passage id="P${i + 1}">\n${insideBlock(p.text)}\n</passage>`).join("\n"),
         schema: answerSchema(sections),
         // Sonnet 5.5 refuses a forced tool, and its thinking cannot be turned off; "low" is the least it does.
         useResponseFormat: true,
