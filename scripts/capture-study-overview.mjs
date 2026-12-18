@@ -1,7 +1,8 @@
-// Captures the Overview block (P3.2) on the REAL dev app: a course with none yet, and the box with the real cost.
+// Captures the top block of a course page on the REAL dev app.
 //
 //   npm run dev        # port 3050, from the study worktree
-//   node scripts/capture-study-overview.mjs
+//   node scripts/capture-study-overview.mjs cost     # P3.2: a course with no overview yet, and the box with the cost
+//   node scripts/capture-study-overview.mjs switch   # P3.3: the switch on Overview and on Listen, wide and on a phone
 //
 // LIGHT ONLY (admin). DEV CLONE ONLY. Read-only: opens the box and presses Cancel; it can start nothing.
 
@@ -12,7 +13,9 @@ import { annotate } from "./_annotate-lib.mjs"
 
 const DEV_REF = "anjvztjiokcgiyhobknq"
 const APP = process.env.APP ?? "http://localhost:3050"
-const OUT = "screenshots/study-p3.2"
+const SHOTS = process.argv[2]
+if (!["cost", "switch"].includes(SHOTS)) throw new Error('Say which shots: "cost" or "switch"')
+const OUT = SHOTS === "cost" ? "screenshots/study-p3.2" : "screenshots/study-p3.3"
 const DSF = 2
 const BUSINESS = process.env.STUDY_BUSINESS ?? "95ea4120-dc97-4faf-a0f3-20eb7f9959e5"
 const COURSE = process.env.STUDY_COURSE ?? "5fe59ad0-4e42-422e-baa7-dff9a0574ba8"
@@ -30,7 +33,10 @@ async function launchChromium() {
   } catch (err) {
     const cache = join(process.env.HOME ?? "", "Library/Caches/ms-playwright")
     const shells = existsSync(cache)
-      ? readdirSync(cache).filter((d) => d.startsWith("chromium_headless_shell-")).sort().reverse()
+      ? readdirSync(cache)
+          .filter((d) => d.startsWith("chromium_headless_shell-"))
+          .sort()
+          .reverse()
       : []
     for (const s of shells) {
       const exe = join(cache, s, "chrome-headless-shell-mac-arm64", "chrome-headless-shell")
@@ -57,31 +63,7 @@ async function markerOn(locator, caption, { before = false } = {}) {
   return { x: Math.round((box.x + box.width / 2) * DSF), y: Math.round((box.y - 16) * DSF), caption }
 }
 
-const browser = await launchChromium()
-const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: DSF })
-mkdirSync(OUT, { recursive: true })
-
-try {
-  const p0 = await ctx.newPage()
-  await p0.goto(`${APP}/api/dev/login?callbackUrl=/admin/dashboard`, { waitUntil: "domcontentloaded" })
-  await p0.waitForTimeout(2500)
-  if (!p0.url().includes("/admin")) throw new Error(`dev-login did not reach /admin (at ${p0.url()})`)
-  await p0.close()
-  await ctx.addCookies([{ name: "djp_business", value: BUSINESS, url: APP }])
-  const page = await ctx.newPage()
-  await page.goto(`${APP}/admin/study/courses/${COURSE}`, { waitUntil: "networkidle" })
-  await page.getByText("All courses").first().waitFor({ timeout: 30000 })
-  await page.addStyleTag({ content: `nextjs-portal, [data-nextjs-toast] { display: none !important; }` })
-
-  // Nothing may be started from here: a POST to the generate route is stopped before it leaves the browser.
-  await page.route("**/api/admin/study/courses/*/generate*", (route) => {
-    if (route.request().method() === "GET") return route.continue()
-    console.warn("  !! BLOCKED a POST to the generate route")
-    return route.abort()
-  })
-  const block = page.getByRole("region", { name: "Overview" })
-  const make = block.getByRole("button", { name: "Make overview" })
-  await make.waitFor()
+async function costShots(page, block, make) {
   await page.mouse.move(4, 4)
   await page.waitForTimeout(400)
   await page.screenshot({ path: `${OUT}/.raw-01.png` })
@@ -114,7 +96,93 @@ try {
   await dialog.getByRole("button", { name: "Cancel" }).click()
   await dialog.waitFor({ state: "detached" })
   console.log("  02 done (closed with Cancel, nothing started)")
+}
+
+async function switchShots(page, block, make) {
+  const tab = (name) => block.getByRole("tab", { name })
+  const shoot = async (file, opts) => {
+    await page.mouse.move(4, 4)
+    await page.waitForTimeout(400)
+    const raw = `${OUT}/.raw-${file}`
+    await page.screenshot({ path: raw })
+    await annotate(raw, `${OUT}/${file}`, {
+      ...opts,
+      markers: await Promise.all(opts.markers.map((m) => markerOn(...m))),
+    })
+    console.log(`  ${file} done`)
+  }
+  const soon = block.getByRole("tabpanel")
+  const before = { before: true }
+
+  await shoot("01-switch-on-overview.png", {
+    title: "Four ways to study a course",
+    subtitle: "The open one is dark. Overview works now.",
+    markers: [
+      [tab("Overview"), "The open tab.", before],
+      [tab("Listen"), "Press another to switch to it."],
+      [make, "Belongs to Overview only. It shows the cost first."],
+    ],
+  })
+  await tab("Listen").click()
+  await shoot("02-listen-coming-soon.png", {
+    title: "The other three are coming",
+    subtitle: "Report, Listen and Slides each say what they will be.",
+    markers: [
+      [tab("Listen"), "Listen is open now."],
+      [soon, "What it will be.", before],
+    ],
+  })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await tab("Overview").click()
+  const phone = { scale: 1.5 }
+  await block.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 110))
+  await shoot("03-phone-overview.png", {
+    ...phone,
+    title: "On a phone",
+    subtitle: "Two by two, so every name fits.",
+    markers: [
+      [tab("Overview"), "The open tab.", before],
+      [make, "Shows the cost first.", before],
+    ],
+  })
+  await tab("Listen").click()
+  await shoot("04-phone-listen.png", {
+    ...phone,
+    title: "On a phone: Listen",
+    subtitle: "Coming soon.",
+    markers: [[tab("Listen"), "Listen is open now.", before]],
+  })
+}
+
+const browser = await launchChromium()
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: DSF })
+mkdirSync(OUT, { recursive: true })
+
+try {
+  const p0 = await ctx.newPage()
+  await p0.goto(`${APP}/api/dev/login?callbackUrl=/admin/dashboard`, { waitUntil: "domcontentloaded" })
+  await p0.waitForTimeout(2500)
+  if (!p0.url().includes("/admin")) throw new Error(`dev-login did not reach /admin (at ${p0.url()})`)
+  await p0.close()
+  await ctx.addCookies([{ name: "djp_business", value: BUSINESS, url: APP }])
+  const page = await ctx.newPage()
+  await page.goto(`${APP}/admin/study/courses/${COURSE}`, { waitUntil: "networkidle" })
+  await page.getByText("All courses").first().waitFor({ timeout: 30000 })
+  await page.addStyleTag({ content: `nextjs-portal, [data-nextjs-toast] { display: none !important; }` })
+
+  // Nothing may be started from here: a POST to the generate route is stopped before it leaves the browser.
+  await page.route("**/api/admin/study/courses/*/generate*", (route) => {
+    if (route.request().method() === "GET") return route.continue()
+    console.warn("  !! BLOCKED a POST to the generate route")
+    return route.abort()
+  })
+  const block = page.getByRole("region", { name: "Study this course" })
+  const make = block.getByRole("button", { name: "Make overview" })
+  await make.waitFor()
+  if (SHOTS === "cost") await costShots(page, block, make)
+  else await switchShots(page, block, make)
 } finally {
-  for (const f of [".raw-01.png", ".raw-02.png"]) rmSync(join(OUT, f), { force: true })
+  for (const f of readdirSync(OUT).filter((f) => f.startsWith(".raw-"))) rmSync(join(OUT, f), { force: true })
   await browser.close()
 }
