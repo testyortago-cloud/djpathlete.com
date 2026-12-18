@@ -26,7 +26,7 @@ const supabase = createServiceRoleClient()
 const courses: string[] = []
 const seeded: Record<string, { chunkId: string; text: string; vector: number[] }> = {}
 
-async function seed(businessId: string, tag: string, vector: number[]) {
+async function seed(businessId: string, tag: string, vector: number[], crowd: number[][] = []) {
   const text = `Tenancy probe ${tag}: eccentric hamstring loading after a grade two strain.`
   const course = await supabase
     .from("study_courses")
@@ -56,6 +56,19 @@ async function seed(businessId: string, tag: string, vector: number[]) {
     .single()
   if (chunk.error) throw new Error(chunk.error.message)
   seeded[businessId] = { chunkId: chunk.data.id, text, vector }
+  const others = crowd.map((v, i) => ({
+    business_id: businessId,
+    course_id: course.data.id,
+    file_id: file.data.id,
+    position: i + 1,
+    text: "Crowd.",
+    embedding: JSON.stringify(v),
+  }))
+  if (others.length) {
+    const { error } = await supabase.from("study_chunks").insert(others)
+    if (error) throw new Error(error.message)
+  }
+  return { chunkId: chunk.data.id as string, courseId: course.data.id as string }
 }
 
 beforeAll(async () => {
@@ -72,7 +85,9 @@ afterAll(async () => {
 describe("match_study_chunks tenancy (dev clone)", () => {
   it("business A searching with B's exact vector and words gets none of B's passages", async () => {
     const b = seeded[BIZ_B]
-    const rows = await matchStudyChunks(supabase, BIZ_A, { embedding: b.vector, query: b.text, limit: 50 })
+    // Its own words too: this business has real courses by now, whose passages fill the 40 of the search by meaning.
+    const query = `${b.text} or ${seeded[BIZ_A].text}`
+    const rows = await matchStudyChunks(supabase, BIZ_A, { embedding: b.vector, query, limit: 80 })
     expect(rows.every((r) => r.business_id === BIZ_A)).toBe(true)
     expect(rows.map((r) => r.id)).not.toContain(b.chunkId)
     // Its own passage still comes back, so the empty-of-B result is not an empty result.
@@ -98,5 +113,18 @@ describe("match_study_chunks tenancy (dev clone)", () => {
     expect(inCourse.map((r) => r.id)).toEqual([b.chunkId])
     const vectorOnly = await matchStudyChunks(supabase, BIZ_B, { embedding: b.vector, query: "  ", courseIds: [own] })
     expect(vectorOnly[0].score).toBeCloseTo(1 / 61, 10)
+  })
+
+  it("says how close each passage is, also one that was found by its words only", async () => {
+    // 40 nearer passages fill the search by meaning, so "charlie" can only be found by its words.
+    const crowd = Array.from({ length: 40 }, () => axis(9))
+    const { chunkId, courseId } = await seed(BIZ_A, "charlie", axis(7), crowd)
+    const search = { embedding: axis(9), query: "charlie", courseIds: [courseId], limit: 80 }
+    const rows = await matchStudyChunks(supabase, BIZ_A, search)
+    expect(rows).toHaveLength(41)
+    const byWords = rows.find((r) => r.id === chunkId)!
+    expect(byWords.score).toBeCloseTo(1 / 61, 10)
+    expect(byWords.similarity).toBeCloseTo(0, 6)
+    for (const r of rows) if (r !== byWords) expect(r.similarity).toBeCloseTo(1, 6)
   })
 })

@@ -36,7 +36,7 @@ describe("study body areas", () => {
     expect(bodyAreaLabel("ankle")).toBe("Ankle and foot")
   })
 
-  it.each(["00304_study_library.sql", "00306_study_chunks.sql"])(
+  it.each(["00304_study_library.sql", "00306_study_chunks.sql", "00311_study_questions.sql"])(
     "matches the CHECK list in migration %s, in order",
     (file) => {
       const sql = readFileSync(path.join(process.cwd(), "supabase/migrations", file), "utf8")

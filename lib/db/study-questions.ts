@@ -1,0 +1,59 @@
+// lib/db/study-questions.ts — questions asked of the courses, with their answers, and the gaps they show (migration 00311).
+// Tenant-scoped like study-courses.ts.
+import { createServiceRoleClient } from "@/lib/supabase"
+import type { StudyBodyArea } from "@/lib/study/body-areas"
+import type { DropReason } from "@/lib/study/citations"
+import type { TopicLine } from "@/lib/study/topic-plan"
+
+export interface StudyAnswer {
+  /** What is shown. None: the courses do not cover it. */
+  lines: TopicLine[]
+  /** What was written and paid for, and why it is not shown. Never leaves the server; only how many there are does. */
+  left_out: { text: string; cites: string[]; reason: DropReason }[]
+}
+
+export interface AskedQuestion {
+  asked_by: string | null
+  question: string
+  body_areas: StudyBodyArea[]
+  course_ids: string[]
+  answer: StudyAnswer
+  cost_usd: number
+}
+
+function getClient() {
+  return createServiceRoleClient()
+}
+
+function fail(op: string, error: { code?: string; message?: string }): never {
+  throw new Error(`${op} failed (${error.code}): ${error.message}`)
+}
+
+/** Keeps a question that shows no gap: an answered one, or one asked of only some courses or body areas. */
+export async function saveStudyQuestion(businessId: string, asked: AskedQuestion): Promise<void> {
+  const { error } = await getClient()
+    .from("study_questions")
+    .insert({ ...asked, business_id: businessId, covered: asked.answer.lines.length > 0 })
+  if (error) fail("saveStudyQuestion", error)
+}
+
+/**
+ * Keeps a question that was asked of all the courses and that none of them covers. When nearly the same question is an
+ * open gap already, that one is counted once more instead.
+ */
+export async function recordStudyGap(
+  businessId: string,
+  { asked_by, question, answer, cost_usd }: AskedQuestion,
+  embedding: number[],
+): Promise<{ id: string; times_asked: number }> {
+  const { data, error } = await getClient().rpc("record_study_gap", {
+    p_business_id: businessId,
+    p_asked_by: asked_by,
+    p_question: question,
+    p_answer: answer,
+    p_cost_usd: cost_usd,
+    p_embedding: JSON.stringify(embedding),
+  })
+  if (error) fail("recordStudyGap", error)
+  return (data as { id: string; times_asked: number }[])[0]
+}

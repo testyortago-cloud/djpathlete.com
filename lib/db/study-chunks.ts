@@ -18,6 +18,8 @@ export interface StudyChunkMatch {
   created_at: string
   /** Reciprocal-rank-fusion score of the vector and full-text ranks. Higher is better; only the order means much. */
   score: number
+  /** How close its meaning is to the question's: 1 minus the cosine distance, whichever way it was found (migration 00311). */
+  similarity: number
 }
 
 export interface StudyChunkSearch {
