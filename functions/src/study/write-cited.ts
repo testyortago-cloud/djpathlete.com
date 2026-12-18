@@ -5,9 +5,9 @@ import { MODEL_SONNET } from "../ai/anthropic.js"
 import { buildChatRequest } from "../ai/openrouter-request.js"
 import { toOpenRouterModel } from "../ai/openrouter.js"
 import { addCost, askStudyModel, insideBlock, parseJsonObject, SONNET_PRICE } from "./ask-model.js"
-import { validateLines, type CitedLine, type DropReason } from "./citations.js"
+import { validateLines, type CitedLine, type DroppedLine, type DropReason } from "./citations.js"
 import { StudyReadError } from "./failure-reason.js"
-import { checkSupport } from "./support-check.js"
+import { checkSupport, type CheckedBatch } from "./support-check.js"
 
 /** A study_chunks row the caller has already loaded for one business (load-passages.ts). */
 export interface SourcePassage {
@@ -22,6 +22,25 @@ export interface SourcePassage {
 export interface SectionSpec {
   key: string
   about: string
+}
+
+export type Section = { key: string; lines: CitedLine[] }
+
+/** `cites` are passage ids; a handle the writer made up is there as "invented handle P99". */
+export type DroppedSectionLine = DroppedLine & { section: string }
+
+export interface CheckedLines {
+  sections: Section[]
+  dropped: Record<DropReason, number>
+  droppedLines: DroppedSectionLine[]
+  costUsd: number
+}
+
+/** For scripts/study-check-lines.ts only: the deployed function must never log what these carry. */
+export interface WriteWatch {
+  /** Every line as written, before any is dropped or the check is paid for. */
+  onWritten?: (written: Section[]) => void
+  onBatch?: (batch: CheckedBatch) => void
 }
 
 export const ANSWER_TOO_LONG = "The write-up was too long to finish. Press Try again."
@@ -84,6 +103,51 @@ function readAnswer(content: string, sections: SectionSpec[]): CitedLine[][] | n
 }
 
 /**
+ * Drops, and counts by reason, every line that has no real source or that its passages do not back up. Both steps
+ * are here so that checking saved lines again (scripts/study-check-lines.ts) is exactly what a new write-up gets.
+ */
+export async function checkWrittenLines(
+  written: Section[],
+  passages: SourcePassage[],
+  signal?: AbortSignal,
+  onBatch?: WriteWatch["onBatch"],
+): Promise<CheckedLines> {
+  const given = new Set(passages.map((p) => p.id))
+  // The writer only ever saw handles, so an id that is in no passage is one it made up. It goes in the business set
+  // so that it counts as an unknown source, not as another business's passage.
+  const known = new Set([...given, ...written.flatMap((s) => s.lines).flatMap((l) => l.cites)])
+  const valid = written.map(({ key, lines }) => ({ key, ...validateLines(lines, given, known) }))
+
+  // One check over every section's lines, so that short sections share a call.
+  const checked = await checkSupport(
+    valid.flatMap((v) => v.kept),
+    new Map(passages.map((p) => [p.id, p])),
+    signal,
+    onBatch,
+  )
+  const unsupported = new Map(checked.dropped.map((d) => [d.line, d]))
+  const droppedLines = valid.flatMap(({ key, kept, dropped }) =>
+    [...dropped, ...kept.flatMap((l) => unsupported.get(l) ?? [])].map((d) => ({ section: key, ...d })),
+  )
+  const dropped = noneDropped()
+  for (const { reason } of droppedLines) dropped[reason]++
+  return {
+    sections: valid.map(({ key, kept }) => ({ key, lines: kept.filter((l) => !unsupported.has(l)) })),
+    dropped,
+    droppedLines,
+    costUsd: checked.costUsd,
+  }
+}
+
+const noneDropped = (): Record<DropReason, number> => ({
+  no_source: 0,
+  unknown_source: 0,
+  other_business: 0,
+  empty: 0,
+  unsupported: 0,
+})
+
+/**
  * `maxTokens` covers the answer AND the thinking Sonnet 5.5 always does first, so leave room for both.
  * An error thrown after money was spent carries it as `costUsd` (see costOfError in ask-model.ts).
  */
@@ -93,18 +157,15 @@ export async function writeCitedLines({
   sections,
   maxTokens,
   signal,
+  watch,
 }: {
   passages: SourcePassage[]
   instruction: string
   sections: SectionSpec[]
   maxTokens: number
   signal?: AbortSignal
-}): Promise<{
-  sections: { key: string; lines: CitedLine[] }[]
-  dropped: Record<DropReason, number>
-  costUsd: number
-  model: string
-}> {
+  watch?: WriteWatch
+}): Promise<CheckedLines & { model: string }> {
   if (passages.some((p) => p.business_id !== passages[0].business_id)) {
     throw new Error("[study] writeCitedLines was given passages of more than one business")
   }
@@ -112,53 +173,25 @@ export async function writeCitedLines({
     throw new Error("[study] writeCitedLines was given two sections with the same key")
   }
   const model = toOpenRouterModel(MODEL_SONNET)
-  const dropped: Record<DropReason, number> = {
-    no_source: 0,
-    unknown_source: 0,
-    other_business: 0,
-    empty: 0,
-    unsupported: 0,
-  }
   // Nothing to write from, so nothing to pay for: every section is "not covered".
-  if (!passages.length) return { sections: sections.map(({ key }) => ({ key, lines: [] })), dropped, costUsd: 0, model }
+  if (!passages.length) {
+    const none = sections.map(({ key }) => ({ key, lines: [] }))
+    return { sections: none, dropped: noneDropped(), droppedLines: [], costUsd: 0, model }
+  }
 
   let costUsd = 0
   try {
-    const written = await write()
-
-    // The model only ever saw handles. One it made up becomes an id that is in no passage; it goes in the business
-    // set so that it counts as an unknown source, not as another business's passage.
+    const answer = await write()
     const idByHandle = new Map(passages.map((p, i) => [`P${i + 1}`, p.id]))
-    const given = new Set(passages.map((p) => p.id))
-    const known = new Set(given)
-    const toId = (handle: string) => {
-      // "p1" and " P1" can only mean P1.
-      const id = idByHandle.get(handle.trim().toUpperCase())
-      if (id) return id
-      const invented = `invented handle ${handle}`
-      known.add(invented)
-      return invented
-    }
-    const mapped = written.map((lines) => lines.map((l) => ({ text: l.text, cites: l.cites.map(toId) })))
-
-    const valid = mapped.map((lines) => validateLines(lines, given, known))
-    for (const { reason } of valid.flatMap((v) => v.dropped)) dropped[reason]++
-
-    // One check over every section's lines, so that short sections share a call.
-    const checked = await checkSupport(
-      valid.flatMap((v) => v.kept),
-      new Map(passages.map((p) => [p.id, p])),
-      signal,
-    )
-    costUsd += checked.costUsd
-    dropped.unsupported += checked.dropped.length
-    const supported = new Set(checked.kept)
-    return {
-      sections: sections.map(({ key }, i) => ({ key, lines: valid[i].kept.filter((l) => supported.has(l)) })),
-      dropped,
-      costUsd,
-      model,
-    }
+    // "p1" and " P1" can only mean P1.
+    const toId = (handle: string) => idByHandle.get(handle.trim().toUpperCase()) ?? `invented handle ${handle}`
+    const written = sections.map(({ key }, i) => ({
+      key,
+      lines: answer[i].map((l) => ({ text: l.text, cites: l.cites.map(toId) })),
+    }))
+    watch?.onWritten?.(written)
+    const checked = await checkWrittenLines(written, passages, signal, watch?.onBatch)
+    return { ...checked, costUsd: costUsd + checked.costUsd, model }
   } catch (err) {
     throw addCost(err, costUsd)
   }

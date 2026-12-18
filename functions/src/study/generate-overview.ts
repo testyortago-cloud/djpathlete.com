@@ -6,12 +6,9 @@
 import { createHash } from "node:crypto"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { costOfError } from "./ask-model.js"
-import type { CitedLine } from "./citations.js"
 import { studyFailureReason, StudyReadError } from "./failure-reason.js"
 import { loadPassages, type LoadedPassage } from "./load-passages.js"
-import { writeCitedLines, type SectionSpec } from "./write-cited.js"
-
-type Section = { key: string; lines: CitedLine[] }
+import { writeCitedLines, type Section, type SectionSpec } from "./write-cited.js"
 
 /** TWIN of the same types in lib/study/overview-plan.ts (functions/ cannot import lib/). */
 export interface OverviewModule {
@@ -33,7 +30,7 @@ export type OverviewOutcome = "ready" | "failed" | "skipped"
 /** Inside the task's 30 minutes, with room to record how it ended. */
 export const OVERVIEW_LIMIT_MS = 25 * 60_000
 /** Sonnet 5.5's thinking counts against this as well as the lines. */
-const MAX_TOKENS = 12_000
+export const MAX_TOKENS = 12_000
 
 export const OVERVIEW_TOOK_TOO_LONG = "This took too long. Press Try again to carry on."
 export const OVERVIEW_FAILED = "Something went wrong writing this overview. Press Try again."
@@ -42,9 +39,9 @@ export const NOTHING_BACKED_UP = "Nothing could be written that your course file
 /** The same sentence as the generate route's, for files deleted or being read again by the time the task starts. */
 export const NOTHING_READ = "None of this course's files have been read yet."
 
-const MODULE_INSTRUCTION =
+export const MODULE_INSTRUCTION =
   "Write a short overview of one part of a course, for a coach who wants to know what it teaches before working through it. The passages are everything that part contains, in reading order."
-const MODULE_SECTIONS: SectionSpec[] = [
+export const MODULE_SECTIONS: SectionSpec[] = [
   { key: "key_ideas", about: "The main ideas this part teaches, the most important first. Up to 8 lines." },
   {
     key: "tests_and_exercises",
@@ -135,10 +132,13 @@ export async function generateOverview(
     return false
   }
 
-  async function write(passages: LoadedPassage[], instruction: string, sections: SectionSpec[]) {
+  async function write(name: string, passages: LoadedPassage[], instruction: string, sections: SectionSpec[]) {
     stop.signal.throwIfAborted()
     const out = await writeCitedLines({ passages, instruction, sections, maxTokens: MAX_TOKENS, signal: stop.signal })
     costUsd += out.costUsd
+    // Counts only: the words of a course never go in the log.
+    const counts = Object.entries(out.dropped).map(([reason, n]) => `${reason} ${n}`)
+    console.log(`[study] overview ${outputId}, ${name}: kept ${linesIn(out).length}, left out: ${counts.join(", ")}`)
     return { part: { sections: out.sections, dropped: sum(out.dropped) }, model: out.model }
   }
 
@@ -172,7 +172,7 @@ export async function generateOverview(
 
     for (const { passages: own, module_id, title, source_hash } of parts) {
       if (done.has(module_id)) continue
-      const { part, model } = await write(own, MODULE_INSTRUCTION, MODULE_SECTIONS)
+      const { part, model } = await write(`module ${module_id ?? "none"}`, own, MODULE_INSTRUCTION, MODULE_SECTIONS)
       done.set(module_id, { module_id, title, source_hash, ...part })
       draft = soFar()
       if (!(await save({ draft, dropped_lines: droppedIn(draft), model }))) return "skipped"
@@ -188,6 +188,7 @@ export async function generateOverview(
     if (withLines.length > 1) {
       const cited = new Set(withLines.flatMap(linesIn).flatMap((l) => l.cites))
       const { part } = await write(
+        "whole course",
         passages.filter((p) => cited.has(p.id)),
         COURSE_INSTRUCTION,
         COURSE_SECTIONS,

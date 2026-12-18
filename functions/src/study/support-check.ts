@@ -40,27 +40,34 @@ const VERDICTS_SCHEMA = {
   },
 }
 
+/** What the checker said about one call's lines. Line numbers start at 1 in each batch. */
+export interface CheckedBatch {
+  lines: CitedLine[]
+  /** The model's answer, exactly as it came. */
+  answer: string
+  /** True only for a clear yes. A number that is not here got no verdict; null when the answer could not be trusted. */
+  verdicts: ReadonlyMap<number, boolean> | null
+}
+
 /**
- * The line numbers (1 to n) the answer clearly says yes to, or null when its numbering cannot be trusted: a number
- * outside 1 to n, or one given twice, means any verdict may belong to another line. A number that is only missing
- * is simply not in the set.
+ * Whether the answer clearly says yes to each line number (1 to n), or null when its numbering cannot be trusted: a
+ * number outside 1 to n, or one given twice, means any verdict may belong to another line. A number that is only
+ * missing is simply not in the map.
  */
-function readVerdicts(content: string, n: number): Set<number> | null {
+function readVerdicts(content: string, n: number): Map<number, boolean> | null {
   const list = parseJsonObject(content)?.verdicts
   if (!Array.isArray(list)) return null
   // JSON.parse silently keeps the last of two equal keys, so a second verdict inside one entry, or a second list,
   // shows only in the raw text.
   const written = (key: string) => content.split(`"${key}"`).length - 1
   if (written("verdicts") !== 1 || written("line") !== list.length || written("supported") !== list.length) return null
-  const seen = new Set<number>()
-  const yes = new Set<number>()
+  const verdicts = new Map<number, boolean>()
   for (const v of list as ({ line?: unknown; supported?: unknown } | null)[]) {
     const line = v?.line
-    if (typeof line !== "number" || !Number.isInteger(line) || line < 1 || line > n || seen.has(line)) return null
-    seen.add(line)
-    if (v?.supported === true) yes.add(line)
+    if (typeof line !== "number" || !Number.isInteger(line) || line < 1 || line > n || verdicts.has(line)) return null
+    verdicts.set(line, v?.supported === true)
   }
-  return yes
+  return verdicts
 }
 
 const block = (line: CitedLine, n: number, passagesById: ReadonlyMap<string, { text: string }>) =>
@@ -77,6 +84,8 @@ export async function checkSupport(
   lines: CitedLine[],
   passagesById: ReadonlyMap<string, { text: string }>,
   signal?: AbortSignal,
+  /** For scripts/study-check-lines.ts only: the deployed function must never log what it carries. */
+  onBatch?: (batch: CheckedBatch) => void,
 ): Promise<{ kept: CitedLine[]; dropped: DroppedLine[]; costUsd: number }> {
   // A line whose passage is not here cannot be checked, so it is never sent and never kept.
   const checkable = lines.filter((l) => l.cites.length > 0 && l.cites.every((id) => passagesById.has(id)))
@@ -105,8 +114,9 @@ export async function checkSupport(
     const verdicts = readVerdicts(answer.content, batch.length)
     if (!verdicts) console.warn(`[study] support check of ${batch.length} lines could not be trusted; all dropped`)
     batch.forEach((line, j) => {
-      if (verdicts?.has(j + 1)) supported.add(line)
+      if (verdicts?.get(j + 1)) supported.add(line)
     })
+    onBatch?.({ lines: batch, answer: answer.content, verdicts })
   }
   return {
     kept: lines.filter((l) => supported.has(l)),

@@ -116,6 +116,20 @@ describe("checkSupport", () => {
       expect(system).toContain(word)
   })
 
+  it("hands each batch over with its raw answer and the verdicts read from it", async () => {
+    const first = says(...Array.from({ length: 14 }, (_, i): [number, boolean] => [i + 1, i !== 0])) // none for 15
+    createMock.mockResolvedValueOnce(answer(first)).mockResolvedValueOnce(answer("All fine."))
+    const lines = Array.from({ length: 16 }, (_, i) => line(`line ${i}`, "a"))
+    const onBatch = vi.fn()
+    const out = await checkSupport(lines, passages, undefined, onBatch)
+    expect(out.kept).toEqual(lines.slice(1, 14))
+    expect(onBatch).toHaveBeenCalledTimes(2)
+    const [one, two] = onBatch.mock.calls.map((c) => c[0])
+    expect(one).toMatchObject({ lines: lines.slice(0, 15), answer: first })
+    expect([1, 2, 15].map((n) => one.verdicts.get(n))).toEqual([false, true, undefined])
+    expect(two).toEqual({ lines: [lines[15]], answer: "All fine.", verdicts: null })
+  })
+
   it("drops a line whose passage is missing, or that has none, without asking about it", async () => {
     const out = await checkSupport([line("one", "a", "gone"), line("two")], passages)
     expect(out).toMatchObject({ kept: [], costUsd: 0 })

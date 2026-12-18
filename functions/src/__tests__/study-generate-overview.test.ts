@@ -200,6 +200,19 @@ describe("generateOverview", () => {
     for (const q of queries) expect(q.eq.business_id, q.table).toBe(BIZ)
   })
 
+  it("logs the counts by reason for each module and for the course, and no words of the course", async () => {
+    model()
+    const { client } = course(2)
+    await generateOverview(client, RUN)
+    const logged = vi.mocked(console.log).mock.calls.map((c) => c.join(" "))
+    const counts = "kept 1, left out: no_source 0, unknown_source 1, other_business 0, empty 0, unsupported 0"
+    expect(logged).toEqual([
+      `[study] overview out-1, module m1: ${counts}`,
+      `[study] overview out-1, module m2: ${counts}`,
+      `[study] overview out-1, whole course: ${counts}`,
+    ])
+  })
+
   it("asks for 12,000 tokens and the sections by name", async () => {
     model()
     await generateOverview(course(2).client, RUN)

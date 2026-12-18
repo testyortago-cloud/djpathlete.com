@@ -77,6 +77,7 @@ describe("writeCitedLines", () => {
         { key: "tests", lines: [] },
       ],
       dropped: { no_source: 0, unknown_source: 0, other_business: 0, empty: 0, unsupported: 0 },
+      droppedLines: [],
       costUsd: 0.02,
       model: "anthropic/claude-sonnet-5.5",
     })
@@ -149,6 +150,46 @@ describe("writeCitedLines", () => {
     expect(out.sections).toEqual([
       { key: "key_ideas", lines: [] },
       { key: "tests", lines: [{ text: "Walk for ten minutes.", cites: [ID(5)] }] },
+    ])
+  })
+
+  it("returns every dropped line with its section, its reason and the passages it cited", async () => {
+    createMock
+      .mockResolvedValueOnce(
+        reply({
+          key_ideas: [
+            { text: "Hold a plank for 45 seconds.", cites: ["P1"] },
+            { text: "Half made up.", cites: ["P2", "P99"] },
+          ],
+          tests: [
+            { text: "No source.", cites: [] },
+            { text: "Walk for an hour.", cites: ["P3", "P2"] },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(reply(verdicts(false, false)))
+    const out = await writeCitedLines(args())
+    expect(out.droppedLines).toEqual([
+      {
+        section: "key_ideas",
+        line: { text: "Half made up.", cites: [ID(3), "invented handle P99"] },
+        reason: "unknown_source",
+      },
+      { section: "key_ideas", line: { text: "Hold a plank for 45 seconds.", cites: [ID(7)] }, reason: "unsupported" },
+      { section: "tests", line: { text: "No source.", cites: [] }, reason: "no_source" },
+      { section: "tests", line: { text: "Walk for an hour.", cites: [ID(5), ID(3)] }, reason: "unsupported" },
+    ])
+    expect(out.dropped).toEqual({ no_source: 1, unknown_source: 1, other_business: 0, empty: 0, unsupported: 2 })
+  })
+
+  it("hands over the written lines before the check is paid for, so a check that fails does not lose them", async () => {
+    createMock.mockResolvedValueOnce(reply(GOOD)).mockRejectedValueOnce(new Error("socket closed"))
+    const onWritten = vi.fn()
+    await expect(writeCitedLines(args({ watch: { onWritten } }))).rejects.toThrow("socket closed")
+    expect(onWritten).toHaveBeenCalledTimes(1)
+    expect(onWritten).toHaveBeenCalledWith([
+      { key: "key_ideas", lines: [{ text: "Hold a plank for 30 seconds.", cites: [ID(7)] }] },
+      { key: "tests", lines: [] },
     ])
   })
 
