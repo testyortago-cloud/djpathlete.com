@@ -98,6 +98,11 @@ describe("how each page stands", () => {
     expect(stands([page("ready")], [])).toEqual(["ready", true])
     expect(stands([page("generating")], [])).toEqual(["writing", false])
   })
+
+  it("is not compared without the library", () => {
+    const [view] = toTopicViews([topic("t", { status: "kept" })], courses, [page("ready")], null)
+    expect([view.page, view.outOfDate]).toEqual(["ready", false])
+  })
 })
 
 it("a course has the kept topics found in it, or whose page draws on it", () => {

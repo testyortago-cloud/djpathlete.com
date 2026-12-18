@@ -12,11 +12,15 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/permissions/guard", () => ({ requirePermission: vi.fn() }))
 vi.mock("@/lib/tenancy/resolve", () => ({ resolveAdminTenant: vi.fn() }))
 vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => ({}) }))
-vi.mock("@/lib/db/study-topics", () => ({ getStudyTopic: vi.fn() }))
+vi.mock("@/lib/db/study-topics", () => ({ getStudyTopic: vi.fn(), listStudyTopics: vi.fn() }))
 vi.mock("@/lib/db/study-courses", () => ({ listStudyCourses: vi.fn() }))
 vi.mock("@/lib/db/study-chunks", () => ({ listStudyPassageAreas: vi.fn() }))
 vi.mock("@/lib/db/study-files", () => ({ listStudyFileSummaries: vi.fn() }))
-vi.mock("@/lib/db/study-outputs", () => ({ getStudyTopicOutput: vi.fn(), resolveStudySources: vi.fn() }))
+vi.mock("@/lib/db/study-outputs", () => ({
+  getStudyTopicOutput: vi.fn(),
+  listStudyTopicPages: vi.fn(),
+  resolveStudySources: vi.fn(),
+}))
 vi.mock("@/lib/db/users", () => ({ getUserById: vi.fn() }))
 
 import { requirePermission } from "@/lib/permissions/guard"
@@ -24,9 +28,10 @@ import { resolveAdminTenant } from "@/lib/tenancy/resolve"
 import { listStudyPassageAreas } from "@/lib/db/study-chunks"
 import { listStudyCourses } from "@/lib/db/study-courses"
 import { listStudyFileSummaries } from "@/lib/db/study-files"
-import { getStudyTopicOutput, resolveStudySources } from "@/lib/db/study-outputs"
-import { getStudyTopic } from "@/lib/db/study-topics"
+import { getStudyTopicOutput, listStudyTopicPages, resolveStudySources } from "@/lib/db/study-outputs"
+import { getStudyTopic, listStudyTopics } from "@/lib/db/study-topics"
 import { getUserById } from "@/lib/db/users"
+import ListPage from "@/app/(admin)/admin/study/topics/page"
 import Page from "@/app/(admin)/admin/study/topics/[id]/page"
 
 const BIZ = "22222222-2222-2222-2222-222222222222"
@@ -131,5 +136,34 @@ describe("the topic page", () => {
     expect(html).toContain("Making its page keeps it in your list.")
     expect(html).toContain("Make page")
     expect(html).not.toContain("checked")
+  })
+})
+
+describe("the Topics list", () => {
+  const topic = (id: string, status = "kept") => ({ id, title: `Topic ${id}`, body_area: null, status, course_ids: [] })
+  const list = async (...statuses: string[]) => {
+    answer(
+      listStudyTopicPages,
+      statuses.map((status, i) => ({ topic_id: `t${i}`, status, content: row.content })),
+    )
+    return renderToStaticMarkup(await ListPage())
+  }
+  beforeEach(() => {
+    answer(listStudyTopics, [topic("t0"), topic("t1"), topic("t2", "dismissed")])
+    answer(listStudyPassageAreas, [{ id: "another", file_id: "f1", body_areas: [] }])
+  })
+
+  it("compares every page with the library when none is being written; a removed topic does not count", async () => {
+    expect((await list("ready", "ready", "generating")).match(/Out of date/g)).toHaveLength(2)
+    expect(listStudyPassageAreas).toHaveBeenCalledWith(expect.anything(), BIZ)
+    expect(listStudyFileSummaries).toHaveBeenCalledWith(BIZ)
+  })
+
+  it.each(["queued", "generating"])("reads no passages or files while one is %s", async (status) => {
+    const html = await list("ready", status)
+    expect(html).toContain("Being written")
+    expect(html).not.toContain("Out of date")
+    expect(listStudyPassageAreas).not.toHaveBeenCalled()
+    expect(listStudyFileSummaries).not.toHaveBeenCalled()
   })
 })

@@ -33,12 +33,15 @@ function pageState(page: StudyTopicPage | undefined): TopicPageState {
   return page.content ? "ready" : "failed"
 }
 
-/** By body area, kept ones first, then by name. A removed topic is left out, and so is a course deleted since. */
+/**
+ * By body area, kept ones first, then by name. A removed topic is left out, and so is a course deleted since. Without
+ * `library` nothing is compared, so none is out of date.
+ */
 export function toTopicViews(
   topics: StudyTopic[],
   courses: { id: string; title: string }[],
   pages: StudyTopicPage[],
-  library: TopicLibrary,
+  library: TopicLibrary | null,
 ): TopicView[] {
   const pageOf = new Map(pages.map((p) => [p.topic_id, p]))
   return topics
@@ -52,7 +55,8 @@ export function toTopicViews(
       typed: t.course_ids.length === 0,
       courses: courses.filter((c) => t.course_ids.includes(c.id)).map((c) => c.title),
       page: pageState(page),
-      outOfDate: !!page?.content && !isWriting(page) && isTopicOutOfDate(t.body_area, page.content, library),
+      outOfDate:
+        !!library && !!page?.content && !isWriting(page) && isTopicOutOfDate(t.body_area, page.content, library),
     }))
     .sort(
       (a, b) =>
