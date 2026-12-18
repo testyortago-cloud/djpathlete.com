@@ -1,6 +1,15 @@
 import { describe, it, expect } from "vitest"
-import { checkCost, costLabel, costsMore, estimateGenerationCost, PRICES_PER_MILLION } from "@/lib/study/estimate"
+import {
+  checkCost,
+  CHECKED_TOKENS_PER_WORD,
+  costLabel,
+  costsMore,
+  estimateGenerationCost,
+  MOST_PASSAGE_TOKENS,
+  PRICES_PER_MILLION,
+} from "@/lib/study/estimate"
 import { HAIKU_PRICE, SONNET_PRICE } from "@/functions/src/study/ask-model"
+import { MAX_PASSAGE_WORDS } from "@/functions/src/study/chunk"
 
 describe("estimateGenerationCost", () => {
   it("matches a worked example, support check included", () => {
@@ -24,8 +33,12 @@ describe("estimateGenerationCost", () => {
 })
 
 it("the check is never shown under what it cost on the real model", () => {
-  // 18 December 2026, 86 calls: 428 lines with 776,068 characters of passages for $0.51375. A token was 2.5 of those.
-  expect(checkCost(428, 776_068 / 2.5)).toBeGreaterThan(0.51375 * 1.1)
+  // 18 December 2026, 86 calls: 428 lines with 311,254 characters of passages for $0.51375. A token was 2.5 of those.
+  expect(checkCost(428, 311_254 / 2.5)).toBeGreaterThan(0.51375 * 1.1)
+})
+
+it("allows for the longest passage there can be", () => {
+  expect(MOST_PASSAGE_TOKENS).toBeGreaterThanOrEqual(MAX_PASSAGE_WORDS * CHECKED_TOKENS_PER_WORD)
 })
 
 describe("costLabel", () => {

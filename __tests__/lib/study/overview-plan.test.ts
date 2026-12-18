@@ -5,9 +5,11 @@ import { BIZ, client } from "@/__tests__/helpers/study-course-tables"
 vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => client }))
 
 import {
+  COURSE_LINES,
   estimateOverview,
   groupPassages,
   loadOverviewPlan,
+  MODULE_LINES,
   sourceHash,
   type OverviewContent,
 } from "@/lib/study/overview-plan"
@@ -16,7 +18,7 @@ import { listStudyFiles } from "@/lib/db/study-files"
 import { listStudyLessonsForCourse } from "@/lib/db/study-lessons"
 import { listStudyModules } from "@/lib/db/study-modules"
 import { loadPassages } from "@/functions/src/study/load-passages"
-import { sourceHash as theirHash } from "@/functions/src/study/generate-overview"
+import { COURSE_SECTIONS, MODULE_SECTIONS, sourceHash as theirHash } from "@/functions/src/study/generate-overview"
 
 describe("loadOverviewPlan", () => {
   it("agrees with the functions code on every module's hash, so Try again's cost is for what is really left", async () => {
@@ -50,6 +52,13 @@ describe("loadOverviewPlan", () => {
 })
 
 describe("estimateOverview", () => {
+  it("counts as many lines as the writer is asked for", () => {
+    const most = (sections: { about: string }[]) =>
+      sections.reduce((n, s) => n + Number(s.about.match(/Up to (\d+) lines\.$/)![1]), 0)
+    expect(MODULE_LINES).toBe(most(MODULE_SECTIONS))
+    expect(COURSE_LINES).toBe(most(COURSE_SECTIONS))
+  })
+
   const parts = [
     { module_id: "m1", source_hash: "h1", words: 10_000 },
     { module_id: "m2", source_hash: "h2", words: 10_000 },
@@ -63,13 +72,13 @@ describe("estimateOverview", () => {
 
   it("allows 8,000 tokens a module and 5,000 for the course, which may read every passage again", () => {
     // 20,000 words for the modules and 20,000 for the course = 54,000 tokens; 21,000 written.
-    // Writing: 0.108 + 0.210. Checking 36 + 36 + 20 = 92 lines: 92 x (1,250 x $2/M + 40 x $10/M) = 0.2668.
-    expect(estimateOverview(parts, null)).toEqual({ usd: expect.closeTo(0.5848, 10), label: "about $0.59" })
+    // Writing: 0.108 + 0.210. Checking 36 + 36 + 20 = 92 lines: 92 x (1,350 x $2/M + 40 x $10/M) = 0.2852.
+    expect(estimateOverview(parts, null)).toEqual({ usd: expect.closeTo(0.6032, 10), label: "about $0.61" })
   })
 
   it("leaves out a module the draft already has, unless its passages changed", () => {
-    // 10,000 + 20,000 words = 40,500 tokens read, 13,000 written: 0.081 + 0.13, and 56 lines checked: 0.1624.
-    expect(estimateOverview(parts, draft("m1", "h1")).usd).toBeCloseTo(0.3734, 10)
-    expect(estimateOverview(parts, draft("m1", "old")).usd).toBeCloseTo(0.5848, 10)
+    // 10,000 + 20,000 words = 40,500 tokens read, 13,000 written: 0.081 + 0.13, and 56 lines checked: 0.1736.
+    expect(estimateOverview(parts, draft("m1", "h1")).usd).toBeCloseTo(0.3846, 10)
+    expect(estimateOverview(parts, draft("m1", "old")).usd).toBeCloseTo(0.6032, 10)
   })
 })

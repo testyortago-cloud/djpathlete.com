@@ -112,8 +112,8 @@ export async function loadTopicPlan(businessId: string): Promise<TopicPlan> {
 
 /**
  * What a run should cost at most: set high, but not a ceiling. Only the passages are sure. The model is asked to keep to
- * the line limits and may think for longer than is counted here, and an answer that comes back cut off or damaged is
- * asked for again. `draft` is what Try again carries on from; it holds the first call's lines, so only the second call
+ * the line limits and may think for longer than is counted here, and a second try is not counted (see checkCost).
+ * `draft` is what Try again carries on from; it holds the first call's lines, so only the second call
  * is left.
  */
 export function estimateTopic(plan: TopicPlan, draft: TopicDraft | null): { usd: number; label: string } {
@@ -122,8 +122,8 @@ export function estimateTopic(plan: TopicPlan, draft: TopicDraft | null): { usd:
   const { sonnet } = PRICES_PER_MILLION
   const read = PROMPT_TOKENS + plan.chars / CHARS_PER_TOKEN + plan.passages * TOKENS_PER_PASSAGE_TAG
   // The check of the draft's lines that name two courses is not saved, so every line is counted; and a line that names
-  // two courses, as all of the second call's do, is checked again for each course. What
-  // checking a difference costs (Haiku, far under a cent) is well inside this.
+  // two courses, as all of the second call's do, is checked again for each course.
+  // What checking a difference costs (Haiku, far under a cent) is well inside this.
   const checked = FIRST_LINES + 2 * SECOND_LINES
   const passageTokens = plan.passages ? plan.chars / CHARS_PER_TOKEN / plan.passages : 0
   const usd =

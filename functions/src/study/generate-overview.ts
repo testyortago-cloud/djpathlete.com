@@ -33,6 +33,7 @@ export const OVERVIEW_FAILED = "Something went wrong writing this overview. Pres
 
 export const MODULE_INSTRUCTION =
   "Write a short overview of one part of a course, for a coach who wants to know what it teaches before working through it. The passages are everything that part contains, in reading order."
+/** The sums of these lists' limits are MODULE_LINES and COURSE_LINES in lib/study/overview-plan.ts. */
 export const MODULE_SECTIONS: SectionSpec[] = [
   { key: "key_ideas", about: "The main ideas this part teaches, the most important first. Up to 12 lines." },
   {
@@ -48,7 +49,7 @@ export const MODULE_SECTIONS: SectionSpec[] = [
 ]
 const COURSE_INSTRUCTION =
   "Write a short overview of a whole course, for a coach who wants to know what it teaches before working through it. The passages are the most important ones from each part of the course, in reading order. Choose what matters most across the whole course, not one point from every part."
-const COURSE_SECTIONS: SectionSpec[] = [
+export const COURSE_SECTIONS: SectionSpec[] = [
   { key: "key_ideas", about: "The main ideas of the whole course, the most important first. Up to 12 lines." },
   {
     key: "rules_of_thumb",

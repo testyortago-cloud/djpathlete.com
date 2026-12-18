@@ -76,14 +76,14 @@ describe("estimateAudio", () => {
   const words = (n: number) => Array(n).fill("word").join(" ")
 
   it("counts rewording every line and speaking every word", () => {
-    expect(estimateAudio(parts, null).usd).toBeCloseTo(90 * 0.00315 + 15 * 0.0136, 10)
+    expect(estimateAudio(parts, null).usd).toBeCloseTo(90 * 0.00335 + 15 * 0.0136, 10)
   })
 
   it("leaves out a script that is made, and the pieces of it that are spoken", () => {
     const scripted = draft({ source_hash: "h1", lines: [words(1_300)] })
-    expect(estimateAudio(parts, scripted).usd).toBeCloseTo(30 * 0.00315 + (1_900 / 120) * 0.0136, 10)
+    expect(estimateAudio(parts, scripted).usd).toBeCloseTo(30 * 0.00335 + (1_900 / 120) * 0.0136, 10)
     const spoken = draft({ source_hash: "h1", lines: [words(1_300)], pieces: [{ words: 1_190 } as never] })
-    expect(estimateAudio(parts, spoken).usd).toBeCloseTo(30 * 0.00315 + (710 / 120) * 0.0136, 10)
+    expect(estimateAudio(parts, spoken).usd).toBeCloseTo(30 * 0.00335 + (710 / 120) * 0.0136, 10)
     // The report has changed since: that chapter is made again.
     expect(estimateAudio(parts, draft({ ...spoken.chapters[0], source_hash: "old" })).usd).toBeCloseTo(
       estimateAudio(parts, null).usd,

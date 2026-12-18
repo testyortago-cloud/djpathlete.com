@@ -13,8 +13,8 @@ export const PRICES_PER_MILLION = {
   haiku: { input: 0.1, output: 0.5 },
 }
 
-/** A passage has 400 words at most (functions/src/study/chunk.ts). On real write-ups a line cited 250 to 720 tokens. */
-export const MOST_PASSAGE_TOKENS = 1_000
+/** 400 words (MAX_PASSAGE_WORDS in functions/src/study/chunk.ts) at the rate below. On real write-ups a line cited 100 to 710. */
+export const MOST_PASSAGE_TOKENS = 1_100
 /** Slides are full of numbers, signs and short lines, so they have more tokens a word than prose (2.7 measured). */
 export const CHECKED_TOKENS_PER_WORD = 2.7
 
@@ -22,6 +22,10 @@ export const CHECKED_TOKENS_PER_WORD = 2.7
  * What checking `lines` lines costs: Sonnet reads the passages each cites, `passageTokens` in all. For the line itself,
  * its share of the instructions (sent with every 5 lines) and its verdict, a real line took about 200 tokens in and 20
  * out (18 December 2026); 250 and 40 are allowed for.
+ *
+ * Every kind's cost comes through here, so this is the place to say what none of them counts: a second try at writing,
+ * after an answer that came back cut off or could not be read. It costs about as much again as that one writing call,
+ * or up to twice its answer after a cut-off.
  */
 export const checkCost = (lines: number, passageTokens: number) =>
   ((passageTokens + 250 * lines) * PRICES_PER_MILLION.sonnet.input + 40 * lines * PRICES_PER_MILLION.sonnet.output) /

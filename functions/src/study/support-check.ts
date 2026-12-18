@@ -7,7 +7,7 @@ import { addCost, askStudyModel, HAIKU_PRICE, insideBlock, parseJsonObject, SONN
 import type { CitedLine, DroppedLine } from "./citations.js"
 import { saysNewNumberOrSide } from "./numbers-and-sides.js"
 
-/** Small, so that an answer that cannot be trusted costs few lines. Calls go one after another: 2 s each, 11 s at most so far. */
+/** Small, so that an answer that cannot be trusted costs few lines. Calls go one after another: 2 s each, 13.5 s at most so far. */
 export const SUPPORT_BATCH_SIZE = 5
 
 /** Measured on the real model with exactly these words (P5.5, 18 December 2026); a test holds them. */
@@ -111,7 +111,7 @@ async function askVerdicts(
     ],
   }
   const { content, cutOff, costUsd } = await askStudyModel(body, by.price, signal)
-  return { content, costUsd, verdicts: cutOff ? null : readVerdicts(content, n, key) }
+  return { content, cutOff, costUsd, verdicts: cutOff ? null : readVerdicts(content, n, key) }
 }
 
 /**
@@ -153,8 +153,10 @@ export async function checkSupport(
     }
     costUsd += answer.costUsd
     const { verdicts } = answer
-    if (!verdicts) console.warn(`[study] support check of ${batch.length} lines could not be trusted; all dropped`)
-    else if (verdicts.size < batch.length) {
+    if (!verdicts) {
+      const why = answer.cutOff ? `was cut off at ${SONNET.request.max_tokens} tokens` : "could not be trusted"
+      console.warn(`[study] support check of ${batch.length} lines ${why}; all dropped`)
+    } else if (verdicts.size < batch.length) {
       const missing = batch.length - verdicts.size
       console.warn(`[study] support check gave no verdict for ${missing} of ${batch.length} lines; those were dropped`)
     }

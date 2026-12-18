@@ -123,13 +123,13 @@ const wordsIn = (parts: OverviewPart[]) => parts.reduce((n, p) => n + p.words, 0
 
 /**
  * Output tokens allowed for, thinking included. A module of 23 lines used about 5,000, going by its cost
- * (18 December 2026). These allow for up to 36 lines a module and 20 for the course, the limits in
- * functions/src/study/generate-overview.ts.
+ * (18 December 2026). These allow for up to 36 lines a module and 20 for the course: the sums
+ * of the limits in functions/src/study/generate-overview.ts (tested).
  */
 export const MODULE_TOKENS = 8_000
 const COURSE_TOKENS = 5_000
 export const MODULE_LINES = 36
-const COURSE_LINES = 20
+export const COURSE_LINES = 20
 
 /**
  * The cost of the modules not already in `draft` (pass null for a fresh run), plus the course overview. The course

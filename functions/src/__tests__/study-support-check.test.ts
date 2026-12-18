@@ -151,6 +151,9 @@ describe("checkSupport", () => {
     const out = await checkSupport(lines, passages)
     expect(out.kept).toEqual([lines[5]])
     expect(out.costUsd).toBeCloseTo(0.002, 10)
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/support check of \d+ lines was cut off at 4000 tokens/),
+    )
   })
 
   it("tells the model that a changed number, side, dose, time or body part is not supported", async () => {

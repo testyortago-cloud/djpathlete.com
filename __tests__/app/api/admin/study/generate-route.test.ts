@@ -55,8 +55,8 @@ const PLAN = {
   unreadFiles: 6,
 }
 /** What PLAN costs from nothing, and with module 1 already written. */
-const FULL = 0.5848
-const LEFT = 0.3734
+const FULL = 0.6032
+const LEFT = 0.3846
 const GO = { kind: "overview", confirm: true, mode: "new", shownUsd: FULL }
 const DRAFT = { modules: [{ module_id: "m1", source_hash: "h1" }], course: null, unread_files: 0 }
 const RESUME = { ...GO, mode: "resume", shownUsd: LEFT }
@@ -91,7 +91,7 @@ describe("GET /courses/[id]/generate", () => {
     const res = await get()
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({
-      estimate: { usd: expect.closeTo(FULL, 10), label: "about $0.59" },
+      estimate: { usd: expect.closeTo(FULL, 10), label: "about $0.61" },
       unreadFiles: 6,
       resumes: false,
     })
@@ -337,7 +337,7 @@ describe("the audio, through the same route", () => {
     const body = await (await get("?kind=audio")).json()
     // 10 lines, and 121 words at 120 a minute.
     expect(body).toEqual({
-      estimate: { usd: expect.closeTo(10 * 0.00315 + (121 / 120) * 0.0136, 10), label: "about $0.05" },
+      estimate: { usd: expect.closeTo(10 * 0.00335 + (121 / 120) * 0.0136, 10), label: "about $0.05" },
       unreadFiles: 0,
       resumes: false,
     })
