@@ -26,21 +26,22 @@ export interface StudyFileRow {
 export type StudyReader = (ctx: { supabase: SupabaseClient; file: StudyFileRow }) => Promise<{
   words: number
   pageCount?: number | null
-  /** How long the recording is, for a Loom. Written beside page_count. */
+  /** How long the recording is, for a Loom or a video. Written beside page_count. */
   durationSeconds?: number | null
   /** The reader's own plain reason the file can't be read (a Loom pasted without times); the file ends unreadable. */
   unreadableReason?: string
 }>
 
 /**
- * Video (P2.4) comes later: until then it fails as "can't be read yet". Imported on use, so the
- * core (and its tests) never load mupdf's WebAssembly unless a PDF is actually being read.
+ * Imported on use, so the core (and its tests) never load mupdf's WebAssembly unless a PDF is actually being read.
+ * A video's reader is its first stage (the transcript); its pictures are a second task (video-frames.ts).
  */
 export const STUDY_READERS: Partial<Record<StudyFileKind, StudyReader>> = {
   pdf: async (ctx) => (await import("./read-pdf.js")).readPdf(ctx),
   document: async (ctx) => (await import("./read-docx.js")).readDocument(ctx),
   image: async (ctx) => (await import("./read-image.js")).readImage(ctx),
   loom: async (ctx) => (await import("./read-loom.js")).readLoom(ctx),
+  video: async (ctx) => (await import("./read-video.js")).readVideo(ctx),
 }
 
 /** Cuts a read file into passages (index-file.ts). Imported on use, like the readers. */

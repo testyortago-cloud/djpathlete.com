@@ -508,6 +508,7 @@ export const weekGenerationTask = onTaskDispatched(taskQueueOptions, async (req)
 // a container for minutes. The core lives in study/process-file.ts so the dev-clone runner can run it too.
 // Secrets: the PDF and image readers call the vision model through OpenRouter only (no Anthropic key: a fallback
 // would hide an empty balance), so openrouterApiKey is bound (secrets-binding test).
+// A video takes two tasks: its transcript (no `stage`), which then enqueues { stage: "frames", readToken } here.
 export const studyProcessFileTask = onTaskDispatched(
   {
     retryConfig: { maxAttempts: 1 },
@@ -518,14 +519,23 @@ export const studyProcessFileTask = onTaskDispatched(
     secrets: [supabaseUrl, supabaseServiceRoleKey, openrouterApiKey],
   },
   async (req) => {
-    const { businessId, fileId } = (req.data ?? {}) as { businessId?: unknown; fileId?: unknown }
+    const { businessId, fileId, stage, readToken } = (req.data ?? {}) as Record<string, unknown>
     if (typeof businessId !== "string" || !businessId || typeof fileId !== "string" || !fileId) {
       console.error("[studyProcessFileTask] task payload needs businessId and fileId — dropping")
       return
     }
     const { getSupabase } = await import("./lib/supabase.js")
-    const { processStudyFile } = await import("./study/process-file.js")
-    const outcome = await processStudyFile(getSupabase(), { businessId, fileId })
+    const { enqueueFramesStage, readStudyFileAndStartFrames, runFramesStage } = await import("./study/video-frames.js")
+    if (stage === "frames") {
+      if (typeof readToken !== "string" || !readToken) {
+        console.error("[studyProcessFileTask] a frames task needs readToken — dropping")
+        return
+      }
+      const result = await runFramesStage(getSupabase(), { businessId, fileId, readToken })
+      console.log(`[studyProcessFileTask] ${fileId} frames: ${result}`)
+      return
+    }
+    const outcome = await readStudyFileAndStartFrames(getSupabase(), { businessId, fileId }, enqueueFramesStage)
     console.log(`[studyProcessFileTask] ${fileId}: ${outcome}`)
   },
 )

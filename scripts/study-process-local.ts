@@ -11,7 +11,7 @@ import { config as loadEnv } from "dotenv"
 loadEnv({ path: ".env.local", quiet: true })
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
-import { processStudyFile } from "../functions/src/study/process-file"
+import { readStudyFileAndStartFrames, runFramesStage } from "../functions/src/study/video-frames"
 import { indexStudyFile } from "../functions/src/study/index-file"
 import { initStudyStorageForScript } from "../functions/src/study/output"
 
@@ -54,8 +54,11 @@ async function main() {
   const tally: Record<string, number> = {}
   for (const r of rows) {
     // The core is typed against functions/'s own copy of supabase-js; the client is the same at runtime.
-    const client = db as unknown as Parameters<typeof processStudyFile>[0]
-    const outcome = await processStudyFile(client, { businessId: r.business_id, fileId: r.id })
+    const client = db as unknown as Parameters<typeof runFramesStage>[0]
+    // Deployed, a video's pictures are a second task. Here they are taken straight after its transcript.
+    const outcome = await readStudyFileAndStartFrames(client, { businessId: r.business_id, fileId: r.id }, async (t) =>
+      console.log(`  pictures   ${await runFramesStage(client, t)}`),
+    )
     tally[outcome] = (tally[outcome] ?? 0) + 1
     console.log(`  ${outcome.padEnd(10)} ${r.original_name} (${r.id})`)
   }

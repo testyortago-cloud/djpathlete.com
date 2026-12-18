@@ -195,3 +195,28 @@ describe("chunkStudyPages: a Loom's timed lines", () => {
     })
   })
 })
+
+describe("a video's passages", () => {
+  const at = (start: number) => ({ start, end: start + 5, text: "A made-up line about nothing much." })
+  const video = (extra: Partial<ChunkableDoc> = {}): ChunkableDoc => ({
+    kind: "video",
+    pages: [],
+    segments: [at(3), at(130), at(614.9)],
+    ...extra,
+  })
+  const dir = `study/${file.business_id}/${file.course_id}/${file.id}`
+  const shots = (doc: ChunkableDoc) => chunkStudyPages(doc, file).map((p) => p.snapshot_path)
+
+  it("point at the picture at or before where they start", () => {
+    expect(shots(video())).toEqual([`${dir}/frames/0.webp`, `${dir}/frames/120.webp`, `${dir}/frames/600.webp`])
+  })
+
+  it("never point past the last picture, and have none when none could be taken", () => {
+    expect(shots(video({ frames: { count: 10, everySeconds: 15 } }))[2]).toBe(`${dir}/frames/135.webp`)
+    expect(shots(video({ framesError: "No pictures could be taken from this video." }))).toEqual([null, null, null])
+  })
+
+  it("a Loom's still have none", () => {
+    expect(shots(video({ kind: "loom" }))).toEqual([null, null, null])
+  })
+})

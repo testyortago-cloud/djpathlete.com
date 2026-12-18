@@ -11,7 +11,7 @@ type Call = { table: string; op: string; payload?: unknown; filters: [string, st
  */
 export function fakeDb(initial: Record<string, unknown> | null) {
   const calls: Call[] = []
-  /** study_chunks is kept as a list: delete removes the rows its eq filters match, insert appends. */
+  /** study_chunks is kept as a list: delete removes and update changes the rows its filters match, insert appends. */
   const state = { row: initial, chunks: [] as Record<string, unknown>[] }
   const client = {
     from(table: string) {
@@ -28,11 +28,15 @@ export function fakeDb(initial: Record<string, unknown> | null) {
         insert: (payload: unknown) => ((call.op = "insert"), (call.payload = payload), b),
         eq: (col: string, val: unknown) => (call.filters.push(["eq", col, val]), b),
         is: (col: string, val: unknown) => (call.filters.push(["is", col, val]), b),
+        gte: (col: string, val: unknown) => (call.filters.push(["gte", col, val]), b),
         maybeSingle: async () => ({ data: hit() ? { ...hit() } : null, error: null }),
         then: (res: (v: unknown) => unknown) => {
           if (table === "study_chunks") {
             const match = (c: Record<string, unknown>) =>
-              call.filters.every(([op, col, val]) => op === "eq" && c[col] === val)
+              call.filters.every(([op, col, val]) =>
+                op === "gte" ? (c[col] as number) >= (val as number) : op === "eq" && c[col] === val,
+              )
+            if (call.op === "update") for (const c of state.chunks.filter(match)) Object.assign(c, call.payload)
             if (call.op === "delete") state.chunks = state.chunks.filter((c) => !match(c))
             if (call.op === "insert") state.chunks.push(...(call.payload as Record<string, unknown>[]))
             return Promise.resolve({ data: null, error: null }).then(res)
@@ -59,24 +63,41 @@ export function fakeDb(initial: Record<string, unknown> | null) {
 
 /**
  * A Storage bucket that keeps objects in a Map and records every save and prefix delete, in order. `download` with
- * a destination writes the bytes to disk, as the real SDK streams to a file.
+ * a destination writes the bytes to disk, as the real SDK streams to a file. Every save gives an object a new
+ * generation, and a save tied to an older one (or to an object that is gone) answers 412, as Storage does.
  */
 export function fakeBucket(objects: Record<string, Buffer> = {}) {
   const store = new Map(Object.entries(objects))
+  const generations = new Map(Object.keys(objects).map((k) => [k, 1]))
+  let nextGeneration = 2
   const log: { op: "save" | "deleteFiles"; path: string; contentType?: string }[] = []
   const saves = new Map<string, { data: Buffer; contentType?: string }>()
   const bucket = {
-    file: (path: string) => ({
+    file: (path: string, at?: { generation?: number }) => ({
+      getSignedUrl: async () => [`https://signed.example/${path}`],
+      getMetadata: async () => {
+        if (!store.has(path)) throw Object.assign(new Error(`No such object: ${path}`), { code: 404 })
+        return [{ generation: String(generations.get(path)) }]
+      },
       download: async (opts?: { destination?: string }) => {
         const data = store.get(path)
-        if (!data) throw Object.assign(new Error(`No such object: ${path}`), { code: 404 })
+        const old = at?.generation !== undefined && at.generation !== generations.get(path)
+        if (!data || old) throw Object.assign(new Error(`No such object: ${path}`), { code: 404 })
         if (opts?.destination) {
           await writeFile(opts.destination, data)
           return []
         }
         return [data]
       },
-      save: async (data: Buffer | string, opts?: { contentType?: string }) => {
+      save: async (
+        data: Buffer | string,
+        opts?: { contentType?: string; preconditionOpts?: { ifGenerationMatch?: number } },
+      ) => {
+        const wanted = opts?.preconditionOpts?.ifGenerationMatch
+        if (wanted !== undefined && (!store.has(path) || wanted !== generations.get(path))) {
+          throw Object.assign(new Error("conditionNotMet"), { code: 412 })
+        }
+        generations.set(path, nextGeneration++)
         const buf = Buffer.isBuffer(data) ? data : Buffer.from(data)
         store.set(path, buf)
         saves.set(path, { data: buf, contentType: opts?.contentType })
@@ -92,6 +113,7 @@ export function fakeBucket(objects: Record<string, Buffer> = {}) {
     bucket,
     log,
     saves,
+    paths: () => [...store.keys()].sort(),
     json: (path: string) => JSON.parse(saves.get(path)!.data.toString("utf8")),
   }
 }

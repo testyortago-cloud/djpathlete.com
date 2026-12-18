@@ -13,13 +13,16 @@ const MAX_HEADING_WORDS = 50
 /** A Loom's timed lines are grouped into passages of about this long, cut only between lines. */
 export const MAX_WINDOW_SECONDS = 90
 
-/** What the chunker reads. A Loom (P2.5) has `segments`; video (P2.4) will too. */
-export type ChunkableDoc = Pick<StudyPagesJson, "kind" | "pages" | "sections" | "segments">
+/** A video has a picture every this many seconds, named by its second: frames/0.webp, frames/15.webp, … */
+export const FRAME_SECONDS = 15
+
+/** What the chunker reads. A Loom and a video have `segments`. */
+export type ChunkableDoc = Pick<StudyPagesJson, "kind" | "pages" | "sections" | "segments" | "frames" | "framesError">
 
 export interface StudyPassage {
   text: string
   page_number: number | null
-  /** A path in the bucket: a PDF page's picture, or an image file itself. Null for a Word document and a Loom. */
+  /** A path in the bucket: a PDF page's picture, an image file itself, or a video's frame. Null for a document or a Loom. */
   snapshot_path: string | null
   /** Where in the recording the passage is, in seconds. Null for anything that is not a recording. */
   start_seconds: number | null
@@ -100,8 +103,21 @@ export function chunkStudyPages(
     }
   }
 
-  out.push(...chunkSegments(doc.segments ?? []))
+  for (const passage of chunkSegments(doc.segments ?? [])) {
+    out.push({ ...passage, snapshot_path: frameAt(doc, dir, passage.start_seconds!) })
+  }
   return out
+}
+
+/**
+ * The video picture at or before `second`. The pictures are taken after the passages are stored, so before that
+ * (`frames` absent) this is where the picture will be; video-frames.ts corrects the passages if it is not there.
+ */
+function frameAt(doc: ChunkableDoc, dir: string, second: number): string | null {
+  if (doc.kind !== "video" || doc.framesError) return null
+  const wanted = Math.floor(second / FRAME_SECONDS)
+  const n = doc.frames ? Math.min(wanted, doc.frames.count - 1) : wanted
+  return `${dir}/frames/${n * FRAME_SECONDS}.webp`
 }
 
 /**
