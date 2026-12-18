@@ -48,6 +48,11 @@ const chapter = (n: number, extra: Row = {}) => ({
 /** A course whose finished report has the chapters given, and an audio row waiting to be made. */
 function audioOf(chapters: ReturnType<typeof chapter>[], output: Row = {}, failOn?: Parameters<typeof course>[2]) {
   const c = course(8, { kind: "audio", ...output }, failOn)
+  // The passages say what the chapters' lines say, numbers and all.
+  for (const chunk of c.tables.study_chunks) {
+    const n = (chunk.file_id as string).slice(1)
+    chunk.text = `Fact ${n} is taught. Test ${n}, 2×10.`
+  }
   const report: Row = {
     id: "out-r",
     business_id: BIZ,

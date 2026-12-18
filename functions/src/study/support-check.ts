@@ -5,6 +5,7 @@ import { buildResponseFormat } from "../ai/openrouter-request.js"
 import { toOpenRouterModel } from "../ai/openrouter.js"
 import { addCost, askStudyModel, HAIKU_PRICE, insideBlock, parseJsonObject } from "./ask-model.js"
 import type { CitedLine, DroppedLine } from "./citations.js"
+import { saysNewNumberOrSide } from "./numbers-and-sides.js"
 
 /** Small, so that an answer that cannot be trusted costs few lines. Calls go one after another: each takes about 2 s. */
 export const SUPPORT_BATCH_SIZE = 5
@@ -110,7 +111,20 @@ export async function checkSupport(
   onBatch?: (batch: CheckedBatch) => void,
 ): Promise<{ kept: CitedLine[]; dropped: DroppedLine[]; costUsd: number }> {
   // A line whose passage is not here cannot be checked, so it is never sent and never kept.
-  const checkable = lines.filter((l) => l.cites.length > 0 && l.cites.every((id) => passagesById.has(id)))
+  const sourced = lines.filter((l) => l.cites.length > 0 && l.cites.every((id) => passagesById.has(id)))
+  // The model misses some changed numbers and sides, so a line it could only be wrong to keep is never sent either.
+  const checkable = sourced.filter(
+    (l) =>
+      !saysNewNumberOrSide(
+        l.text,
+        l.cites.map((id) => passagesById.get(id)!.text),
+      ),
+  )
+  const stopped = sourced.length - checkable.length
+  if (stopped)
+    console.warn(
+      `[study] ${stopped} of ${lines.length} lines had a number or side that is not in their passages; those were dropped`,
+    )
   const supported = new Set<CitedLine>()
   let costUsd = 0
   for (let i = 0; i < checkable.length; i += SUPPORT_BATCH_SIZE) {

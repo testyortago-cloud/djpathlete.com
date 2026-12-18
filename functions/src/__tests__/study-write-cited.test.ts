@@ -140,7 +140,7 @@ describe("writeCitedLines", () => {
             { text: "  ", cites: ["P1"] },
             { text: "Cites is not a list.", cites: "P1" },
             "not a line",
-            { text: "Hold a plank for 45 seconds.", cites: ["P1"] },
+            { text: "Hold a side plank for 30 seconds.", cites: ["P1"] },
           ],
           tests: [{ text: "Walk for ten minutes.", cites: ["P3"] }],
         }),
@@ -159,7 +159,7 @@ describe("writeCitedLines", () => {
       .mockResolvedValueOnce(
         reply({
           key_ideas: [
-            { text: "Hold a plank for 45 seconds.", cites: ["P1"] },
+            { text: "Hold a side plank for 30 seconds.", cites: ["P1"] },
             { text: "Half made up.", cites: ["P2", "P99"] },
           ],
           tests: [
@@ -176,7 +176,11 @@ describe("writeCitedLines", () => {
         line: { text: "Half made up.", cites: [ID(3), "invented handle P99"] },
         reason: "unknown_source",
       },
-      { section: "key_ideas", line: { text: "Hold a plank for 45 seconds.", cites: [ID(7)] }, reason: "unsupported" },
+      {
+        section: "key_ideas",
+        line: { text: "Hold a side plank for 30 seconds.", cites: [ID(7)] },
+        reason: "unsupported",
+      },
       { section: "tests", line: { text: "No source.", cites: [] }, reason: "no_source" },
       { section: "tests", line: { text: "Walk for an hour.", cites: [ID(5), ID(3)] }, reason: "unsupported" },
     ])
@@ -291,7 +295,7 @@ describe("writeCitedLines", () => {
   })
 
   it("adds the earlier check's cost too when a later check fails", async () => {
-    const many = Array.from({ length: 6 }, (_, i) => ({ text: `Line ${i}.`, cites: ["P1"] }))
+    const many = Array.from({ length: 6 }, (_, i) => ({ text: `Line ${"abcdef"[i]}.`, cites: ["P1"] }))
     createMock
       .mockResolvedValueOnce(reply({ key_ideas: many, tests: [] }, { usage: { cost: 0.04 } }))
       .mockResolvedValueOnce(reply(verdicts(...Array(5).fill(true)), { usage: { cost: 0.002 } }))

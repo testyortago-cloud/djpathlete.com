@@ -5,6 +5,11 @@ vi.mock("../ai/openrouter.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../ai/openrouter.js")>()),
   getOpenRouterClient: () => ({ chat: { completions: { create: createMock } } }),
 }))
+// The fake model's lines count its calls ("Line from call 3."), and no passage has that number.
+vi.mock("../study/numbers-and-sides.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../study/numbers-and-sides.js")>()),
+  saysNewNumberOrSide: () => false,
+}))
 
 import { AI_BALANCE_EMPTY } from "../study/failure-reason.js"
 import {

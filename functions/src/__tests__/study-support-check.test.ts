@@ -13,6 +13,8 @@ const passages = new Map([
   ["b", { text: "Rest one minute between sets." }],
 ])
 const line = (text: string, ...cites: string[]) => ({ text, cites })
+/** "line a", "line b" ...: a digit that is not in the passages would stop the line before it is sent. */
+const letter = (i: number) => String.fromCharCode(97 + i)
 const answer = (content: string, usage: Record<string, unknown> = { cost: 0.001 }) => ({
   choices: [{ message: { content }, finish_reason: "stop" }],
   usage,
@@ -50,7 +52,7 @@ describe("checkSupport", () => {
       .mockResolvedValueOnce(answer(allTrue(5)))
       .mockResolvedValueOnce(answer("All of them look fine."))
       .mockResolvedValueOnce(answer(allTrue(1)))
-    const lines = Array.from({ length: 11 }, (_, i) => line(`line ${i}`, "a"))
+    const lines = Array.from({ length: 11 }, (_, i) => line(`line ${letter(i)}`, "a"))
     const out = await checkSupport(lines, passages)
     expect(out.kept).toEqual([...lines.slice(0, 5), lines[10]])
     expect(out.dropped.map((d) => d.line)).toEqual(lines.slice(5, 10))
@@ -61,7 +63,7 @@ describe("checkSupport", () => {
       .mockResolvedValueOnce(answer(says([1, true], [3, false], [5, true])))
       .mockResolvedValueOnce(answer(allTrue(1)))
     await checkSupport(
-      Array.from({ length: 6 }, (_, i) => line(`secret ${i}`, "a")),
+      Array.from({ length: 6 }, (_, i) => line(`secret ${letter(i)}`, "a")),
       passages,
     )
     // A "no" is a verdict, and the second batch has them all.
@@ -106,10 +108,10 @@ describe("checkSupport", () => {
 
   it("sends 5 lines a call, numbered from 1 in each", async () => {
     createMock.mockImplementation(async (body) => answer(allTrue(body.messages[1].content.match(/<line n=/g).length)))
-    const lines = Array.from({ length: 12 }, (_, i) => line(`line ${i}`, "a"))
+    const lines = Array.from({ length: 12 }, (_, i) => line(`line ${letter(i)}`, "a"))
     expect((await checkSupport(lines, passages)).kept).toHaveLength(12)
     expect(createMock.mock.calls.map((_, i) => (sent(i).match(/<line n=/g) ?? []).length)).toEqual([5, 5, 2])
-    expect(sent(1)).toContain('<line n="1">\n<text>line 5</text>')
+    expect(sent(1)).toContain('<line n="1">\n<text>line f</text>')
   })
 
   it("sends each line with the full text of its own passages, to Haiku with reasoning off", async () => {
@@ -136,7 +138,7 @@ describe("checkSupport", () => {
   it("hands each batch over with its raw answer and the verdicts read from it", async () => {
     const first = says(...Array.from({ length: 4 }, (_, i): [number, boolean] => [i + 1, i !== 0])) // none for 5
     createMock.mockResolvedValueOnce(answer(first)).mockResolvedValueOnce(answer("All fine."))
-    const lines = Array.from({ length: 6 }, (_, i) => line(`line ${i}`, "a"))
+    const lines = Array.from({ length: 6 }, (_, i) => line(`line ${letter(i)}`, "a"))
     const onBatch = vi.fn()
     const out = await checkSupport(lines, passages, undefined, onBatch)
     expect(out.kept).toEqual(lines.slice(1, 4))
@@ -151,6 +153,38 @@ describe("checkSupport", () => {
     const out = await checkSupport([line("one", "a", "gone"), line("two")], passages)
     expect(out).toMatchObject({ kept: [], costUsd: 0 })
     expect(out.dropped.map((d) => d.reason)).toEqual(["unsupported", "unsupported"])
+    expect(createMock).not.toHaveBeenCalled()
+  })
+
+  it("never sends a line with a number or side that is not in its passages, and keeps the order of the rest", async () => {
+    createMock.mockResolvedValue(answer(says([1, true], [2, false], [3, true])))
+    const lines = [
+      line("Hold it for 45 seconds.", "a"),
+      line("one", "a"),
+      line("Hold the left side.", "a", "b"),
+      line("two", "a"),
+      line("Rest for 30 seconds.", "b"),
+      line("Hold it for 30 seconds.", "b", "a"),
+    ]
+    const out = await checkSupport(lines, passages)
+    expect(createMock).toHaveBeenCalledTimes(1)
+    expect(sent().match(/<text>.*<\/text>/g)).toEqual([
+      "<text>one</text>",
+      "<text>two</text>",
+      "<text>Hold it for 30 seconds.</text>",
+    ])
+    // The verdicts are numbered by what was sent: 2 is "two".
+    expect(out.kept).toEqual([lines[1], lines[5]])
+    expect(out.dropped).toEqual([0, 2, 3, 4].map((i) => ({ line: lines[i], reason: "unsupported" })))
+    expect(vi.mocked(console.warn).mock.calls).toEqual([
+      ["[study] 3 of 6 lines had a number or side that is not in their passages; those were dropped"],
+    ])
+  })
+
+  it("asks nothing when every line is stopped", async () => {
+    const out = await checkSupport([line("Do 4 sets.", "a"), line("Hold the right hip.", "a")], passages)
+    expect(out).toMatchObject({ kept: [], costUsd: 0 })
+    expect(out.dropped).toHaveLength(2)
     expect(createMock).not.toHaveBeenCalled()
   })
 

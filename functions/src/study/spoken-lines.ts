@@ -5,6 +5,7 @@ import { buildResponseFormat } from "../ai/openrouter-request.js"
 import { toOpenRouterModel } from "../ai/openrouter.js"
 import { addCost, askStudyModel, HAIKU_PRICE, insideBlock, parseJsonObject } from "./ask-model.js"
 import type { CitedLine } from "./citations.js"
+import { TENS, UNITS } from "./numbers-and-sides.js"
 import { checkSupport } from "./support-check.js"
 
 /** Room for the longest chapter there can be, 64 lines. Only a ceiling. */
@@ -41,12 +42,6 @@ const LINES_SCHEMA = {
     },
   },
 }
-
-const UNITS =
-  "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(
-    " ",
-  )
-const TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ")
 
 /** Every number in a text, whether in digits or (up to 99) in words. */
 function numbersIn(text: string): number[] {
