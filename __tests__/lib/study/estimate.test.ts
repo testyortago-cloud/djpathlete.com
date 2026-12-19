@@ -4,8 +4,12 @@ import {
   costLabel,
   costsMore,
   estimateGenerationCost,
+  MOST_ANSWER_LINES,
   MOST_PASSAGE_TOKENS,
+  MOST_QUESTION_PASSAGES,
   PRICES_PER_MILLION,
+  QUESTION_USD,
+  questionCost,
   TOKENS_PER_WORD,
 } from "@/lib/study/estimate"
 import { HAIKU_PRICE, SONNET_PRICE } from "@/functions/src/study/ask-model"
@@ -31,6 +35,27 @@ it("the check is never shown under what it cost on the real model", () => {
 
 it("allows for the longest passage there can be", () => {
   expect(MOST_PASSAGE_TOKENS).toBeGreaterThanOrEqual(MAX_PASSAGE_WORDS * TOKENS_PER_WORD)
+})
+
+describe("what one question is said to cost", () => {
+  it("matches a worked example: the longest passages there can be, and every line of two courses", () => {
+    // Writing:  24 passages x 1,100 + 2,000 = 28,400 tokens x $2/M, and 3,000 written x $10/M   = 0.0868
+    // Checking 8 lines, each with 2 passages, 17,600 tokens in all:
+    //   all together:      (17,600 +  8 x 250) x $2/M +  8 x 40 x $10/M                         = 0.0424
+    //   course by course:  (17,600 + 16 x 250) x $2/M + 16 x 40 x $10/M                         = 0.0496
+    expect(questionCost(24, 8)).toBeCloseTo(0.1788, 10)
+  })
+
+  it("is worked out from the limits that the question is held to, and moves with them", () => {
+    expect(QUESTION_USD).toBe(questionCost(MOST_QUESTION_PASSAGES, MOST_ANSWER_LINES))
+    expect(questionCost(25, 8)).toBeCloseTo(questionCost(24, 8) + 0.0022, 10)
+    expect(questionCost(24, 9)).toBeGreaterThan(questionCost(24, 8) + 0.01)
+  })
+
+  it("is above the dearest real one", () => {
+    // 19 December 2026.
+    expect(QUESTION_USD).toBeGreaterThan(0.024008)
+  })
 })
 
 describe("costLabel", () => {

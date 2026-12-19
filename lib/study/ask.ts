@@ -6,6 +6,7 @@ import type { StudyAnswer } from "@/lib/db/study-questions"
 import { addCost } from "@/lib/study/ask-model"
 import type { StudyBodyArea } from "@/lib/study/body-areas"
 import type { CitedLine, DropReason } from "@/lib/study/citations"
+import { MOST_ANSWER_LINES, MOST_QUESTION_PASSAGES } from "@/lib/study/estimate"
 import { partsThatStand, type CheckedBatch } from "@/lib/study/support-check"
 import { writeCitedLines, type SectionSpec } from "@/lib/study/write-cited"
 import { createServiceRoleClient } from "@/lib/supabase"
@@ -23,12 +24,11 @@ export const MIN_SIMILARITY = 0.2
 const BEST_OF_ALL = 12
 /** Of every course with something near: two that disagree must both be heard. */
 const OF_EACH = 2
-const MAX_PASSAGES = 24
 
 /** match_study_chunks answers the best 40 by meaning and the best 40 by words, so never more than this. */
 const ALL_IT_HAS = 80
 
-/** Room for 8 lines, with the thinking. Only a ceiling: what is not used costs nothing. */
+/** Room for all the lines, with the thinking. Only a ceiling: what is not used costs nothing. */
 const MAX_TOKENS = 6_000
 
 /** What was found, the best first: in all the courses together, and in each of them by itself when there are several. */
@@ -81,7 +81,7 @@ export function pickPassages({ together, apart }: FoundPassages): StudyChunkMatc
     const there = picked.filter((p) => p.course_id === own[0]?.course_id).length
     return own.filter((p) => isNear(p) && !ids.has(p.id)).slice(0, Math.max(0, OF_EACH - there))
   })
-  return [...picked, ...more.sort((a, b) => b.similarity - a.similarity)].slice(0, MAX_PASSAGES)
+  return [...picked, ...more.sort((a, b) => b.similarity - a.similarity)].slice(0, MOST_QUESTION_PASSAGES)
 }
 
 const instruction = (
@@ -95,8 +95,7 @@ When two courses say the same thing, write one line that cites a passage of each
 const SECTIONS: SectionSpec[] = [
   {
     key: "answer",
-    about:
-      "The answer to the question that was asked, the most direct point first. Up to 8 lines, and no more than it takes to answer it. Leave out what is only related to the question, also details and measurements that he did not ask about.",
+    about: `The answer to the question that was asked, the most direct point first. Up to ${MOST_ANSWER_LINES} lines, and no more than it takes to answer it. Leave out what is only related to the question, also details and measurements that he did not ask about.`,
   },
 ]
 

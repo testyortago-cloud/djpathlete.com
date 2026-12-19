@@ -8,6 +8,7 @@ vi.mock("@/lib/db/study-chunks", () => ({ matchStudyChunks: (_db: unknown, ...a:
 
 import type { StudyChunkMatch } from "@/lib/db/study-chunks"
 import { findPassages, MIN_SIMILARITY, pickPassages } from "@/lib/study/ask"
+import { MOST_QUESTION_PASSAGES } from "@/lib/study/estimate"
 
 /** `n` passages of a course, the best first. Scores are by rank, as the search gives them. */
 const found = (course_id: string, n: number, similarity = 0.5) =>
@@ -33,9 +34,10 @@ describe("pickPassages", () => {
     // The nearest of the others is c8.
     const others = Array.from({ length: 9 }, (_, i) => found(`c${i}`, 4, 0.3 + i * 0.01))
     const picked = ids(pickPassages({ together: answers, apart: [answers, ...others] }))
-    expect(picked).toHaveLength(24)
+    // As many as the cost on the page counts, and no more.
+    expect(picked).toHaveLength(MOST_QUESTION_PASSAGES)
     expect(picked.slice(0, 12)).toEqual(ids(answers.slice(0, 12)))
-    // 12 places for 18 passages: the nearest have them.
+    // Not room for all 18 passages of the others: the nearest have it.
     expect(picked.slice(12, 14)).toEqual(["c8-0", "c8-1"])
     expect(picked.some((id) => /^c[012]-/.test(id))).toBe(false)
   })

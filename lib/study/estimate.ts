@@ -56,12 +56,29 @@ export function costLabel(usd: number): string {
   return `up to about $${(Math.ceil(usd * 100 - 1e-9) / 100).toFixed(2)}`
 }
 
+/** The most passages a question is answered from. Here and not in lib/study/ask.ts, which keeps to it, because the page shows the cost. */
+export const MOST_QUESTION_PASSAGES = 24
+/** The writer is asked for no more lines than this. Nothing holds it to that; the most it has written is 6. */
+export const MOST_ANSWER_LINES = 8
+
 /**
- * What one question is said to cost, before it is asked, so it is set high. Real ones cost up to $0.025 (19 December 2026:
- * 12 to 16 short passages, up to 6 lines). 24 passages of prose and 8 lines, as many as lib/study/ask.ts allows, come to
- * about this.
+ * The most one question costs, in dollars. Sonnet reads the passages with its instructions and the question, for which
+ * 2,000 tokens are allowed, and writes 3,000 with its thinking: worked out from their cost, the real ones (18 and 19
+ * December 2026) wrote at most 1,500. Then every line is checked, each counted as citing two courses at the longest
+ * passage: once with both, and once for each course by itself. A second try is not in it: see checkCost.
  */
-export const QUESTION_USD = 0.05
+export const questionCost = (passages: number, lines: number) => {
+  const { input, output } = PRICES_PER_MILLION.sonnet
+  const cited = 2 * lines * MOST_PASSAGE_TOKENS
+  return (
+    ((passages * MOST_PASSAGE_TOKENS + 2_000) * input + 3_000 * output) / 1_000_000 +
+    checkCost(lines, cited) +
+    checkCost(2 * lines, cited)
+  )
+}
+
+/** Shown before every question, whatever it is. */
+export const QUESTION_USD = questionCost(MOST_QUESTION_PASSAGES, MOST_ANSWER_LINES)
 
 export const COST_CHANGED = "The cost has changed. Please check it again."
 
