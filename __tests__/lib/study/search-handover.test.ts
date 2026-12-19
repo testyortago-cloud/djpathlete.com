@@ -20,12 +20,22 @@ describe("his words, on their way to the search page", () => {
     expect(sessionStorage).toHaveLength(1)
   })
 
+  it("are not there when there is no room for them, and then the ones before are gone too", () => {
+    keepSearch({ words: "neck", opened: "p1" })
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("no", "QuotaExceededError")
+    })
+    keepSearch({ words: "winging" })
+    expect(keptSearch()).toBeNull()
+  })
+
   it("are not there when the browser does not keep them, and nothing breaks", () => {
     const refuse = () => {
       throw new DOMException("no", "SecurityError")
     }
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(refuse)
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(refuse)
+    for (const way of ["setItem", "getItem", "removeItem"] as const) {
+      vi.spyOn(Storage.prototype, way).mockImplementation(refuse)
+    }
     keepSearch({ words: "winging" })
     expect(keptSearch()).toBeNull()
   })

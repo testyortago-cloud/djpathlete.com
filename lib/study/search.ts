@@ -12,6 +12,7 @@ export const SEARCH_MAX = 200
  * A passage this near is shown whatever words are in it. Measured (P8.2, 19 December 2026, 16 searches of four
  * courses): the right page for something half remembered was at 0.41 and up, and the nearest one for something that no
  * course has at 0.29 to 0.39. One misspelt word by itself can be too far off: the two tried were at 0.69 and 0.33.
+ * There is no clean gap: of the 13 searches after those, a right page was at 0.32 and one for nothing at 0.46.
  */
 export const NEAR_ENOUGH = 0.4
 const MOST_PER_COURSE = 5
@@ -47,12 +48,13 @@ const SMALL = new Set(
 const WORD = /[\p{L}\p{N}]+/gu
 
 /** The same for "wing", "wings" and "winging", and for "injury" and "injuries". It need not be a word. */
-// ponytail: English endings by rule, so "scapular" does not find "scapula" and "plane" finds "plan". A real stemmer if
-// he ever misses something by it.
+// ponytail: English endings by rule, so "scapular" does not find "scapula", and some words a coach uses are taken for
+// another one: "roll" finds "role", and "lat" finds "late". A real stemmer if he ever misses something by it.
 const stem = (word: string) =>
   word
     .replace(/^(.{3,}?)(?:ings?|(?<!e)ed|es|s|e)$/, "$1")
-    .replace(/(.)\1$/, "$1")
+    // Only letters: 100 is not 10, and T11 is not T1.
+    .replace(/(\p{L})\1$/u, "$1")
     .replace(/y$/, "i")
 
 /** Null for a word that does not count: a small one, or one of a single letter or number. */
@@ -115,8 +117,11 @@ export function pickResults({ together, apart }: FoundPassages, words: string): 
     .sort((a, b) => rank(a) - rank(b) || nearest(b) - nearest(a))
 }
 
-/** What the reader of a picture puts above the words it read, in nearly all of its wordings. The slide does not say it. */
-const READERS_LABEL = /(?:the only |transcription of )?\bvisible text\b[^:.]{0,80}:/gi
+/**
+ * What the reader of a picture puts above the words it read, in nearly all of its wordings. The slide does not say it.
+ * It goes on over a line break only after a comma: the next line is the slide's.
+ */
+const READERS_LABEL = /(?<!\bno )(?:the only |transcription of )?\bvisible text\b(?:, *\n|[^:.\n]){0,80}:/gi
 
 /** A passage on one line, with his words marked. Of a long one the part where most of his different words are. */
 export function excerpt(passage: string, words: string): MarkedText {

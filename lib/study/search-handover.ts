@@ -15,7 +15,12 @@ export function keepSearch(search: KeptSearch): void {
   try {
     sessionStorage.setItem(KEY, JSON.stringify(search))
   } catch {
-    // The browser does not let us keep it. Then the search page opens with an empty box.
+    // The browser does not let us keep it. Then the search page opens with an empty box, and not with older words.
+    try {
+      sessionStorage.removeItem(KEY)
+    } catch {
+      // It keeps nothing at all.
+    }
   }
 }
 

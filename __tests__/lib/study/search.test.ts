@@ -24,7 +24,7 @@ const ids = (courses: StudyChunkMatch[][]) => courses.map((own) => own.map((p) =
 const pick = (together: StudyChunkMatch[], words = "wing") => ids(pickResults({ together, apart: [] }, words)).flat()
 
 describe("which passages are shown", () => {
-  it("those that are near, and those that have one of his words, and no other", () => {
+  it("those that are near, and those that have at least half of his words, and no other", () => {
     const found = [
       passage("near"),
       passage("has it", { similarity: FAR, text: "The wing of the shoulder blade." }),
@@ -74,6 +74,10 @@ describe("which passages are shown", () => {
     ["a word that looks small without its ending", "notes", "It is not here"],
     ["the ups of another exercise", "pull-ups", "Slow chin-ups"],
     ["only signs", "( + ) .*", "(a) + b.* ( + )"],
+    ["another number, with its last digit once", "T11", "From C7 to T1"],
+    ["another number, with its last digit twice", "T1", "From T10 to T11"],
+    ["a tenth of the number", "100", "Hold it for 10 counts"],
+    ["ten times the number", "10", "Above 100 of them"],
   ])("not a passage that has %s", (_what, words, text) => {
     expect(pick([passage("p", { similarity: FAR, text })], words)).toEqual([])
   })
@@ -237,10 +241,14 @@ describe("the words of a result", () => {
 
   it.each([
     "There is no visible text in the picture. Description: a photo.",
+    "There is no visible text on this slide\nDescription: a photo.",
+    "There is no visible text here: a photo.",
+    "The visible text is blurred. Description: a photo.",
+    "Visible text\nBiceps: a wing.",
     "The invisible text: a wing.",
     "Read the text: a wing.",
   ])("leave every other sentence as it is: %j", (text) => {
-    expect(read(text, "elbow")).toBe(text)
+    expect(read(text, "elbow")).toBe(text.replace("\n", " "))
   })
 
   it("leave what looks like a page's code as the words it is", () => {

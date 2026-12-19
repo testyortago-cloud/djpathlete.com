@@ -118,6 +118,8 @@ describe("the box on the Study page", () => {
   })
 
   it("opens the search page with an empty box when the browser does not keep his words", () => {
+    // Of an earlier search, which may not come back.
+    keepSearch({ words: "neck", opened: "4" })
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("no", "QuotaExceededError")
     })
