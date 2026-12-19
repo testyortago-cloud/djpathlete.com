@@ -314,6 +314,38 @@ describe("CourseHeader", () => {
     await waitFor(() => expect(chip("Shoulder").disabled).toBe(false))
   })
 
+  it("what he typed stays in the box when it could not be saved, and can be saved from there", async () => {
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")))
+    render(<CourseHeader course={course} fileCount={0} readableCount={0} />)
+    fireEvent.click(screen.getByRole("button", { name: /^Notes/ }))
+    const box = () => screen.getByLabelText<HTMLTextAreaElement>("Notes")
+    fireEvent.change(box(), { target: { value: "Watch week 3 again" } })
+    fireEvent.blur(box())
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/^No answer came back/)))
+    expect(box().value).toBe("Watch week 3 again")
+    // He has gone on to something else by now, which may be another box.
+    expect(document.activeElement).toBe(document.body)
+
+    const calls = stubFetch(() => undefined)
+    fireEvent.blur(box())
+    await screen.findByRole("button", { name: /^Notes: Watch week 3 again/ })
+    expect(calls).toEqual([expect.objectContaining({ method: "PATCH", body: { notes: "Watch week 3 again" } })])
+  })
+
+  it("Escape in a box that could not be saved puts the old words back", async () => {
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")))
+    render(<CourseHeader course={course} fileCount={0} readableCount={0} />)
+    fireEvent.click(screen.getByRole("button", { name: /^Course name/ }))
+    const box = () => screen.getByLabelText("Course name")
+    fireEvent.change(box(), { target: { value: "Shoulders" } })
+    fireEvent.blur(box())
+    await waitFor(() => expect(toastError).toHaveBeenCalled())
+    fireEvent.keyDown(box(), { key: "Escape" })
+    fireEvent.click(screen.getByRole("button", { name: /^Course name: AI Injuries/ }))
+    expect(box()).toHaveProperty("value", "AI Injuries")
+    expect(document.activeElement).toBe(box())
+  })
+
   it("Escape cancels an edit, even when the box's blur fires as it is removed", async () => {
     const calls = stubFetch(() => undefined)
     render(<CourseHeader course={course} fileCount={0} readableCount={0} />)

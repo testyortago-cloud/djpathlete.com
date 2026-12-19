@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils"
 
 /**
  * Shows the value; a click turns it into a box. Enter (or leaving the box) saves, Escape cancels. `onSave` throws
- * the route's error, which is shown and the old value kept. `required` refuses an empty value without asking.
+ * the route's error, which is shown, and what he typed stays in the box. `required` refuses an empty value without asking.
  */
 export function InlineText({
   value,
@@ -47,6 +47,8 @@ export function InlineText({
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(value)
   const [saving, setSaving] = useState(false)
+  // The box is open again because it could not be saved. He may be in another box by then, so it leaves the focus there.
+  const [refused, setRefused] = useState(false)
   // A browser blurs a focused box as it is removed, and that blur still holds the typed text: Escape must win.
   const cancelled = useRef(false)
 
@@ -65,7 +67,8 @@ export function InlineText({
     try {
       await onSave(next)
     } catch (err) {
-      setDraft(value)
+      setRefused(true)
+      setEditing(true)
       toast.error(messageOf(err))
     } finally {
       setSaving(false)
@@ -74,7 +77,7 @@ export function InlineText({
 
   if (editing) {
     const common = {
-      autoFocus: true,
+      autoFocus: !refused,
       "aria-label": label,
       value: draft,
       placeholder,
@@ -108,6 +111,7 @@ export function InlineText({
       disabled={saving}
       onClick={() => {
         cancelled.current = false
+        setRefused(false)
         setDraft(value)
         setEditing(true)
       }}
