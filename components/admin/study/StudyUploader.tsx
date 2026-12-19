@@ -43,6 +43,10 @@ type Task = {
 }
 type Ids = { courseId: string; moduleId?: string }
 
+/** One cut-off line on a computer; on a phone the whole name, beside the icon (1rem and a 0.75rem gap). */
+export const FILE_NAME =
+  "min-w-0 flex-1 truncate max-sm:basis-[calc(100%-1.75rem)] max-sm:whitespace-normal max-sm:wrap-anywhere"
+
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
@@ -362,9 +366,9 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
           {[...tasks.current.values()].map((t) => {
             const row = rows[t.key]
             return (
-              <li key={t.key} className="flex items-center gap-3 px-4 py-3 text-sm">
+              <li key={t.key} className="flex items-center gap-3 px-4 py-3 text-sm max-sm:flex-wrap">
                 <StatusIcon status={row.status} />
-                <span className="min-w-0 flex-1 truncate font-medium text-primary">{t.name}</span>
+                <span className={`${FILE_NAME} font-medium text-primary`}>{t.name}</span>
                 {t.size !== undefined && <span className="text-xs text-muted-foreground">{formatSize(t.size)}</span>}
                 <span className={row.status === "failed" ? "text-error" : "text-muted-foreground"}>
                   {row.status === "waiting" && "Waiting"}

@@ -180,6 +180,20 @@ describe("StudyUploader", () => {
     expect(again()).toHaveLength(1)
   })
 
+  // jsdom lays nothing out: that the name is really there at 360 px was looked at in the browser.
+  it("on a phone the whole name has a line of its own, however long the reason beside it is", async () => {
+    stubFetch({ failUploadUrlFor: "b.pdf" })
+    render(<StudyUploader />)
+    pick([file("Course/Week 1/b.pdf")])
+    await screen.findByText("Week 1")
+    tick()
+    fireEvent.click(uploadButton())
+    const name = await screen.findByText("b.pdf")
+    expect(name.className).toContain("max-sm:basis-[calc(100%-1.75rem)]")
+    expect(name.className).toContain("max-sm:whitespace-normal")
+    expect(name.closest("li")!.className).toContain("max-sm:flex-wrap")
+  })
+
   it("deletes the half-made file when the confirm fails, so a retry leaves no stuck row", async () => {
     const calls = stubFetch({ confirmStatus: 500 })
     render(<StudyUploader />)

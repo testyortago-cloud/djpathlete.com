@@ -56,7 +56,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { ConfirmDelete, InlineText } from "@/components/admin/study/inline-controls"
 import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
-import { formatSize } from "@/components/admin/study/StudyUploader"
+import { FILE_NAME, formatSize } from "@/components/admin/study/StudyUploader"
 import { useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
 import type { StudyFileStatus } from "@/lib/db/study-files"
 import type { StudyFileView as StudyFile } from "@/lib/study/file-view"
@@ -371,10 +371,6 @@ function FileList({ children }: { children: ReactNode[] }) {
   if (!children.length) return null
   return <ul className="divide-y divide-border border-t border-border">{children}</ul>
 }
-
-/** One cut-off line on a computer; on a phone the whole name, beside the icon (1rem and a 0.75rem gap). */
-const FILE_NAME =
-  "min-w-0 flex-1 truncate max-sm:basis-[calc(100%-1.75rem)] max-sm:whitespace-normal max-sm:wrap-anywhere"
 
 function FileRow({
   file,
