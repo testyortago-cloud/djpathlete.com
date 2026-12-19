@@ -16,6 +16,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }))
 import { TopicsPanel } from "@/components/admin/study/TopicsPanel"
 import type { TopicView } from "@/lib/study/topic-view"
 import { THERE, cutConnection } from "./connection"
+import { withKeyboard } from "./keyboard"
 
 const API = "/api/admin/study/topics"
 const base = { typed: false, courses: ["Shoulder rehab"], page: "none" as const, outOfDate: false }
@@ -165,7 +166,11 @@ describe("where the keyboard is when the button has gone", () => {
     page.rerender(<TopicsPanel topics={topics} anyRead />)
     expect(screen.queryByRole("button", { name })).toBeNull()
   }
-  beforeEach(() => void stubFetch({ DELETE: () => new Response(null, { status: 204 }) }))
+  beforeEach(() => {
+    stubFetch({ DELETE: () => new Response(null, { status: 204 }) })
+    withKeyboard()
+  })
+  afterEach(() => void vi.restoreAllMocks())
 
   it("Keep: on the next topic to keep, else the one before, else the filter", async () => {
     page = show([A, B, C, D])

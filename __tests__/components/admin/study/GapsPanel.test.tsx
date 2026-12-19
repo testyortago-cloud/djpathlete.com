@@ -22,6 +22,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }))
 import { GapsPanel } from "@/components/admin/study/GapsPanel"
 import { keptOutline } from "@/lib/study/outline-handover"
 import type { GapView } from "@/lib/study/question-view"
+import { withKeyboard } from "./keyboard"
 
 const gap = (id: string, status: GapView["status"], timesAsked = 1): GapView => ({
   id,
@@ -230,7 +231,7 @@ describe("where the keyboard is when the row has gone", () => {
   const E = gap("e", "open")
   const button = (name: string) => screen.getByRole("button", { name })
   const filter = () => screen.getByLabelText("Which questions to show")
-  /** Presses with the focus on it, as a keyboard does. The page is drawn once more before the row has gone. */
+  /** Presses with the focus on it. The page is drawn once more before the row has gone. */
   async function leaves(name: string, gaps: GapView[], meanwhile = () => {}) {
     button(name).focus()
     await act(async () => press(name))
@@ -244,6 +245,7 @@ describe("where the keyboard is when the row has gone", () => {
   let shown: ReturnType<typeof show>
   const start = (...gaps: GapView[]) => void (shown = show((list = gaps)))
   const gone = (g: GapView): GapView => ({ ...g, status: "dismissed" })
+  beforeEach(withKeyboard)
 
   it("is on the same button of the next row, else of the one before, else on the filter", async () => {
     start(OPEN, DRAFTED, D, E)
@@ -286,20 +288,11 @@ describe("where the keyboard is when the row has gone", () => {
     expect(document.activeElement).toBe(document.body)
   })
 
-  // The next such button can be far down the list. Only a browser tells the two apart, so its answer is made up here.
-  it.each([
-    ["a keyboard", true],
-    ["a mouse", false],
-  ])("after a press with %s the page goes along with it: %s", async (_with, keyboard) => {
-    const matches = Element.prototype.matches
-    vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, css) {
-      return css === ":focus-visible" ? keyboard : matches.call(this, css)
-    })
+  it("stays on the page after a press with the mouse, or the space bar would press what he does not see", async () => {
+    vi.restoreAllMocks()
     start(OPEN, E)
-    const focus = vi.spyOn(button("Dismiss Question e?"), "focus")
     await leaves("Dismiss Question a?", [gone(OPEN), E])
-    expect(focus.mock.calls).toEqual([[{ preventScroll: !keyboard }]])
-    expect(document.activeElement).toBe(button("Dismiss Question e?"))
+    expect(document.activeElement).toBe(document.body)
   })
 
   it("is left alone when it was not in the row: some browsers do not give it to a button that the mouse presses", async () => {
