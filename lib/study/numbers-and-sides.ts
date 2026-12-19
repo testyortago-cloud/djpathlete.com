@@ -90,7 +90,7 @@ function inDigits(text: string): string {
     .replace(/(?<=^|[\s(])(?<![\d°%]\s*)(?:[-–−]|(?<!\bor )minus )(?=[\d#.])/g, "~")
 }
 
-const TOKEN = /([a-z]+)(\d+(?:\.\d+)?)|(~?)([#@]?)(\d+(?:\.\d+)?|(?<!\w)\.\d+)(\^?)/g
+const TOKEN = /(?<![a-z])([a-z]+)(\d+(?:\.\d+)?)|(~?)([#@]?)(\d+(?:\.\d+)?|(?<!\w)\.\d+)(\^?)/g
 
 /** Right after a number: what makes even a small one a dose. */
 const DOSE =
@@ -218,265 +218,59 @@ export function saysNewNumberOrSide(line: string, passages: string[]): boolean {
 }
 
 // ---- A change stays a change ----
+// Only a few plain, common wordings. Everything else, and every doubt, is for the model's check.
+
+/** A point on a slide often has no mark at its end, but the next one starts with a capital or a bullet. */
+const apart = (text: string) => text.replace(/\n(?=[^\S\n]*[A-Z•●▪◦])/g, ";\n")
 
 const N = String.raw`[#~]?\d+(?:\.\d+)?`
-const SHARE = String.raw`(?:%|°|×|(?:x|fold|times|per ?cent|percentage points?|deg(?:rees?)?)\b(?!\s*\d))`
-const DAYS = String.raw`(?:days?|weeks?|wks?|months?|years?|yrs?)\b`
-const MINUTES = String.raw`(?:hours?|hrs?|min(?:ute)?s?|s(?:ec(?:ond)?s?)?|ms)\b`
-const SETS = String.raw`(?:sets?|reps?|repetitions?)\b(?!\s+of\b)`
-const LENGTH = String.raw`(?:[kcm]?m|(?:kilo|centi|milli)?met(?:re|er)s?|inch(?:es)?|feet|ft|miles?|steps?)\b`
-const LOAD = String.raw`(?:kgs?|kilo(?:gram)?s?|lbs?|pounds?)\b`
-/** What is counted. "Add 2 sessions per week" may be all there is to do, so these need more to be a change. */
-const COUNT = String.raw`(?:sessions?|visits?|workouts?|(?:foot\s+)?contacts?|jumps?|hops?|throws?|balls?|pitch(?:es)?|swings?)\b`
-const OTHER = String.raw`(?:points?|pts?|g|nm|newtons?|n|w(?:atts?)?|bpm|mmhg)\b`
-const UNIT = `(?:${[SHARE, DAYS, MINUTES, SETS, LENGTH, LOAD, COUNT, OTHER].join("|")})`
-const OWN_UNIT = new RegExp(
-  String.raw`^[\s-]*(?:(?<share>${SHARE})|(?<days>${DAYS})|(?<minutes>${MINUTES})|(?<sets>${SETS})|(?<length>${LENGTH})|(?<load>${LOAD})|(?<count>${COUNT})|(?<other>${OTHER}))`,
-)
-/** What stands before or after a range counts for both its ends. */
-const RANGE_BEFORE = new RegExp(String.raw`${N}[\s-]*(${UNIT})?\s*([-–—]|\bto\b|\bor\b)\s*$`)
-const RANGE_AFTER = new RegExp(String.raw`^[\s-]*(${UNIT})?\s*([-–—]|\bto\b|\bor\b)\s*${N}`)
+const UNIT = String.raw`[\s-]*(?:%|°|(?:per ?cent|deg(?:ree)?s?|[kcm]?m|(?:kilo|centi|milli)?met(?:re|er)s?|inch(?:es)?|feet|ft|miles?|kgs?|kilo(?:gram)?s?|lbs?|pounds?|points?|hours?|hrs?|min(?:ute)?s?|s(?:ec(?:ond)?s?)?|ms)\b)`
+const ABOUT = String.raw`(?:(?:about|around|approximately|roughly|nearly|almost|only|up\s+to|at\s+(?:least|most)|(?:not?\s+)?more\s+than|an\s+(?:average|mean)\s+of|[≤<>])\s*)*`
+/** Not "raise", "lower" or "drop the hip by 5 cm": that may be where to put it. */
+const VERB = String.raw`(?:(?:increas|decreas|reduc|improv)(?:es?|ed|ing)|(?:gain|lengthen|shorten|narrow|widen|slow|climb|grow)(?:s|ed|ing)?|grew|ris(?:es?|en|ing)|rose|fall(?:s|en|ing)?|fell|drop(?:s|ped)|cut(?:s|ting)?|(?:go(?:es)?|went)\s+(?:up|down))`
+const NOUN = "(?:increase|decrease|reduction|improvement)"
+/** After the amount no noun may follow: in "reduced by 10 min cycling" it is the cycling's. */
+const ENDED = String.raw`\s*(?:$|[.,;:!?()]|(?:per|each|every|in|at|on|with|after|over|during|from|to|and|but|or|until|when|if|once|compared|vs|versus|than|while|across|between|within)\b)`
+const EACH_WEEK = String.raw`\s*(?:\/|\b(?:per|each|every)\b)\s*(?:(?:other|second|\d+)\s+)?(?:session|week|wk|month|workout)s?\b\s*(?:$|[.,;:!?()]|(?:until|up|if|when|while|as)\b)`
 
-/** The end of a sentence or of a point in a list. An empty line is one too: see `apart`. */
-const BREAK = /[.;!?](?=\s|$)|\n\s*(?:\n|[•●▪◦–-]\s)/
-/** A slide's points often have no mark, but start with a capital. For reading the numbers this changes nothing. */
-const apart = (text: string) => text.replace(/\n(?=\s*[A-Z•●▪◦])/g, "\n\n")
-
-/** "by about 5", "by an average of 5", "no more than 5". */
-const ABOUT = String.raw`(?:(?:(?:no\s+|not\s+)?(?:more|less|greater)\s+than|at\s+(?:least|most)|up\s+to|as\s+much\s+as|about|approximately|around|roughly|nearly|almost|only|just|on\s+average|an?\s+(?:further|extra|additional|average|mean|median|total)(?:\s+of)?|max(?:imum)?(?:\s+of)?)\s+|[≤≥<>]\s*)*`
-const ROSE = String.raw`(?:(?:increas|decreas|reduc|improv|declin)(?:e[sd]?|ing)|(?:(?:re)?gain|shorten|lengthen)(?:s|ed|ing)?|los(?:es?|t|ing))`
-const MOVED = String.raw`(?:ris(?:es?|en|ing)|rose|fall(?:s|en|ing)?|fell|drop(?:s|ped|ping)?|grow(?:s|n|ing)?|grew|rais(?:e[sd]?|ing)|cut(?:s|ting)?|shr[iau]nk(?:s|ing)?|chang(?:e[sd]?|ing)|var(?:y|ies|ied)|trim(?:s|med|ming)?|(?:lower|narrow|widen|climb|extend|delay|prolong|worsen|slow|deepen|boost|bump|ramp)(?:s|ed|ing)?|(?:progress|exceed|differ)(?:e?s|ed|ing)?)`
-const LONGER =
-  "(?:longer|shorter|higher|lower|greater|larger|smaller|bigger|heavier|lighter|faster|slower|deeper|wider|narrower|further|farther|older|younger|stronger|weaker|better|worse)"
-const MORE = `(?:more|less|fewer|extra|additional|${LONGER})`
-const CHANGE = "(?:increase|decrease|reduction|improvement|gain|loss|decline|difference|deficit|change|increment)"
-/** "Lower back" and "lower trap" are places. */
-const PLACE = String.raw`(?:body|back|limbs?|legs?|extremit\w+|trap\w*|cervical|thoracic|lumbar|half|quarter|third|arms?|ab(?:s|domen|dominals?)|ribs?|fib(?:er|re)s?|serratus|spine|pole|chest|neck|level)\b`
-/** Up to `most` words of one clause, none of them in `not`. */
-const WORDS = (most: number, not?: string) => String.raw`(?:${not ? `(?!(?:${not})\b)` : ""}[^\s.;:,()]+\s+){0,${most}}`
-/** Never a dose: "every 2 weeks", "every third session". */
-const STEP = String.raw`\s*\b(?:each|every)\s+(?:other|second|few|[@#]?\d+)\s+(?:session|week|wk|month|workout|visit)s?\b`
-const RATE = String.raw`(?:${STEP}|\s*(?:(?:\/|\b(?:per|each|every|an?)\b)\s*(?:\w+\s+)?(?:session|week|wk|day|month|workout|visit|run|walk|set|min(?:ute)?|time|stage|phase)\b|\b(?:weekly|daily|monthly)\b|\bat\s+a\s+time\b))`
-/** What may follow a change. A noun may not: the number may be the noun's ("reduced 10 m sprints"). */
-const ENDED = String.raw`\s*(?:$|[,:)]|\b(?:than|in|with|on|after|for|when|at|during|compared|vs|versus|if|while|as|and|but|per|from|over|between|within|until|once|was|is|were|are|every|each)\b)`
-
-const ends = (pattern: string) => new RegExp(String.raw`(?<![\w-])${pattern}$`)
-const starts = (pattern: string) => new RegExp(String.raw`^[\s-]*${pattern}`)
-
-const BEFORE = {
-  /** "Increase the distance by", but not "increase the load, followed by". */
-  by: ends(String.raw`(?:${ROSE}|${MOVED})\s+${WORDS(8, String.raw`\w*ed\s+by`)}by\s+${ABOUT}`),
-  longerBy: ends(
-    String.raw`(?:${LONGER}|up|down|(?:shorten|lengthen|extend|delay|prolong|exceed|differ)\w*)\s+by\s+${ABOUT}`,
-  ),
-  /** "Raise the heel by 2 cm" is where to put it. */
-  place: ends(
-    String.raw`(?:(?:rais|lower)\w*\s+${WORDS(6)}|(?:drop|extend)\w*\s+(?:the|your|one|each|both)\s+${WORDS(1)}${BODY}\s+)by\s+${ABOUT}`,
-  ),
-  /** "A reduction of", "the difference between the groups was". */
-  changeOf: ends(
-    String.raw`(?:${CHANGE}|losse)s?\s+(?:(?:in|between|from|among|across|for|at)\s+${WORDS(8)})?(?:of|was|were|is|are|averaged)\s+${ABOUT}`,
-  ),
-  dropOf: ends(String.raw`(?:drop|rise|fall)\s+(?:in\s+${WORDS(6)})?(?:of|was|is)\s+${ABOUT}`),
-  difference: ends(String.raw`difference\s*[,:=(]\s*${ABOUT}`),
-  increaseIs: ends(String.raw`(?:increase|decrease|reduction)\s*[:=(]\s*${ABOUT}`),
-  increase: ends(String.raw`${ROSE}\s+(?!up\s+to)${ABOUT}`),
-  fell: ends(String.raw`(?:ris(?:es|en)|rose|falls|fell|drops|dropped|grows|grew)\s+(?!up\s+to)${ABOUT}`),
-  add: ends(String.raw`add(?:s|ed|ing)?\s+${ABOUT}`),
-  extra: ends(String.raw`(?:extra|additional|another|further)\s+`),
-  /** "Increase the load no more than": only for a share or a load, at a rate. "Calf raise", "slow squats" are exercises. */
-  increaseIt: ends(
-    String.raw`(?:${ROSE}|rais(?:es?|ing)\s+(?:the|it|your|load|weight)|(?:progress|boost|bump|climb|grow|chang)\w*)\s+${WORDS(4, "to|from|at|until|with|for|by|in|of|and|or|if|when|then")}${ABOUT}`,
-  ),
-  /** "At 80% higher reps": the number says where, not how much more. */
-  where: /\b(?:at|past|beyond|until|in|(?<!up\s+)to)\s+[≤≥<>]?\s*$/,
-}
-/** A word that may stand between an amount and its change: "60% strength loss". */
-const ADJECTIVE = String.raw`(?!(?:of|in|and|or|to|for|with|per|at|on|than|then|is|was|are|were|an?|the|as|by|from|no|not|after|before|until|while|when|if|but|each|every|will|may|can)\b)[a-z'’/-]+\s+`
-const CHANGE_NOW = String.raw`(?:difference\b|${CHANGE}(?:${ENDED}|\s+of\b(?!\s+direction))|(?:drop|rise|fall)\s+in\b)`
-const AFTER = {
-  moreUnits: starts(String.raw`(?:more|less|fewer|extra|additional)\s+${UNIT}`),
-  difference: starts(String.raw`difference\b`),
-  moreThan: starts(`(?:(?:much|significantly|slightly)\\s+)?${MORE}\\b${ENDED}`),
-  /** "30% higher risk". */
-  moreOf: starts(`(?:(?:much|significantly|slightly)\\s+)?${MORE}\\b(?!\\s+${PLACE})`),
-  /** Of an angle: "15° more flexion", but "60° lower pain" may be where it hurts less. */
-  moreAngle: starts(String.raw`(?:more|less|extra|additional)\b`),
-  change: starts(CHANGE_NOW),
-  /** "60% strength loss", but not "10 m sprint improvement". */
-  someChange: starts(`(?:${ADJECTIVE}){0,2}${CHANGE_NOW}`),
-  /** "4 cm greater reach than", but not "10 m faster sprint than". */
-  moreNounThan: starts(
-    String.raw`(?:more|less|fewer|greater|larger|smaller|higher|lower|longer|shorter|deeper|wider|narrower|heavier|lighter)\s+(?!${PLACE})(?:(?!than\b)[a-z'’-]+\s+){1,3}than\b`,
-  ),
-  rate: new RegExp(`^${RATE}`),
-  step: new RegExp(`^(?:${RATE})?${STEP}`),
-  compared: /^\s*(?:vs|versus|compared|than)\b/,
-  ended: new RegExp(`^${ENDED}`),
-  of: /^\s*of\b/,
-}
-/** "(range, 2-7 mm)" after a change, or "(2-7 mm)". */
-const RANGE_OF = /[(,]\s*(?:range|ranging|95\s?%\s?ci|ci)\b[^()\d]*$/
-const BRACKET = /\(\s*$/
-
-/**
- * Whether a passage clearly gives a number as a change or a difference, from the text on its two sides. What can also
- * be read as a whole amount is not one: "increase to 5 kg", "add 3 sets of rows", "less pain by 6 weeks", "a 12-week gain".
- */
-function isAChange(before: string, after: string): boolean {
-  const [sentence, rest] = [before.split(BREAK).at(-1)!, after.split(BREAK)[0]]
-  const range = RANGE_BEFORE.exec(sentence) ?? RANGE_AFTER.exec(rest)
-  const start = sentence.replace(RANGE_BEFORE, "")
-  const end = rest.replace(RANGE_AFTER, "")
-  if (/\bfrom\s+$/.test(start)) return false
-  const own = OWN_UNIT.exec(end)
-  const { share, days, minutes, sets, length, load, count, other } = own?.groups ?? {}
-  const tail = end.slice(own?.[0].length ?? 0)
-
-  const bracket = RANGE_OF.exec(start) ?? (range && /^\s*\)/.test(tail) ? BRACKET.exec(start) : null)
-  if (bracket) {
-    const said = start.slice(0, bracket.index)
-    const last = [...said.matchAll(new RegExp(N, "g"))].at(-1)
-    if (last && isAChange(said.slice(0, last.index), said.slice(last.index + last[0].length))) return true
-  }
-
-  if (BEFORE.longerBy.test(start) || BEFORE.difference.test(start) || AFTER.moreUnits.test(end)) return true
-  if (!own) return (BEFORE.by.test(start) || BEFORE.changeOf.test(start)) && /^\s*(?:$|[,)])/.test(end)
-  const of = AFTER.of.test(tail)
-  const angle = !!share && /°|deg/.test(share)
-  const extra = BEFORE.extra.test(start) && (!of || angle || !!load || !!other)
-  const rate = AFTER.rate.test(tail)
-  // "By 6 weeks" is mostly a date, and "a 12-week gain" a gain over 12 weeks.
-  const more = AFTER.difference.test(tail) || AFTER.moreThan.test(tail) || (!angle && AFTER.moreNounThan.test(tail))
-  if (days) return extra || more
-  if (count) {
-    const plus = /(?:^|[\n:(])\s*\+$/.test(start) && rate && !/\bof\b/.test(tail)
-    return extra || more || plus || ((BEFORE.add.test(start) || BEFORE.by.test(start)) && AFTER.step.test(tail))
-  }
-  if ((angle || length) && BEFORE.place.test(start)) return false
-  // "Reduced by 10 minutes of ice" says how.
-  if (extra || BEFORE.changeOf.test(start) || (BEFORE.by.test(start) && !(minutes && of))) return true
-
-  if (/\+\s*$/.test(start)) return rate || AFTER.compared.test(tail)
-  /** "3 times" says how often, until "higher" or "more" follows. */
-  const times = !!share && /^(?:x|×|times|fold)$/.test(share)
-  const part = (!!share && !times) || !!other
-  if (part && (BEFORE.dropOf.test(start) || BEFORE.fell.test(start))) return true
-  if ((part || load || length) && BEFORE.increaseIs.test(start)) return true
-  // "Increase 3 sets to 4 sets" gives two whole amounts, and "increase 3 to 4 sets" may.
-  const twoAmounts = range?.[2] === "to" && (!!range[1] || !rate)
-  if (!times && !twoAmounts) {
-    if (BEFORE.increase.test(start)) {
-      if (rate || (!minutes && AFTER.ended.test(tail)) || (of && /(?:gain|los)\w*\s+$/.test(start))) return true
-    }
-    if (BEFORE.add.test(start)) {
-      if (rate || (!minutes && !sets && /^\s*(?:$|[,)]|(?:to|until|when|once|if|as|at)\b)/.test(tail))) return true
-    }
-    if (rate && (load || /%|cent/.test(share ?? "")) && BEFORE.increaseIt.test(start)) return true
-  }
-  if (BEFORE.where.test(start)) return false
-  if (more || AFTER.change.test(tail)) return true
-  if ((part || load) && AFTER.someChange.test(tail)) return true
-  return !!share && (angle ? AFTER.moreAngle : AFTER.moreOf).test(tail)
-}
-
-/** How a line may say a change; its own number is "0" here. Read generously: what is let through goes to the model. */
-const SAYS_CHANGE = new RegExp(
+/** The ways a passage gives an amount as a change. "¤" is the amount. */
+const GIVEN_AS_CHANGE = new RegExp(
   [
-    String.raw`\b(?:increas|decreas|reduc|improv|declin|worsen|shorten|lengthen|prolong|delay|diminish|lessen|shr[iau]nk|grow|grew|climb|(?:re)?gain|exceed|differ|asymmetr|uneven|mismatch|discrepan|deficit|increment|progress|ramp|boost|bump|drop|chang|narrow|widen|expand|weaken|strengthen|lack|lag|surpass|outperform|outscor|compromis|trim|remov)\w*`,
-    String.raw`\b(?:add(?:s|ed|ing|itional|ition)?|another|${MORE}|lower(?:s|ed|ing)|later|earlier|sooner|than|compared|versus|vs|ris(?:es?|en|ing)|rose|fall(?:s|en|ing)?|fell|cut(?:s|ting)?|los(?:s(?:es)?|es?|t|ing)|var(?:y|ies|ied)|advanc(?:es?|ing)|within|apart|ahead|behind|beyond|away|missing|plus|previous|the\s+(?:last|other)|on\s+top|at\s+a\s+time|steps?\s+(?:of|is|are|was|were)|(?:up|down)\s+by)\b`,
-    // Not the exercise: "calf raises with 5 kg", "leg raise strength", "raise the arm".
-    String.raw`\braised\b|(?:\brais(?:es?|ing)\s+(?=(?:the|its|your)\b)|(?<!\b(?:${BODY}|lateral|front|[tyw])[\s-]+)\brais(?:es?|ing)\s+)(?!(?:with|for|on|at|in|and|or|from|until|is|are|(?:(?:the|your|one|both|each)\s+)?(?:arm|leg|heel|hand|hip|knee|elbow|toe|foot|trunk|chest)s?)\b)[a-z]`,
-    String.raw`\b(?:is|are|was|were)\s+(?:up|down)\b`,
-    String.raw`\b(?:go(?:es|ing)?|went|com(?:es?|ing)|came|mov(?:e[sd]?|ing)|tak(?:es?|en|ing)|took|bring(?:s|ing)?|push(?:es|ing)?|step(?:s|ped)?|build(?:s|ing)?|built|scal(?:e[sd]?|ing))\s+${WORDS(4)}(?:up|down)\b(?!\s+to\b)`,
-    String.raw`\b(?:extend|stretch|build|step|scale)\w*\s+${WORDS(6)}by\b`,
-    String.raw`\bby\s+${ABOUT}0[\s-]*${UNIT}${RATE}`,
-    String.raw`\b(?:by|up|down|jump\w*)\s+${ABOUT}0[\s-]*(?:%|per ?cent|points?)`,
-    String.raw`\+\s*0\s`,
-    String.raw`\b0[\s-]*${UNIT}\s+${WORDS(1)}(?:up|down|off|steps?|jumps?|bumps?|gap|margin|advantage|shift)\b`,
-    String.raw`\b0[\s-]*(?:x|×|times|fold)\s+(?:the|that|those|as)\b`,
+    // "Increased by an average of 5 mm", "shorten the rest by 30 s", and the range in brackets right after it.
+    String.raw`\b(?:${VERB}|${NOUN})\s+(?:(?!\w*ed\s+by)[^\s.;:,()]+\s+){0,6}by\s+${ABOUT}(?:${N}(?:${UNIT})?\s*\((?:range,?\s*)?)?¤${UNIT}${ENDED}`,
+    // "Increase 50 m per session", "add 5 kg per week".
+    String.raw`\b(?:add(?:s|ed|ing)?|${VERB})[^\S\n]+${ABOUT}¤${UNIT}${EACH_WEEK}`,
+    // "9 days longer than".
+    String.raw`¤(?:${UNIT}|[\s-]*(?:days?|weeks?|months?|years?))\s+(?:longer|shorter|more|less|higher|lower|greater|larger|smaller|heavier|lighter|later|earlier)\s+than\b`,
+    // "A reduction of 6%", "a 60% reduction in".
+    String.raw`\b${NOUN}\s+of\s+${ABOUT}¤${UNIT}${ENDED}`,
+    String.raw`¤${UNIT}\s+${NOUN}\s+in\b`,
   ].join("|"),
 )
-/** Words of that list that say no change: "more than 5 kg" is an amount, "5 kg more than" a change. */
-const NO_CHANGE = new RegExp(
-  [
-    String.raw`(?<!\d[\s-]*(?:${UNIT})?\s*)\b(?:${MORE}|other|rather)\s+than(?=\s+(?:about\s+)?${N})`,
-    String.raw`\b(?:or|and)\s+${MORE}\b|\bplus\s+or\s+minus\b|\bchange\s+of\s+direction\b|\bdrops?\s+(?:jump|land|set|squat)\w*`,
-    String.raw`\blower\s+${PLACE}`,
-    // What to do: "Lower for 2 s".
-    String.raw`(?:^|[:,;]|\b(?:and|then|to)\b)\s*lower\s+(?:slowly|down|(?:for|over|in)\s+${ABOUT}${N})`,
-  ].join("|"),
-  "g",
+/** Both ends of "50 to 100 m" are given in the same way. */
+const LOW_END = new RegExp(String.raw`${N}\s*[%°]?\s*(?:[-–—]|\bto\b)\s*$`)
+const HIGH_END = new RegExp(String.raw`^\s*[%°]?\s*(?:[-–—]|to\b)\s*${N}`)
+/** Every form is short, and so is what is looked at: a long passage stays quick. */
+const NEAR = 160
+const isAChange = ({ before, after }: { before: string; after: string }) =>
+  GIVEN_AS_CHANGE.test(`${before.slice(-NEAR).replace(LOW_END, "")}¤${after.slice(0, NEAR).replace(HIGH_END, "")}`)
+
+/** Any word for a change, anywhere in the line, for any of its amounts. Read generously: the model sees what is let through. */
+const SAYS_CHANGE =
+  /\b(?:(?:increas|decreas|reduc|improv|declin|worse|short|length|prolong|delay|diminish|lessen|shr[iau]nk|gr[eo]w|climb|gain|regain|exceed|differ|asymmetr|uneven|unequal|mismatch|discrepan|deficit|increment|progress|ramp|boost|bump|drop|chang|narrow|widen|expand|weak|strengthen|lack|lag|surpass|outperform|compromis|trim|remov|advanc|relie[fv]|eas(?:e|ing)|prevent|avoid|protect|wast|swell|swollen|restrict|limit|atroph|halv|doubl|tripl|lower|add|extend|compar|contract|benefit|shav|help|giv)\w*|(?<!\b(?:calf|heel|leg)[\s-])rais(?:e[sd]?|ing)|ris(?:es?|en|ing)|rose|fall(?:s|en|ing)?|fell|cut(?:s|ting)?|los(?:s(?:es)?|es?|t|ing)|var(?:y|ies|ied)|gave|costs?|sav(?:es?|ed|ing)|more|less|fewer|extra|another|plus|than|versus|vs|longer|higher|greater|larger|smaller|bigger|heavier|lighter|faster|slower|quicker|deeper|wider|further|farther|older|younger|stronger|better|thinner|thicker|closer|later|earlier|sooner|within|apart|ahead|behind|beyond|above|below|under|over|on\s+top|off|up|down|back|away|missing|previous|last|steps?|gap|margin|at\s+a\s+time)\b|\+\s*\d|\b(?:each|every|per)\s+¤/i
+/** "The 5 mm slip may mean a 5% to 30% reduction": the noun that is glued to a later amount is not this one's. */
+const LATER_NOUN = new RegExp(
+  String.raw`^(${UNIT}(?:\s+(?!(?:and|or|but|while|is|are|was|were)\b|to\s+\d)[^\s\d.,;:()]+)+\s+)(?:${N}\s*[%°]?\s*(?:[-–—]|to)\s*)?${N}${UNIT}\s+${NOUN}\b`,
 )
 
-const AMOUNT = String.raw`${N}[\s-]*(?:${UNIT})?(?:\s*(?:[-–—]|to|or)\s*${N}[\s-]*(?:${UNIT})?)?`
-/** A change with its own amount: "cut the reps by 3", "rises 5%", but not "is added 3 times", "rises 3 weeks later". */
-const VERB_AMOUNT = String.raw`(?<!\b(?:is|are|was|were|be|been|being)\s+)\b(?:${ROSE}|${MOVED}|add(?:s|ed|ing)?)\s+(?:${WORDS(6)}by\s+)?${ABOUT}(?!${N}[\s-]*(?:${DAYS}|times))${AMOUNT}`
-/** "6% to 40% reduction", "10% higher". */
-const AMOUNT_NOUN = String.raw`${AMOUNT}\s+(?:${ADJECTIVE}){0,2}(?:${CHANGE}s?|drop|rise|fall|${MORE})\b`
-const NOUN_AMOUNT = String.raw`\b(?:${CHANGE}s?|losses|drop|rise|fall)\s+of\s+${ABOUT}${AMOUNT}`
-/** A verb of its own between two amounts: the change of the one does not reach the other. "The squat", "the run" are none. */
-const OWN_VERB =
-  /\b(?:uses|used|did|ran|takes?|took|gives?|gave|causes|caused|leads?|led|needs|needed|reaches|reached|lasts|lasted|makes?|made|has|have|had|is|are|was|were|may|can|could|will|would|should|must|might)\b|(?:\b(?:and|then|but)|,)\s+(?:use|lift|do|run|walk|hold|perform|train|keep|let|rest|start|stay|wear)\b/
-/** "The rise of 2 mm is half the slip's 4 mm", "2 mm if it is high, if not 4 mm": both are changes. */
-const LIKE = /\b(?:as|like|same|half|double|than|vs|versus|against|if|when|where|unless)\b|#[23]\b/
-/** The amount is the noun's ("the 4 mm slip may be a 6% loss"), not itself the change ("the 4 mm is a 6% loss"). */
-const isOfANoun = (end: string) =>
-  /^(?:,?\s*(?:and|but|while|whereas)\b)?\s+(?!(?:and|or|which|that|this|it|is|are|was|were|may|can|could|will|would|should|must|might)\b)[a-z]/.test(
-    end.replace(OWN_UNIT, "").replace(AFTER.rate, ""),
-  )
-/** "And 2 mm", "and of 2 mm": the change before it is this one's too. */
-const JOINED = ends(String.raw`(?:(?:\b(?:and|or|then)|[,:(&])\s+)(?:(?:is|are|was|were|of|an?|another)\s+)*${ABOUT}`)
-/** "By 2 mm", "for every 2 mm", "per 2 mm". */
-const SHARES = ends(String.raw`(?:by|per|every|each)\s+${ABOUT}`)
-
-/** Both sides of a line's amount, without the changes that plainly belong to its other amounts. */
-function withoutOthers(start: string, end: string): [string, string] {
-  if (SHARES.test(start) || /\b(?:range|ranging|ci)\b/.test(start + end)) return [start, end]
-  const left = JOINED.test(start)
-    ? start
-    : start.replace(new RegExp([VERB_AMOUNT, AMOUNT_NOUN, NOUN_AMOUNT].join("|"), "g"), (said, ...more) => {
-        const between = start.slice(more.at(-2) + said.length)
-        return OWN_VERB.test(between) && !LIKE.test(between) ? " " : said
-      })
-  // A verb that comes after the amount has its own: "lift 5 kg and cut the reps by 3".
-  const rest = end.replace(new RegExp(VERB_AMOUNT, "g"), " ")
-  const right = rest.replace(new RegExp(`${AMOUNT_NOUN}|${NOUN_AMOUNT}`, "g"), (said, ...more) => {
-    const between = rest.slice(0, more.at(-2))
-    return OWN_VERB.test(between) && isOfANoun(between) ? " " : said
-  })
-  return [left, right]
-}
-
-/** "Increased to 5 kg" gives the whole amount. */
-const TO_N = ends(String.raw`(?:${ROSE}|${MOVED}|go(?:es)?|went)\s+${WORDS(3)}to\s+${ABOUT}`)
-
-function saysAChange(before: string, after: string): boolean {
-  const start = before.replace(RANGE_BEFORE, "").replace(TO_N, "")
-  const sentence = withoutOthers(start.split(BREAK).at(-1)!, after.split(BREAK)[0]).join("0 ")
-  // "It rose 4 mm on average. The range was 2 to 7 mm."
-  const all = /\brange\b/.test(sentence) ? `${start}0 ${after}` : sentence
-  return SAYS_CHANGE.test(all.replace(NO_CHANGE, " "))
-}
-
-const SCALE = /\d\s*\/\s*$/
-
-/**
- * Whether the line gives as a whole amount a number that its passages give only as a change or a difference ("increase
- * 50 m per session", "25 days longer than"). It sees only what the words show: a change word in the line that has no number of
- * its own ("add load, then run 50 m"), or a passage that can be read both ways, leaves the line to the model.
- */
+/** Whether the line gives as the whole amount a number that its passages give only as a change, and says no change. */
 export function losesTheChange(line: string, passages: string[]): boolean {
   const given = passages.flatMap((p) => numbersIn(apart(p)))
-  return numbersIn(apart(line))
+  return numbersIn(line)
     .filter(mustBeThere)
     .some(({ needs, before, after }) => {
-      // The 10 of "pain 3/10" is the end of a scale: it backs no "10 s".
-      const amount = OWN_UNIT.test(after) && !/^[\s-]*points?\b/.test(after)
-      const places = given.filter(
-        (g) =>
-          needs.some((key) => g.backs.includes(key)) && !(amount && SCALE.test(g.before) && !OWN_UNIT.test(g.after)),
-      )
-      return places.length > 0 && places.every((g) => isAChange(g.before, g.after)) && !saysAChange(before, after)
+      const places = given.filter((g) => needs.some((key) => g.backs.includes(key)))
+      if (!places.length || !places.every(isAChange)) return false
+      return !SAYS_CHANGE.test(`${before}¤${after.replace(LATER_NOUN, "$1")}`)
     })
 }
