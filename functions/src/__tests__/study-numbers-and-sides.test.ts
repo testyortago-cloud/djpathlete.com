@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest"
-import { saysNewNumberOrSide } from "../study/numbers-and-sides.js"
+import { losesTheChange, saysNewNumberOrSide } from "../study/numbers-and-sides.js"
 
 const stops = (line: string, ...passages: string[]) => saysNewNumberOrSide(line, passages)
+const loses = (line: string, ...passages: string[]) => losesTheChange(line, passages)
 
 describe("a number that is in the passages, however it is written", () => {
   it.each([
@@ -300,4 +301,159 @@ it("looks in every passage the line cites", () => {
   expect(stops(line, "3 sets", "the left leg")).toBe(false)
   expect(stops(line, "3 sets")).toBe(true)
   expect(stops(line, "the left leg")).toBe(true)
+})
+
+describe("a change given as the whole amount", () => {
+  it.each([
+    // The change word comes before the number.
+    ["Walk 200 to 300 m per session.", "Distance 1,000 m → 2,000 m. Increase 200 – 300 m per session."],
+    ["Run 5 km each week.", "Increase your distance by 5 km each week."],
+    ["Walk 10% of the distance each week.", "Increase total walking distance by 10–15% per week"],
+    ["Squat with 5 kg each week.", "• Load: add 5 kg per week"],
+    ["Squat with 5 kg per session.", "Adding 5 kg per session is enough."],
+    ["Squat with 5 kg per week.", "Load: +5 kg/wk"],
+    ["Run 10% per week.", "Increase mileage no more than 10% per week"],
+    ["Grip strength was 20%.", "Grip strength fell by 20% in the cast."],
+    ["Grip strength was 20%.", "Grip strength fell 20%."],
+    ["The gap was 4 mm.", "The gap increased by an average of 4 mm after the run."],
+    ["The gap was 4 mm.", "The gap is longer by 4 mm."],
+    ["Pain was 3 points.", "Less pain in the test group (difference, 3 points; P < .01)"],
+    ["Pain was 3 points.", "The mean difference between groups was 3 points."],
+    ["Flexion was 12° at week 6.", "There was a loss of 12° at week 6."],
+    ["Flexion was 12°.", "The reduction in flexion was 12°."],
+    ["Train for 5 minutes.", "Do an extra 5 minutes."],
+    // It comes after it.
+    ["A full tear takes 25 days.", "Full tears take 25 days longer than partial tears"],
+    ["A full tear takes 25 days.", "A 25-day difference"],
+    ["The arm moved 60%.", "There was a 60% reduction in movement"],
+    ["The arm moved 60%.", "There was a 60% strength deficit."],
+    ["The risk is 3x.", "The risk is 3x higher"],
+    ["The risk is 3 times.", "The risk is 3 times greater than at rest"],
+    ["The score was 9 points.", "The score was 9 points higher in the test group"],
+    ["A tilt of more than 2 cm or 5° is abnormal.", "Greater than 2 cm or 5° difference between sides is abnormal"],
+    ["The space was 6%.", "This may be a 6% to 40% reduction in space"],
+    ["The space was 40%.", "This may be a 6% to 40% reduction in space"],
+    // A range in brackets after it belongs to it.
+    ["The gap was 2 to 7 mm.", "The gap increased by an average of 4 mm (range, 2–7 mm) after the run."],
+    ["The gap was 2 to 7 mm.", "A 4 mm increase (2–7 mm) was seen."],
+    // Only the end of the change is the whole amount.
+    ["The gap increased to 4 mm.", "The gap increased by 4 mm."],
+    ["The bone moves upward by an average of 4 mm.", "The gap increased by an average of 4 mm."],
+    // What the line says in another sentence is no help.
+    ["Stage 2 adds jumps. Run 300 m per session.", "Increase 300 m per session."],
+    ["Run 300 m or more per session.", "Increase 300 m per session."],
+    ["Warm up the lower back for 5 minutes.", "Do 5 minutes more."],
+    ["Do heel raises with 5 kg each week.", "Add 5 kg each week."],
+    ["Do drop jumps for 5 minutes.", "Do 5 minutes more."],
+    ["A tilt of 5° is abnormal.", "A 5° difference b/t sides is abnormal"],
+    ["The space was 50% to 60%.", "It can reduce the space by 50% to 60%."],
+    ["Bend the knee 15°.", "15° more flexion than before"],
+  ])("leaves out %j from %j", (line, passage) => expect(loses(line, passage)).toBe(true))
+
+  it.each([
+    "Add 300 m per session.",
+    "Each session is 300 m longer than the last.",
+    "The distance goes up by 300 m a session.",
+    "The distance goes up 300 m a session.",
+    "The distance rises 300 m from session to session.",
+    "Do 300 m more in every session.",
+    "Do an extra 300 m per session.",
+    "Put 300 m on top of it each session.",
+    "Progress by 300 m per session.",
+    "Build the distance up by 300 m per session.",
+    "Distance: +300 m per session.",
+    "Go further by 300 m per session.",
+    "Grow the distance 300 m at a time.",
+    "Run in steps of 300 m.",
+    "Raise the distance 300 m each session.",
+    "The sessions differ by 300 m.",
+    "The sessions are 300 m apart.",
+    "Go up in 300 m steps.",
+    "Each session goes 300 m beyond the previous one.",
+    "Extend each run by 300 m.",
+    "The distance advances 300 m a session.",
+    "The weekly step is 300 m.",
+  ])("lets through %j, which says that it is a change", (line) =>
+    expect(loses(line, "Increase 300 m per session.")).toBe(false),
+  )
+
+  it.each([
+    ["The load is 3 times that of walking.", "The load is 3x higher than in walking"],
+    ["The knee lacks 10° of extension.", "A loss of 10° of extension"],
+    ["It narrows the space by 6%.", "A 6% reduction in space"],
+    ["The other side is 9 points ahead.", "A 9-point difference"],
+    ["There was a 9-point gap.", "A 9-point difference"],
+    ["There was a 60% strength gap.", "A 60% reduction in strength"],
+    ["Movement was down 60%.", "A 60% reduction in movement"],
+    ["The brace blunts movement by 60%.", "A 60% reduction in movement"],
+    ["Being tired raised the slip 4 mm.", "The slip increased by 4 mm"],
+    ["The slip rose 4 mm. The range was 2 to 7 mm.", "The slip increased by 4 mm (range, 2-7 mm)"],
+  ])("lets through %j from %j: other words for the change", (line, passage) => expect(loses(line, passage)).toBe(false))
+
+  it.each([
+    // Whole amounts, with a change beside them.
+    ["Walk 1,000 m to 2,000 m.", "Distance 1,000 m → 2,000 m. Increase 200 m per session."],
+    ["Walk 6,000 to 8,000 m.", "Increase the distance from 6,000 to 8,000 m"],
+    ["Walk 8,000 m.", "Increase the distance to 8,000 m"],
+    ["Walk 8,000 m.", "Increase up to 8,000 m"],
+    ["Do 4 sets.", "Increase 3 sets to 4 sets"],
+    ["The space is 2 to 14 mm.", "This is a 6% reduction in the space, which is 2 to 14 mm"],
+    ["The space is 14 mm.", "The space fell by 6%. It is 14 mm wide."],
+    ["The test group had 40 people.", "40 people, 9 points higher than usual care"],
+    ["Scores went from 14 to 16.", "Training improved scores from 14 to 16"],
+    ["The scores were 14 and 16.", "Training improved scores from 14 to 16"],
+    // One place gives it as the whole amount.
+    ["Walk 500 m.", "Walk 500 m. Increase 500 m per session."],
+    // These only look like a change.
+    ["Do 10 reps.", "10 or more reps"],
+    ["Do 10 reps.", "10 reps or more"],
+    ["Do 3 sets.", "3 sets, lower back flat"],
+    ["Use 60 kg.", "60 kg lower body press"],
+    ["Use 20 kg.", "20 kg lower trap raise"],
+    ["Sprint for 10 m.", "10 m change of direction"],
+    ["Turn at 45°.", "Change of direction, 45°"],
+    ["Jump from 30 cm.", "30 cm drop jump"],
+    ["The plan takes 12 weeks.", "A 12-week weight loss plan"],
+    ["Do it at 80%.", "At 80% increase the reps"],
+    ["Be pain free in 6 weeks.", "Reduce pain by 6 weeks"],
+    ["Do 3 sets of 5.", "Increase strength: 3 sets of 5"],
+    ["Do 3 sets of rows.", "Add 3 sets of rows"],
+    ["Do 10 push-ups.", "Add 10 push-ups"],
+    ["Do it 3 times a week.", "Increase strength 3 times a week"],
+    ["Do 3 sets.", "Increase the load, followed by 3 sets"],
+    ["It is seen 3 weeks after surgery.", "Swelling is increased 3 weeks after surgery"],
+    ["In week 6, add load.", "Week 6 increase load"],
+    ["Hold for 30 seconds.", "Hold 30 s\nIncrease the load each week"],
+    ["Do 3 sets.", "Increase load\n3 sets"],
+    ["Keep pain under 3/10.", "Pain less than 3/10"],
+    ["Run 3 days a week.", "Run more than 3 days a week"],
+    ["Lift at 80% of 1RM for strength.", "Strength gain: 80% 1RM"],
+    ["Lift at 80% of 1RM for strength.", "80% 1RM strength gain"],
+    ["Test the 10 m sprint.", "10 m sprint improvement of 2%"],
+    ["End with 10 minutes of stretching.", "Another 10 minutes of stretching"],
+    ["Ice it for 10 minutes.", "Pain is reduced by 10 minutes of ice"],
+    ["Squat to 60°.", "Squat 60° lower pain"],
+    ["Do 2 sessions a week.", "Strength is improved by 2 weekly sessions"],
+    ["60% of people had less pain.", "Reduction in pain in 60% of people"],
+  ])("lets through %j from %j", (line, passage) => expect(loses(line, passage)).toBe(false))
+
+  it("looks in every passage the line cites, and stays silent when none has the number", () => {
+    const line = "Walk 500 m per session."
+    expect(loses(line, "Increase 500 m per session.")).toBe(true)
+    expect(loses(line, "Increase 500 m per session.", "Walk 500 m.")).toBe(false)
+    expect(loses(line, "Increase 500 m per session.", "Increase by 500 m.")).toBe(true)
+    expect(loses(line, "Walk.")).toBe(false)
+  })
+
+  it("reads the number as the other rule does", () => {
+    expect(loses("Walk 1,000 m per session.", "Increase one thousand metres per session.")).toBe(true)
+    expect(loses("Do three sets more.", "Add 3 sets each week.")).toBe(false)
+    expect(loses("Do three sets.", "Add 3 sets each week.")).toBe(true)
+    // The writer's own count, not an amount.
+    expect(loses("The slide names three tests.", "Add 3 sets each week.")).toBe(false)
+  })
+
+  it("does not see a change word that belongs to another number: the model's check does", () => {
+    expect(loses("Add load after you run 300 m per session.", "Increase 300 m per session.")).toBe(false)
+  })
 })

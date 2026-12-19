@@ -6,7 +6,7 @@ import { buildResponseFormat } from "@/lib/ai/openrouter-request"
 import { toOpenRouterModel } from "@/lib/ai/openrouter"
 import { addCost, askStudyModel, HAIKU_PRICE, insideBlock, parseJsonObject, SONNET_PRICE } from "@/lib/study/ask-model"
 import type { CitedLine, DroppedLine } from "@/lib/study/citations"
-import { saysNewNumberOrSide } from "@/lib/study/numbers-and-sides"
+import { losesTheChange, saysNewNumberOrSide } from "@/lib/study/numbers-and-sides"
 
 /** Small, so that an answer that cannot be trusted costs few lines. Calls go one after another: 2 s each, 13.5 s at most so far. */
 export const SUPPORT_BATCH_SIZE = 5
@@ -129,18 +129,23 @@ export async function checkSupport(
   // A line whose passage is not here cannot be checked, so it is never sent and never kept.
   const sourced = lines.filter((l) => l.cites.length > 0 && l.cites.every((id) => passagesById.has(id)))
   // The model misses some changed numbers and sides, so a line it could only be wrong to keep is never sent either.
-  const checkable = sourced.filter(
-    (l) =>
-      !saysNewNumberOrSide(
-        l.text,
-        l.cites.map((id) => passagesById.get(id)!.text),
-      ),
-  )
-  const stopped = sourced.length - checkable.length
-  if (stopped)
-    console.warn(
-      `[study] ${stopped} of ${lines.length} lines had a number or side that is not in their passages; those were dropped`,
+  const without = (rest: CitedLine[], isWrong: typeof losesTheChange, why: string) => {
+    const right = rest.filter(
+      (l) =>
+        !isWrong(
+          l.text,
+          l.cites.map((id) => passagesById.get(id)!.text),
+        ),
     )
+    const stopped = rest.length - right.length
+    if (stopped) console.warn(`[study] ${stopped} of ${lines.length} lines ${why}; those were dropped`)
+    return right
+  }
+  const checkable = without(
+    without(sourced, saysNewNumberOrSide, "had a number or side that is not in their passages"),
+    losesTheChange,
+    "gave a change in their passages as the whole amount",
+  )
   const supported = new Set<CitedLine>()
   let costUsd = 0
   for (let i = 0; i < checkable.length; i += SUPPORT_BATCH_SIZE) {

@@ -10,8 +10,8 @@
 //       SPENDS AI CREDIT: has a set's lines checked, 5 at a time within a `group`; the answers go beside the set.
 //       --rules tries other wording: it adds lines to the check's list of reasons to answer false
 //
-// A line with a number or side that is in none of its passages is dropped by checkSupport before any model is asked, so
-// it is in neither command's results.
+// A line with a number or side that is in none of its passages, or that gives a change as the whole amount, is dropped
+// by checkSupport before any model is asked, so it is in neither command's results.
 //
 // <folder>/ledger.jsonl has the cost of every call. The folder holds a course's words: it must never be committed.
 import { config as loadEnv } from "dotenv"

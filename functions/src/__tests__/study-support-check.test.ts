@@ -210,6 +210,29 @@ describe("checkSupport", () => {
     ])
   })
 
+  it("never sends a line that gives a change as the whole amount, counts it like the others, and logs no words", async () => {
+    createMock.mockResolvedValue(answer(allTrue(2)))
+    const byId = new Map([...passages, ["c", { text: "Increase the hold by 5 seconds each week." }]])
+    const lines = [
+      line("Hold it for 5 seconds each week.", "c"),
+      line("Hold it for 45 seconds.", "a"),
+      line("Hold it 5 seconds longer each week.", "c"),
+      line("Hold it for 30 seconds.", "a", "c"),
+    ]
+    const out = await checkSupport(lines, byId)
+    expect(createMock).toHaveBeenCalledTimes(1)
+    expect(sent().match(/<text>.*<\/text>/g)).toEqual([
+      "<text>Hold it 5 seconds longer each week.</text>",
+      "<text>Hold it for 30 seconds.</text>",
+    ])
+    expect(out.kept).toEqual([lines[2], lines[3]])
+    expect(out.dropped).toEqual([0, 1].map((i) => ({ line: lines[i], reason: "unsupported" })))
+    expect(vi.mocked(console.warn).mock.calls).toEqual([
+      ["[study] 1 of 4 lines had a number or side that is not in their passages; those were dropped"],
+      ["[study] 1 of 4 lines gave a change in their passages as the whole amount; those were dropped"],
+    ])
+  })
+
   it("asks nothing when every line is stopped", async () => {
     const out = await checkSupport([line("Do 4 sets.", "a"), line("Hold the right hip.", "a")], passages)
     expect(out).toMatchObject({ kept: [], costUsd: 0 })
