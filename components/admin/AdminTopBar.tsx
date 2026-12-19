@@ -35,10 +35,10 @@ export function AdminTopBar({ onMenuClick, avatarUrl, initials = "A", businessSw
         >
           <Menu className="size-5" />
         </button>
-        <div className="text-sm text-muted-foreground">Welcome back</div>
+        <div className="text-sm text-muted-foreground max-sm:hidden">Welcome back</div>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
         {businessSwitcher}
 
         {/* Weight unit toggle */}
@@ -71,8 +71,8 @@ export function AdminTopBar({ onMenuClick, avatarUrl, initials = "A", businessSw
           <LogOut className="size-5" />
         </button>
 
-        {/* User avatar */}
-        <Avatar>
+        {/* User avatar: on a phone there is no room for it beside the switcher. */}
+        <Avatar className={cn(businessSwitcher && "max-sm:hidden")}>
           {avatarUrl && <AvatarImage src={avatarUrl} alt="Admin avatar" />}
           <AvatarFallback className="bg-primary text-primary-foreground text-sm font-medium">{initials}</AvatarFallback>
         </Avatar>

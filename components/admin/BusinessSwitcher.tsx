@@ -30,7 +30,10 @@ export function BusinessSwitcher({ choices, currentId }: BusinessSwitcherProps) 
 
   return (
     <Select value={currentId} onValueChange={handleChange} disabled={isPending}>
-      <SelectTrigger aria-label="Switch business" className="h-9 w-[180px] text-sm font-body">
+      <SelectTrigger
+        aria-label="Switch business"
+        className="h-9 w-[180px] min-w-0 text-sm font-body max-sm:*:data-[slot=select-value]:block max-sm:*:data-[slot=select-value]:text-ellipsis"
+      >
         <SelectValue placeholder="Choose a business" />
       </SelectTrigger>
       <SelectContent>
