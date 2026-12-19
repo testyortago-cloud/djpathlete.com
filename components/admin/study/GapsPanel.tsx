@@ -50,11 +50,13 @@ export function GapsPanel({ gaps, canDraft }: { gaps: GapView[]; canDraft: boole
     setDrafting(id)
     try {
       const { prompt } = await studyApi<{ prompt: string }>(`${STUDY_API}/gaps/${id}/outline`, "POST")
-      if (!keepOutline(prompt)) {
+      // Not kept yet: he may have come back and started another one, and the blog writer opens the one kept last.
+      if (!onThisPage.current) offerToOpen(prompt)
+      else if (keepOutline(prompt)) router.push(BLOG_WRITER_WITH_OUTLINE)
+      else {
         toast.error(NOT_KEPT)
         setDrafting(null)
-      } else if (onThisPage.current) router.push(BLOG_WRITER_WITH_OUTLINE)
-      else offerToOpen(prompt)
+      }
       // Going back would show this list as it was, without "Post started".
       router.refresh()
     } catch (err) {
@@ -140,11 +142,12 @@ function offerToOpen(outline: string) {
     duration: Infinity,
     action: {
       label: "Open",
-      onClick: () => {
-        // Another one may have been written since.
-        keepOutline(outline)
+      onClick: (event) => {
         // Not push: with the blog writer open already that would change nothing.
-        location.assign(BLOG_WRITER_WITH_OUTLINE)
+        if (keepOutline(outline)) return location.assign(BLOG_WRITER_WITH_OUTLINE)
+        // The message stays, and the outline with it.
+        event.preventDefault()
+        toast.error(NOT_KEPT)
       },
     },
     cancel: { label: "Close", onClick: () => {} },

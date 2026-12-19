@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 type Options = {
-  action: { label: string; onClick: () => void }
+  action: { label: string; onClick: (event?: { preventDefault: () => void }) => void }
   cancel?: { label: string }
   classNames: { actionButton: string; cancelButton?: string }
   duration?: number
@@ -229,6 +229,8 @@ describe("draft a post", () => {
   const PROMPT = "Wall slides & walls\n\nCover these points:\n- What they train"
   const COST = "Each outline costs less than $0.01."
   const BLOG_WRITER = "/admin/blog/new?outline=study"
+  const NOT_KEPT =
+    "Your browser did not keep the outline, so it cannot be opened. Let this site store data, then press Draft a post again."
   const outline = (prompt = PROMPT) => new Response(JSON.stringify({ prompt }))
   const draft = (id: string) => screen.getByRole("button", { name: `Draft a post about Question ${id}?` })
   /** Answers when told to, so that a test can look in between. */
@@ -308,11 +310,7 @@ describe("draft a post", () => {
     stubFetch(() => outline())
     show([OPEN])
     fireEvent.click(draft("a"))
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
-        "Your browser did not keep the outline, so it cannot be opened. Let this site store data, then press Draft a post again.",
-      ),
-    )
+    await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith(NOT_KEPT))
     expect(push).not.toHaveBeenCalled()
     expect(draft("a")).toHaveProperty("disabled", false)
     // The gap says "Post started" by now.
@@ -342,16 +340,44 @@ describe("draft a post", () => {
       expect(push).not.toHaveBeenCalled()
       expect(assign).not.toHaveBeenCalled()
       expect(refresh).toHaveBeenCalledTimes(1)
-      expect(keptOutline()).toBe(PROMPT)
+      expect(keptOutline()).toBeUndefined()
+    })
+
+    it("does not take the place of another one, which the blog writer has by then", async () => {
+      const answers: ((r: Response) => void)[] = []
+      stubFetch(() => new Promise((resolve) => void answers.push(resolve)))
+      const before = show([OPEN, DRAFTED])
+      fireEvent.click(draft("a"))
+      before.unmount()
+      show([OPEN, DRAFTED])
+      fireEvent.click(draft("b"))
+      await act(async () => answers[1](outline("The second")))
+      expect(push.mock.calls).toEqual([[BLOG_WRITER]])
+      await act(async () => answers[0](outline("The first")))
+      expect(toast.success.mock.lastCall![0]).toBe("Your outline is ready.")
+      expect(push).toHaveBeenCalledTimes(1)
+      expect(keptOutline()).toBe("The second")
     })
 
     it("each message opens its own outline, also after another one was written", async () => {
       const [, first] = await leaveAndGet("The first")
       await leaveAndGet("The second")
-      expect(keptOutline()).toBe("The second")
       first!.action.onClick()
       expect(keptOutline()).toBe("The first")
       expect(assign.mock.calls).toEqual([[BLOG_WRITER]])
+    })
+
+    it("says so when the browser does not keep it, opens no empty blog writer, and lets him press Open again", async () => {
+      const [, options] = await leaveAndGet(PROMPT)
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException("no", "QuotaExceededError")
+      })
+      const preventDefault = vi.fn()
+      options!.action.onClick({ preventDefault })
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(NOT_KEPT)
+      // Else Sonner takes the message away, and the outline with it.
+      expect(preventDefault).toHaveBeenCalledTimes(1)
+      expect(assign).not.toHaveBeenCalled()
     })
   })
 
