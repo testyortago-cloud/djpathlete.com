@@ -21,9 +21,9 @@ const WORDS: Record<StudyBodyArea, string[]> = {
     "femoral neck|neck of (?:the )?femur",
   ],
   back: [
-    "low back|lower back(?! (?:down|to|onto|into))|(?:bad|sore|stiff|tight|injured) back",
+    "low back|lower back(?! (?:down|to|onto|into))|(?:bad|sore|stiff|tight|injured) back(?! (?:to|into)\\b)",
     "(?<!(?:upper|mid|middle) )back (?:pain|ache|spasm|injury|injuries|surgery|strain|stiffness)(?! free)",
-    "(?<!(?:upper|mid|middle) )back (?:hurt|problem|is (?:sore|stiff|tight))",
+    "(?<!(?:upper|mid|middle) )back (?:hurt|problem(?! free)|is (?:sore|stiff|tight))",
     "lumbar|sciatica|sciatic|sacroiliac|SI joint",
     "(?<!(?:cervical|neck|thoracic) )dis[ck](?! in (?:the|his|her) neck)",
   ],
@@ -46,7 +46,7 @@ const OTHER_MEANINGS = [
   "hand (?:a|an|the|my) (?:\\w+ )?(?:client|athlete|patient|player)",
   "rules? of thumb|head to toe|toe touch(?:es)?|touch(?:ing)? (?:the|your|their|his|her|my) toes|toes to bar",
   "(?:shoulder|hip|knee) (?:width|height)|back on (?:his|her|their|my) feet",
-  "(?:[3-9]|\\d\\d+) (?:foot|feet)|[12] (?:foot|feet) (?:box|high|jump)|(?:how many|square|in) feet",
+  "(?:[3-9]|\\d\\d+) (?:foot|feet)|[12] (?:foot|feet) (?:box|high|jump)|(?:how many|square) feet",
 ]
 
 const wordsIn = (list: string[], flags: string) => new RegExp(`\\b(?:${list.join("|")})s?\\b`, flags)

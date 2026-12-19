@@ -23,8 +23,11 @@ describe("questions that were really asked, and plain ones like them", () => {
     ["What exercises help a stiff back?", ["back"]],
     ["What should I do when his back is tight?", ["back"]],
     ["Is deadlifting safe for people with back problems?", ["back"]],
+    ["How do I train with an injured back?", ["back"]],
+    ["How much load can a sore back tolerate?", ["back"]],
     ["What should I change when his upper back hurts?", ["neck"]],
     ["When can she get back on her feet after ACL surgery?", ["knee"]],
+    ["What causes pain in feet?", ["ankle"]],
   ])("%s", (question, areas) => {
     expect(gapAreas(question)).toEqual(areas)
   })
@@ -76,6 +79,9 @@ describe("words that mean something else", () => {
     "When can she go back to running?",
     "When can he come back after surgery?",
     "When can she go back pain-free?",
+    "When can she go back problem-free?",
+    "How do I get someone who was injured back to running?",
+    "How do I ease an athlete who is injured back into lifting?",
     "How do I get an athlete back injury free?",
     "How should the bar lower back to the floor?",
     "How do I lower back into the squat?",
@@ -99,7 +105,6 @@ describe("words that mean something else", () => {
     "Is a 2 foot box jump too high?",
     "How many feet of sprinting per session?",
     "How many square feet does a home gym need?",
-    "Should I measure his jump in feet?",
     "Why can't my client touch his toes?",
     "How many toes-to-bar should I program?",
     "How tight should a BFR cuff be?",
