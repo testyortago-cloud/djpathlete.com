@@ -103,5 +103,17 @@ describe("the passages topics are suggested from", () => {
     expect(await listStudyPassageAreas(rec.client as unknown as SupabaseClient, BIZ)).toHaveLength(1002)
     expect(hasOp(rec.queries[0], "select", "id, file_id, body_areas")).toBe(true)
     expectAllScoped(rec.queries, BIZ)
+    for (const q of rec.queries) expect(JSON.stringify(q.ops)).not.toContain("course_id")
+  })
+
+  it("or of one course only, on every page", async () => {
+    const rec = createStudyRecorder((q) => ({
+      data: Array(hasOp(q, "range", 0, 999) ? 1000 : 2).fill({}),
+      error: null,
+    }))
+    expect(await listStudyPassageAreas(rec.client as unknown as SupabaseClient, BIZ, COURSE)).toHaveLength(1002)
+    expect(rec.queries).toHaveLength(2)
+    expectAllScoped(rec.queries, BIZ)
+    for (const q of rec.queries) expect(hasOp(q, "match", { course_id: COURSE })).toBe(true)
   })
 })

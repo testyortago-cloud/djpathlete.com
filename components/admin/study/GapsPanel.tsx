@@ -10,7 +10,6 @@ import { LoaderCircle, PenLine, Undo2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DataTable,
-  DataTableBadge,
   DataTableCard,
   DataTableCell,
   DataTableEmpty,
@@ -19,18 +18,13 @@ import {
   DataTableRow,
   DataTableToolbar,
 } from "@/components/ui/data-table"
+import { GapBadge, timesAskedLine } from "@/components/admin/study/StateBadges"
 import { GENERIC_ERROR, STUDY_API, messageOf, statusOf, studyApi } from "@/components/admin/study/study-api"
 import { SELECT, TAP } from "@/components/admin/study/WriteUpPanel"
 import { costLabel, MOST_QUESTION_PASSAGES, outlineCost } from "@/lib/study/estimate"
 import { BLOG_WRITER_WITH_OUTLINE, keepOutline } from "@/lib/study/outline-handover"
 import type { GapView } from "@/lib/study/question-view"
 import { cn } from "@/lib/utils"
-
-const STATES: Record<GapView["status"], { says: string; tone: "success" | "info" | "neutral" }> = {
-  open: { says: "To study", tone: "info" },
-  drafted: { says: "Post started", tone: "success" },
-  dismissed: { says: "Dismissed", tone: "neutral" },
-}
 
 const LIST_CHANGED = "This list has changed. Here is the new one."
 const NOT_KEPT =
@@ -172,7 +166,6 @@ function GapRow({
   const [busy, setBusy] = useState(false)
   // The row is here until the new list is. A second press in between would be refused.
   const [refreshing, startRefresh] = useTransition()
-  const badge = <DataTableBadge tone={STATES[gap.status].tone}>{STATES[gap.status].says}</DataTableBadge>
 
   async function change(status: GapView["status"]) {
     setBusy(true)
@@ -205,8 +198,8 @@ function GapRow({
       <DataTableCell className="wrap-anywhere max-md:block">
         <p className="font-medium text-primary">{gap.question}</p>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground xl:hidden">
-          {badge}
-          <p>{gap.timesAsked === 1 ? "Asked once" : `Asked ${gap.timesAsked} times`}</p>
+          <GapBadge gap={gap} />
+          <p>{timesAskedLine(gap)}</p>
           <p>
             First asked <span className="whitespace-nowrap">{gap.firstAsked}</span>
           </p>
@@ -224,7 +217,9 @@ function GapRow({
       <DataTableCell muted className="hidden whitespace-nowrap xl:table-cell">
         {gap.lastAsked}
       </DataTableCell>
-      <DataTableCell className="hidden whitespace-nowrap xl:table-cell">{badge}</DataTableCell>
+      <DataTableCell className="hidden whitespace-nowrap xl:table-cell">
+        <GapBadge gap={gap} />
+      </DataTableCell>
       <DataTableCell align="right" className="max-md:block max-md:pt-0">
         <div className="flex justify-end gap-2">
           {gap.status === "dismissed" ? (

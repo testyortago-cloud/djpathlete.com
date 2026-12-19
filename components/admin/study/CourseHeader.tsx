@@ -10,7 +10,7 @@ import { ArrowLeft, BookOpenText, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDelete, InlineText } from "@/components/admin/study/inline-controls"
 import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
-import { STUDY_BODY_AREAS, type StudyBodyArea } from "@/lib/study/body-areas"
+import { STUDY_BODY_AREAS, bodyAreaLabel, type StudyBodyArea } from "@/lib/study/body-areas"
 import type { StudyCourse } from "@/lib/db/study-courses"
 import { cn } from "@/lib/utils"
 
@@ -20,6 +20,7 @@ export function CourseHeader({
   course,
   fileCount,
   readableCount,
+  foundIn = [],
 }: {
   course: StudyCourse
   fileCount: number
@@ -28,6 +29,8 @@ export function CourseHeader({
    * yet is left out, so it is never sent only to fail; it is read when its transcript is pasted.
    */
   readableCount: number
+  /** The areas its files are about, as its passages say. The buttons only show the ones he pressed. */
+  foundIn?: StudyBodyArea[]
 }) {
   const router = useRouter()
   const [saved, setSaved] = useState(course)
@@ -144,25 +147,34 @@ export function CourseHeader({
           />
         </dd>
         <dt className="text-muted-foreground">Body areas</dt>
-        <dd className="flex flex-wrap gap-2">
-          {STUDY_BODY_AREAS.map((a) => {
-            const on = areas.includes(a.code)
-            return (
-              <button
-                key={a.code}
-                type="button"
-                aria-pressed={on}
-                disabled={savingAreas}
-                onClick={() => void toggle(a.code)}
-                className={cn(
-                  "rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-60",
-                  on ? "border-primary bg-primary text-white" : "border-border bg-white text-primary hover:bg-surface",
-                )}
-              >
-                {a.label}
-              </button>
-            )
-          })}
+        <dd className="space-y-2">
+          <div className="flex flex-wrap gap-2">
+            {STUDY_BODY_AREAS.map((a) => {
+              const on = areas.includes(a.code)
+              return (
+                <button
+                  key={a.code}
+                  type="button"
+                  aria-pressed={on}
+                  disabled={savingAreas}
+                  onClick={() => void toggle(a.code)}
+                  className={cn(
+                    "rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-60",
+                    on
+                      ? "border-primary bg-primary text-white"
+                      : "border-border bg-white text-primary hover:bg-surface",
+                  )}
+                >
+                  {a.label}
+                </button>
+              )
+            })}
+          </div>
+          {foundIn.length > 0 && (
+            <p className="text-muted-foreground">
+              Found in its files: {foundIn.map(bodyAreaLabel).join(", ")}. Press a body area to add another.
+            </p>
+          )}
         </dd>
       </dl>
     </div>

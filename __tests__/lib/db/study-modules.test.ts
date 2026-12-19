@@ -22,6 +22,7 @@ vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => rec.client }))
 
 import {
   listStudyModules,
+  listStudyModuleSummaries,
   getStudyModule,
   createStudyModule,
   renameStudyModule,
@@ -41,6 +42,24 @@ describe("study-modules DAL", () => {
     expectAllScoped(rec.queries, BIZ)
     expect(hasOp(rec.queries[0], "eq", "course_id", COURSE)).toBe(true)
     expect(hasOp(rec.queries[0], "order", "position", { ascending: true })).toBe(true)
+  })
+
+  it("summaries: all the modules of the business, in the order of each course, past 1,000", async () => {
+    const page = (n: number) => Array.from({ length: n }, () => ({ id: M1, course_id: COURSE, title: "Week 1" }))
+    reply = () => ({ data: page(rec.queries.length === 1 ? 1000 : 2), error: null })
+    expect(await listStudyModuleSummaries(BIZ)).toHaveLength(1002)
+    expect(rec.queries).toHaveLength(2)
+    expectAllScoped(rec.queries, BIZ)
+    expect(hasOp(rec.queries[1], "range", 1000, 1999)).toBe(true)
+    for (const q of rec.queries) {
+      expect(hasOp(q, "select", "id, course_id, title")).toBe(true)
+      expect(q.ops.filter(([m]) => m === "order").map(([, args]) => args[0])).toEqual(["course_id", "position", "id"])
+    }
+  })
+
+  it("summaries: an error is thrown, not read as no modules", async () => {
+    reply = () => ({ data: null, error: { code: "42P01", message: "boom" } })
+    await expect(listStudyModuleSummaries(BIZ)).rejects.toThrow(/listStudyModuleSummaries failed/)
   })
 
   it("get: scoped by business AND id, null when absent", async () => {

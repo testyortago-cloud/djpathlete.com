@@ -11,6 +11,8 @@ export interface StudyModule {
   created_at: string
 }
 
+export type StudyModuleSummary = Pick<StudyModule, "id" | "course_id" | "title">
+
 function getClient() {
   return createServiceRoleClient()
 }
@@ -28,6 +30,26 @@ export async function listStudyModules(businessId: string, courseId: string): Pr
     .order("position", { ascending: true })
   if (error) fail("listStudyModules", error)
   return (data ?? []) as StudyModule[]
+}
+
+/** Every module of a business, each course's together and in the course's own order. */
+export async function listStudyModuleSummaries(businessId: string): Promise<StudyModuleSummary[]> {
+  const PAGE = 1000 // PostgREST answers 1000 rows at most
+  const out: StudyModuleSummary[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await getClient()
+      .from("study_modules")
+      .select("id, course_id, title")
+      .eq("business_id", businessId)
+      .order("course_id")
+      .order("position")
+      .order("id")
+      .range(from, from + PAGE - 1)
+    if (error) fail("listStudyModuleSummaries", error)
+    const rows = (data ?? []) as StudyModuleSummary[]
+    out.push(...rows)
+    if (rows.length < PAGE) return out
+  }
 }
 
 export async function getStudyModule(businessId: string, id: string): Promise<StudyModule | null> {

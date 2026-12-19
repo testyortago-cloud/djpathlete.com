@@ -10,7 +10,6 @@ import { Check, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DataTable,
-  DataTableBadge,
   DataTableCard,
   DataTableCell,
   DataTableEmpty,
@@ -31,21 +30,15 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { CostDialog } from "@/components/admin/study/CostDialog"
 import { ConfirmDelete } from "@/components/admin/study/inline-controls"
+import { TopicBadges } from "@/components/admin/study/StateBadges"
 import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
 import { SELECT, TAP, useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
 import { STUDY_BODY_AREAS } from "@/lib/study/body-areas"
-import { TOPIC_AREAS, coursesLine, topicAreaLabel, type TopicPageState, type TopicView } from "@/lib/study/topic-view"
+import { GENERAL, TOPIC_AREAS, coursesLine, topicAreaLabel, type TopicView } from "@/lib/study/topic-view"
 import { TOPIC_TITLE_MAX } from "@/lib/study/topics"
 import { cn } from "@/lib/utils"
 
 const TOPICS_API = `${STUDY_API}/topics`
-const GENERAL = "general"
-const PAGE_STATES: Record<TopicPageState, { says: string; tone: "success" | "info" | "danger" | "neutral" }> = {
-  ready: { says: "Page ready", tone: "success" },
-  writing: { says: "Being written", tone: "info" },
-  failed: { says: "Could not be written", tone: "danger" },
-  none: { says: "Not written yet", tone: "neutral" },
-}
 
 export function TopicsPanel({
   topics,
@@ -215,11 +208,7 @@ function TopicRow({ topic }: { topic: TopicView }) {
           >
             {topic.title}
           </Link>
-          <DataTableBadge tone={topic.kept ? "success" : "info"}>{topic.kept ? "Kept" : "Suggested"}</DataTableBadge>
-          {topic.kept && (
-            <DataTableBadge tone={PAGE_STATES[topic.page].tone}>{PAGE_STATES[topic.page].says}</DataTableBadge>
-          )}
-          {topic.kept && topic.outOfDate && <DataTableBadge tone="warning">Out of date</DataTableBadge>}
+          <TopicBadges topic={topic} />
         </div>
         <p className="mt-1 text-xs text-muted-foreground md:hidden">{courses}</p>
       </DataTableCell>

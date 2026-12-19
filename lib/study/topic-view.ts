@@ -23,6 +23,8 @@ export interface TopicView {
 
 /** The order on the page: the body areas, then no one area. */
 export const TOPIC_AREAS: readonly (StudyBodyArea | null)[] = [...STUDY_BODY_AREA_CODES, null]
+/** What stands for no one area where there can only be a word: in a page's address, and in a select. */
+export const GENERAL = "general"
 export const topicAreaLabel = (area: StudyBodyArea | null) => (area ? bodyAreaLabel(area) : "General")
 
 const isWriting = (page: StudyTopicPage) => page.status === "queued" || page.status === "generating"

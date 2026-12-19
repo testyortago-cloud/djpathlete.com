@@ -7,7 +7,7 @@ import { getStudyCourse } from "@/lib/db/study-courses"
 import { listStudyModules } from "@/lib/db/study-modules"
 import { listStudyLessonsForCourse } from "@/lib/db/study-lessons"
 import { listStudyFiles } from "@/lib/db/study-files"
-import { listStudyPassageIds } from "@/lib/db/study-chunks"
+import { listStudyPassageAreas, listStudyPassageIds } from "@/lib/db/study-chunks"
 import { getStudyOutput, listTopicIdsFromCourse, resolveStudySources } from "@/lib/db/study-outputs"
 import { listStudyTopics } from "@/lib/db/study-topics"
 import { CourseHeader } from "@/components/admin/study/CourseHeader"
@@ -15,6 +15,7 @@ import { CourseOverview } from "@/components/admin/study/CourseOverview"
 import { CourseStructure } from "@/components/admin/study/CourseStructure"
 import { CourseTopics } from "@/components/admin/study/CourseTopics"
 import { StudyUploader } from "@/components/admin/study/StudyUploader"
+import { foundAreas } from "@/lib/study/areas"
 import { toStudyFileView } from "@/lib/study/file-view"
 import { toAudioView } from "@/lib/study/audio-view"
 import { overviewChanges } from "@/lib/study/overview-changes"
@@ -35,7 +36,7 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
   const { businessId } = await resolveAdminTenant()
   const course = await getStudyCourse(businessId, id)
   if (!course) notFound()
-  const [modules, lessons, files, output, reportOutput, audioOutput, topics, drawnOn] = await Promise.all([
+  const [modules, lessons, files, output, reportOutput, audioOutput, topics, drawnOn, areas] = await Promise.all([
     listStudyModules(businessId, id),
     listStudyLessonsForCourse(businessId, id),
     listStudyFiles(businessId, id),
@@ -44,6 +45,7 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
     getStudyOutput(businessId, id, "audio"),
     listStudyTopics(businessId),
     listTopicIdsFromCourse(businessId, id),
+    listStudyPassageAreas(createServiceRoleClient(), businessId, id),
   ])
   // While any of them is being written the page refreshes every 5 s, so nothing is compared until it is done.
   const writing = [output, reportOutput, audioOutput].some((o) => o?.status === "queued" || o?.status === "generating")
@@ -63,6 +65,7 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
         course={course}
         fileCount={files.length}
         readableCount={files.filter((f) => !processRefusal(f)).length}
+        foundIn={foundAreas(areas.map((p) => p.body_areas))}
       />
       <CourseOverview
         courseId={course.id}

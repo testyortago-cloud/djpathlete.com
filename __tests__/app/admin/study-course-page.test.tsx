@@ -1,0 +1,58 @@
+// @vitest-environment node
+// The course page hands the areas of its own passages to the body-area buttons. The rest of the page has its own tests.
+import { it, expect, vi, beforeEach } from "vitest"
+import { renderToStaticMarkup } from "react-dom/server"
+
+const BIZ = "22222222-2222-2222-2222-222222222222"
+const COURSE = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+const passageAreas = vi.fn()
+
+vi.mock("next/navigation", () => ({
+  notFound: () => {
+    throw new Error("NEXT_NOT_FOUND")
+  },
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+}))
+vi.mock("@/lib/permissions/guard", () => ({ requirePermission: async () => ({ user: { id: "me" } }) }))
+vi.mock("@/lib/tenancy/resolve", () => ({ resolveAdminTenant: async () => ({ businessId: BIZ }) }))
+vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => "the client" }))
+vi.mock("@/lib/db/study-courses", () => ({
+  getStudyCourse: async () => ({ id: COURSE, title: "Upper body", source: null, notes: null, body_areas: ["knee"] }),
+}))
+vi.mock("@/lib/db/study-modules", () => ({ listStudyModules: async () => [] }))
+vi.mock("@/lib/db/study-lessons", () => ({ listStudyLessonsForCourse: async () => [] }))
+vi.mock("@/lib/db/study-files", () => ({ listStudyFiles: async () => [] }))
+vi.mock("@/lib/db/study-chunks", () => ({
+  listStudyPassageIds: async () => [],
+  listStudyPassageAreas: (...a: unknown[]) => passageAreas(...a),
+}))
+vi.mock("@/lib/db/study-outputs", () => ({
+  getStudyOutput: async () => null,
+  listTopicIdsFromCourse: async () => [],
+  resolveStudySources: async () => new Map(),
+}))
+vi.mock("@/lib/db/study-topics", () => ({ listStudyTopics: async () => [] }))
+
+import Page from "@/app/(admin)/admin/study/courses/[id]/page"
+
+const show = async () => renderToStaticMarkup(await Page({ params: Promise.resolve({ id: COURSE }) }))
+const passages = (n: number, ...body_areas: string[]) => Array(n).fill({ id: "p", file_id: "f", body_areas })
+
+beforeEach(() => vi.resetAllMocks())
+
+it("says what its files are about, from this course's passages only: not his own tag, not a stray one", async () => {
+  // Without the course, every passage of the business would come back.
+  passageAreas.mockImplementation(async (_client, biz, course) =>
+    biz === BIZ && course === COURSE
+      ? [...passages(18, "shoulder"), ...passages(4, "neck"), ...passages(1, "elbow"), ...passages(8)]
+      : passages(50, "hip"),
+  )
+  expect(await show()).toContain("Found in its files: Shoulder, Neck and upper back. Press a body area to add another.")
+})
+
+it("says nothing when its files are about no area, or have not been read", async () => {
+  passageAreas.mockResolvedValue(passages(5))
+  expect(await show()).not.toContain("Found in its files")
+  passageAreas.mockResolvedValue([])
+  expect(await show()).not.toContain("Found in its files")
+})

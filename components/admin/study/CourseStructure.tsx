@@ -249,7 +249,9 @@ export function CourseStructure({
                 key={m.id}
                 id={m.id}
                 label={m.title}
-                className="rounded-xl border border-border bg-white shadow-sm"
+                // The page of a body area links here. It stops below the bar at the top.
+                anchor={`module-${m.id}`}
+                className="scroll-mt-20 rounded-xl border border-border bg-white shadow-sm"
               >
                 {(handle) => (
                   <>
@@ -335,11 +337,14 @@ export function CourseStructure({
 function Sortable({
   id,
   label,
+  anchor,
   className,
   children,
 }: {
   id: string
   label: string
+  /** Its id on the page. */
+  anchor?: string
   className?: string
   children: (handle: ReactNode) => ReactNode
 }) {
@@ -347,6 +352,7 @@ function Sortable({
   return (
     <div
       ref={setNodeRef}
+      id={anchor}
       style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.6 : 1 }}
       className={className}
     >

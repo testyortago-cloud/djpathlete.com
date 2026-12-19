@@ -158,16 +158,21 @@ export async function listStudyTopicPassages(supabase: SupabaseClient, businessI
   )
 }
 
-/** The same without the words, to tell whether a topic's page is out of date. */
+/**
+ * The same without the words, or only those of one course: for the body areas, and to tell whether a topic's page is out
+ * of date.
+ */
 export async function listStudyPassageAreas(
   supabase: SupabaseClient,
   businessId: string,
+  courseId?: string,
 ): Promise<Pick<TopicPassage, "id" | "file_id" | "body_areas">[]> {
   return allPassages((from, to) =>
     supabase
       .from("study_chunks")
       .select("id, file_id, body_areas")
       .eq("business_id", businessId)
+      .match(courseId ? { course_id: courseId } : {})
       .order("id")
       .range(from, to),
   )

@@ -47,7 +47,7 @@ describe("study-files DAL", () => {
     expect(rec.queries).toHaveLength(1)
     expect(rec.queries[0].table).toBe("study_files")
     expect(hasOp(rec.queries[0], "eq", "business_id", BIZ)).toBe(true)
-    expect(hasOp(rec.queries[0], "select", "id, course_id, status, processed_at")).toBe(true)
+    expect(hasOp(rec.queries[0], "select", "id, course_id, module_id, status, processed_at")).toBe(true)
   })
 
   it("summaries: reads past PostgREST's 1000-row cap in pages, each page scoped", async () => {

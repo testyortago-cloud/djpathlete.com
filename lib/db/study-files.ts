@@ -30,7 +30,7 @@ export interface StudyFile {
   created_at: string
 }
 
-export type StudyFileSummary = Pick<StudyFile, "id" | "course_id" | "status" | "processed_at">
+export type StudyFileSummary = Pick<StudyFile, "id" | "course_id" | "module_id" | "status" | "processed_at">
 
 export interface StudyFileInput {
   /** Chosen by the caller when the id must be known before the insert (it is part of the storage path). */
@@ -84,16 +84,16 @@ export async function listStudyFiles(businessId: string, courseId: string): Prom
 const PAGE = 1000 // PostgREST's default max_rows: a single read past this is cut short without an error.
 
 /**
- * Every file's course, status and when it was read, in this business: for the library's counts, a topic's cost and
- * whether its page is out of date. Read in pages so a failed file past row 1000 cannot vanish and leave its course
- * reading "Ready".
+ * Every file's course, module, status and when it was read, in this business: for the library's counts and body areas, a
+ * topic's cost and whether its page is out of date. Read in pages so a failed file past row 1000 cannot vanish and
+ * leave its course reading "Ready".
  */
 export async function listStudyFileSummaries(businessId: string): Promise<StudyFileSummary[]> {
   const out: StudyFileSummary[] = []
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await getClient()
       .from("study_files")
-      .select("id, course_id, status, processed_at")
+      .select("id, course_id, module_id, status, processed_at")
       .eq("business_id", businessId)
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1)

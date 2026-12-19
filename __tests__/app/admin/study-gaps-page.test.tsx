@@ -17,6 +17,7 @@ vi.mock("@/lib/tenancy/resolve", () => ({ resolveAdminTenant: vi.fn() }))
 vi.mock("@/lib/db/study-chunks", () => ({ listStudyPassageAreas: async () => [] }))
 vi.mock("@/lib/db/study-courses", () => ({ listStudyCourses: async () => [] }))
 vi.mock("@/lib/db/study-files", () => ({ listStudyFileSummaries: async () => [] }))
+vi.mock("@/lib/db/study-modules", () => ({ listStudyModuleSummaries: async () => [] }))
 vi.mock("@/lib/db/study-outputs", () => ({
   listStudyTopicPages: async () => [],
   resolveStudySources: async () => new Map(),
@@ -103,7 +104,6 @@ describe("the Gaps page", () => {
 
 it("the other three Study pages show how many are open in this business too", async () => {
   for (const [name, Page] of [
-    ["Courses", CoursesPage],
     ["Topics", TopicsPage],
     ["Ask", AskPage],
   ] as const) {
@@ -113,5 +113,10 @@ it("the other three Study pages show how many are open in this business too", as
     expect(countOpenStudyGaps).toHaveBeenLastCalledWith(BIZ)
     cleanup()
   }
-  expect(countOpenStudyGaps).toHaveBeenCalledTimes(3)
+  expect(countOpenStudyGaps).toHaveBeenCalledTimes(2)
+  // This one reads the whole list for its cards, and counts the open ones in it.
+  render(await CoursesPage())
+  expect(screen.getByRole("link", { current: "page" }).textContent).toBe("Courses")
+  expect(screen.getByRole("link", { name: "Gaps, 2 to study" })).toBeTruthy()
+  expect(listStudyGaps).toHaveBeenCalledExactlyOnceWith(BIZ)
 })

@@ -29,6 +29,7 @@ import { CourseStructure } from "@/components/admin/study/CourseStructure"
 import { CourseHeader } from "@/components/admin/study/CourseHeader"
 import type { StudyFile } from "@/lib/db/study-files"
 import type { StudyCourse } from "@/lib/db/study-courses"
+import type { StudyBodyArea } from "@/lib/study/body-areas"
 
 const C = "00000000-0000-0000-0000-0000000000c1"
 const M1 = "00000000-0000-0000-0000-0000000000a1"
@@ -129,6 +130,15 @@ describe("CourseStructure", () => {
     expect(screen.getByText("Failed")).toBeTruthy()
     expect(screen.getByText(/The file is damaged\./)).toBeTruthy()
     expect(screen.getByText("Waiting to be read")).toBeTruthy()
+  })
+
+  it("a module has the id that its link on a body area's page goes to, clear of the bar at the top", () => {
+    stubFetch(() => undefined)
+    render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)
+    const block = document.getElementById(`module-${M2}`)!
+    expect(within(block).getByText("Week 2")).toBeTruthy()
+    expect(within(block).queryByText("Week 1")).toBeNull()
+    expect(block.className).toContain("scroll-mt-20")
   })
 
   it("a ready file's name links to its viewer; a file not read yet is plain text", () => {
@@ -261,6 +271,21 @@ describe("CourseHeader", () => {
       body: { body_areas: ["knee", "hip"] },
     })
     expect(hip.getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("says which areas its files are about, also when no button is on", async () => {
+    const say = (foundIn: StudyBodyArea[]) => {
+      const { container, unmount } = render(
+        <CourseHeader course={{ ...course, body_areas: [] }} fileCount={3} readableCount={0} foundIn={foundIn} />,
+      )
+      const line = container.textContent!.match(/Found in its files.*/)?.[0]
+      unmount()
+      return line
+    }
+    expect(say(["shoulder", "neck"])).toBe(
+      "Found in its files: Shoulder, Neck and upper back. Press a body area to add another.",
+    )
+    expect(say([])).toBeUndefined()
   })
 
   it("with no files the delete-course sentence does not count them", async () => {
