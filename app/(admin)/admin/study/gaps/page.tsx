@@ -14,8 +14,7 @@ export default async function AdminStudyGapsPage() {
   const { businessId } = await resolveAdminTenant()
   const gaps = await listStudyGaps(businessId)
   return (
-    // Below lg the layout leaves no room under the last row, and the Messages button would lie over its button.
-    <div className="space-y-6 pb-24 lg:pb-0">
+    <div className="space-y-6">
       <StudySwitch open="Gaps" openGaps={gaps.filter((g) => g.gap_status === "open").length}>
         Questions your courses don&apos;t answer yet. Study them next, or turn them into a post.
       </StudySwitch>

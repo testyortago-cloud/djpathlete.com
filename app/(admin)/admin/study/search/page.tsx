@@ -12,8 +12,7 @@ export default async function AdminStudySearchPage() {
   await requirePermission("study")
   const { businessId } = await resolveAdminTenant()
   return (
-    // Below lg the layout leaves no room under the last row, and the Messages button would lie over it.
-    <div className="space-y-6 pb-24 lg:pb-0">
+    <div className="space-y-6">
       <header>
         <Link
           href="/admin/study"

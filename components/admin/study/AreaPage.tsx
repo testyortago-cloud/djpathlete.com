@@ -35,8 +35,7 @@ export function AreaPage({
 }) {
   const nothing = !courses.length && !modules.length && !topics.length && !gaps.length
   return (
-    // Below lg the layout leaves no room under the last row, and the Messages button would lie over it.
-    <div className="space-y-6 pb-24 lg:pb-0">
+    <div className="space-y-6">
       <header>
         <Link href="/admin/study" className={`${LINK} gap-1.5 text-sm text-muted-foreground hover:text-primary`}>
           <ArrowLeft className="size-4" aria-hidden="true" />
