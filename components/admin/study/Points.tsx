@@ -105,7 +105,15 @@ function PointWords({ point }: { point: Point }) {
 }
 
 /** The picture, and the same one large in a dialog, with the points it is for. Nothing at all when it cannot be loaded. */
-function PointPicture({ source, url, texts }: { source: Point["sources"][number]; url: string; texts: string[] }) {
+export function PointPicture({
+  source,
+  url,
+  texts,
+}: {
+  source: Point["sources"][number]
+  url: string
+  texts: string[]
+}) {
   const [failed, setFailed] = useState(false)
   if (failed) return null
   return (

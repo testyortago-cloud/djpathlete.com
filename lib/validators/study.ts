@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { STUDY_BODY_AREA_CODES } from "@/lib/study/body-areas"
 import { QUESTION_MAX } from "@/lib/study/question-view"
+import { SEARCH_MAX, SEARCH_MIN } from "@/lib/study/search"
 import { cleanTitle, TOPIC_TITLE_MAX } from "@/lib/study/topics"
 
 const title = z.string().trim().min(1, "Give it a title.").max(200, "Keep the title under 200 characters.")
@@ -82,6 +83,15 @@ export const studyAskSchema = z.object({
   /** None chosen: all of them. */
   body_areas: z.array(z.enum(STUDY_BODY_AREA_CODES)).max(8).default([]),
   course_ids: z.array(z.guid()).max(500).default([]),
+})
+
+const tooShort = `Type at least ${SEARCH_MIN} letters.`
+export const studySearchSchema = z.object({
+  words: z
+    .string(tooShort)
+    .trim()
+    .min(SEARCH_MIN, tooShort)
+    .max(SEARCH_MAX, `Keep it to ${SEARCH_MAX} characters or fewer.`),
 })
 
 /** Checking a topic's page, or undoing it: the text it is for, by when that was made (the row's generated_at). */

@@ -71,7 +71,7 @@ export function citedIds(content: AnyContent | null): string[] {
     .flatMap((l) => l.cites)
 }
 
-function toSource(source: StudySource | undefined): OverviewSource {
+export function toSource(source: StudySource | undefined): OverviewSource {
   if (!source) return { label: SOURCE_REMOVED, href: null, pictureUrl: null }
   const { courseId, fileId, fileName, page, seconds } = source
   const pictureUrl = source.pictureOf && `/api/admin/study/passages/${source.pictureOf}/picture`

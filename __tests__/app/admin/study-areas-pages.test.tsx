@@ -207,6 +207,27 @@ describe("the cards on the Study page", () => {
   })
 })
 
+describe("the search box on the Study page", () => {
+  it("is right under the switch, above the cards", async () => {
+    await openStudy()
+    const box = screen.getByRole("search")
+    expect(within(box).getByLabelText("Search your courses")).toBeTruthy()
+    expect(box.previousElementSibling!.contains(screen.getByRole("navigation", { name: "Study" }))).toBe(true)
+    expect(box.nextElementSibling).toBe(screen.getByRole("region", { name: "Start from a body area" }))
+  })
+
+  it("is only there when at least one file has been read", async () => {
+    const unread = ["uploading", "uploaded", "processing", "unreadable", "failed"].map((s) => file(s, "big", null, s))
+    fill({ ...MINE, files: unread })
+    await openStudy()
+    expect(screen.queryByRole("search")).toBeNull()
+    cleanup()
+    fill({ ...MINE, files: [...unread, MINE.files[0]] })
+    await openStudy()
+    expect(screen.getByRole("search")).toBeTruthy()
+  })
+})
+
 describe("the courses table", () => {
   it("says the same areas as the cards, General last", async () => {
     await openStudy()

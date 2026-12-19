@@ -1,0 +1,153 @@
+// lib/study/search.ts — what a search of the courses shows: which of the found passages, the order of the courses, and
+// the words of each with his own marked. The finding is findPassages in ask.ts.
+import type { StudyChunkMatch } from "@/lib/db/study-chunks"
+import type { StudySource } from "@/lib/db/study-outputs"
+import type { FoundPassages } from "@/lib/study/ask"
+import { toSource, type OverviewSource } from "@/lib/study/overview-view"
+
+export const SEARCH_MIN = 2
+export const SEARCH_MAX = 200
+
+/**
+ * A passage this near is shown without one of his words in it. Measured (P8.2, 19 December 2026, 16 searches of four
+ * courses): the right page for something half remembered was at 0.41 and up, and the nearest one for something that no
+ * course has at 0.29 to 0.39. One misspelt word by itself can be too far off: the two tried were at 0.69 and 0.33.
+ */
+export const NEAR_ENOUGH = 0.4
+const MOST_PER_COURSE = 5
+/** Of the words of a result, in characters. */
+const ABOUT = 240
+
+export type MarkedText = { text: string; marked: boolean }[]
+/** `id` is the passage's. */
+export type SearchResult = Omit<OverviewSource, "href"> & { id: string; href: string; words: MarkedText }
+export interface CourseResults {
+  id: string
+  title: string
+  results: SearchResult[]
+}
+/** What the search route answers. */
+export interface SearchAnswer {
+  /** The best first. */
+  courses: CourseResults[]
+  /** Files that were not searched, because they have not been read. */
+  unreadFiles: number
+}
+
+/** Say nothing about what he is looking for. The database's search has nearly the same list, for the same reason. */
+const SMALL = new Set(
+  `a about above after again against all am an and any are aren as at be because been before being below between both but
+  by can did didn do does doesn doing don down during each few for from further had has have having he her here hers
+  herself him himself his how if in into is isn it its itself just ll many me more most much my myself no nor not now of
+  off on once only or other our ours ourselves out over own re same she should so some such than that the their theirs
+  them themselves then there these they this those through to too under until up ups ve very was wasn we were what when
+  where which while who whom why will with won you your yours yourself yourselves`.split(/\s+/),
+)
+
+const WORD = /[\p{L}\p{N}]+/gu
+
+/** The same for "wing", "wings" and "winging", and for "injury" and "injuries". It need not be a word. */
+// ponytail: English endings by rule, so "scapular" does not find "scapula" and "plane" finds "plan". A real stemmer if
+// he ever misses something by it.
+const stem = (word: string) =>
+  word
+    .replace(/^(.{3,}?)(?:ings?|(?<!e)ed|es|s|e)$/, "$1")
+    .replace(/(.)\1$/, "$1")
+    .replace(/y$/, "i")
+
+/** Null for a word that does not count: a small one, or one of a single letter or number. */
+function keyOf(word: string): string | null {
+  const lower = word.toLowerCase()
+  return lower.length < 2 || SMALL.has(lower) ? null : stem(lower)
+}
+
+interface Hit {
+  key: string
+  from: number
+  to: number
+}
+/** Finds his words in a text. */
+function finder(words: string): (text: string) => Hit[] {
+  const his = new Set((words.match(WORD) ?? []).map(keyOf))
+  return (text) =>
+    [...text.matchAll(WORD)].flatMap(({ 0: word, index: from }) => {
+      const key = keyOf(word)
+      return key !== null && his.has(key) ? [{ key, from, to: from + word.length }] : []
+    })
+}
+
+/** The page or the moment a passage is on. A part of a document has neither, so it is a place of its own. */
+const placeOf = ({ id, file_id, page_number, start_seconds }: StudyChunkMatch) =>
+  page_number === null && start_seconds === null
+    ? id
+    : `${file_id} ${page_number} ${start_seconds && Math.floor(start_seconds)}`
+
+/**
+ * Of every course its best passages, one for a place: from its own list, because a big course can keep a small one out
+ * of the list of all together. The courses in the order of that one, and those that are not in it by how near they are.
+ */
+export function pickResults({ together, apart }: FoundPassages, words: string): StudyChunkMatch[][] {
+  const find = finder(words)
+  // Written so that a passage whose similarity is missing counts as near.
+  const matches = (p: StudyChunkMatch) => !(p.similarity < NEAR_ENOUGH) || find(p.text).length > 0
+  const rank = (own: StudyChunkMatch[]) => {
+    const best = together.findIndex((p) => p.course_id === own[0].course_id && matches(p))
+    return best < 0 ? together.length : best
+  }
+  const nearest = (own: StudyChunkMatch[]) => Math.max(...own.map((p) => p.similarity))
+  return (apart.length ? apart : [together])
+    .map((own) => {
+      const places = new Map<string, StudyChunkMatch>()
+      for (const p of own.filter(matches)) if (!places.has(placeOf(p))) places.set(placeOf(p), p)
+      return [...places.values()].slice(0, MOST_PER_COURSE)
+    })
+    .filter((own) => own.length > 0)
+    .sort((a, b) => rank(a) - rank(b) || nearest(b) - nearest(a))
+}
+
+/** A passage on one line, with his words marked. Of a long one the part where most of his different words are. */
+export function excerpt(passage: string, words: string): MarkedText {
+  const text = passage.replace(/\s+/g, " ").trim()
+  const hits = finder(words)(text)
+  let best: { count: number; from: number; to: number } = { count: 0, from: 0, to: ABOUT }
+  for (const [i, { from }] of hits.entries()) {
+    const there = hits.slice(i).filter((h) => h.to <= from + ABOUT)
+    const count = new Set(there.map((h) => h.key)).size
+    if (count > best.count) best = { count, from, to: there.at(-1)!.to }
+  }
+  // As much before them as after them, unless the text begins or ends there. Then outwards to whole words.
+  const from = Math.max(0, Math.min((best.from + best.to - ABOUT) / 2, text.length - ABOUT))
+  const start = text.lastIndexOf(" ", from) + 1
+  const space = text.indexOf(" ", from + ABOUT)
+  const end = space < 0 ? text.length : space
+
+  const parts: MarkedText = []
+  const add = (part: string, marked: boolean) => void (part && parts.push({ text: part, marked }))
+  let at = start
+  if (start > 0) add("…", false)
+  for (const { from, to } of hits.filter((h) => h.from >= start && h.to <= end)) {
+    add(text.slice(at, from), false)
+    add(text.slice(from, to), true)
+    at = to
+  }
+  add(text.slice(at, end) + (end < text.length ? "…" : ""), false)
+  return parts
+}
+
+/** What the browser gets of them: no similarity, no score, and not where a picture is stored. */
+export function toCourseResults(
+  picked: StudyChunkMatch[][],
+  courses: { id: string; title: string }[],
+  sources: ReadonlyMap<string, StudySource>,
+  words: string,
+): CourseResults[] {
+  return picked.flatMap((own) => {
+    const course = courses.find((c) => c.id === own[0].course_id)
+    const results = own.flatMap((p) => {
+      const { href, ...source } = toSource(sources.get(p.id))
+      // Its file was deleted just now.
+      return href === null ? [] : [{ id: p.id, ...source, href, words: excerpt(p.text, words) }]
+    })
+    return course && results.length > 0 ? [{ id: course.id, title: course.title, results }] : []
+  })
+}
