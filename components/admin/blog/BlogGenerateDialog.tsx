@@ -53,10 +53,14 @@ export function BlogGenerateDialog({ open, onOpenChange, onGenerated, hasExistin
   const [videos, setVideos] = useState<Array<{ id: string; title: string; created_at: string }>>([])
   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null)
   const [prompt, setPrompt] = useState(initialPrompt ?? "")
+  /** The text he came with, an outline for example. It is his until a post has been made, also when he closes this. */
+  const [given, setGiven] = useState(initialPrompt)
 
   // Reseed prompt when initialPrompt becomes available (e.g. on dialog open from a topic-suggestion deep link)
   useEffect(() => {
-    if (initialPrompt) setPrompt(initialPrompt)
+    if (!initialPrompt) return
+    setPrompt(initialPrompt)
+    setGiven(initialPrompt)
   }, [initialPrompt])
   const [register, setRegister] = useState<"formal" | "casual">("casual")
   const [length, setLength] = useState<"short" | "medium" | "long">("medium")
@@ -99,6 +103,8 @@ export function BlogGenerateDialog({ open, onOpenChange, onGenerated, hasExistin
       onGenerated(data)
       toast.success("Blog post generated! Review and edit before publishing.")
       resetState()
+      setPrompt("")
+      setGiven(undefined)
     }
   }, [aiJob.status, aiJob.result, onGenerated])
 
@@ -129,7 +135,7 @@ export function BlogGenerateDialog({ open, onOpenChange, onGenerated, hasExistin
     setMode("prompt")
     setVideos([])
     setSelectedVideoId(null)
-    setPrompt("")
+    if (!given || !prompt.trim()) setPrompt(given ?? "")
     setRegister("casual")
     setLength("medium")
     setJobId(null)
@@ -493,7 +499,7 @@ export function BlogGenerateDialog({ open, onOpenChange, onGenerated, hasExistin
                 }}
                 placeholder="e.g., Recovery strategies for youth athletes after competition season"
                 // A title and five points can be read without scrolling.
-                rows={initialPrompt ? 14 : 3}
+                rows={given ? 14 : 3}
                 className="w-full px-3 py-2.5 rounded-lg border border-border bg-white text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary placeholder:text-muted-foreground/60"
               />
               <p className="text-xs text-muted-foreground mt-1">{prompt.length}/2000</p>
