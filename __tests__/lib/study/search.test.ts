@@ -78,6 +78,22 @@ describe("which passages are shown", () => {
     expect(pick([passage("p", { similarity: FAR, text })], words)).toEqual([])
   })
 
+  it.each([
+    ["one of one", "wing", "A wing.", true],
+    ["one of two", "elbow wing", "A wing.", true],
+    ["one of three", "elbow press wing", "A wing.", false],
+    ["two of three", "elbow press wing", "A wing and an elbow.", true],
+    ["two of four", "elbow neck press wing", "A wing and an elbow.", true],
+    ["two of five", "elbow neck press rib wing", "A wing and an elbow.", false],
+    ["one of two, with small words around them", "how is the elbow after it was up on the wing", "A wing.", true],
+    ["one of two, the other one said three times", "elbow, elbows and the elbow of a wing", "A wing.", true],
+    ["one of three, and that one said twice", "wing, wings, elbow, press", "A wing.", false],
+    ["one of three, and the passage says it three times", "elbow press wing", "Wing, wings, winging.", false],
+  ])("when it is not near, by at least half of his different words: %s", (_what, words, text, shown) => {
+    expect(pick([passage("far", { similarity: FAR, text })], words)).toEqual(shown ? ["far"] : [])
+    expect(pick([passage("near", { text })], words)).toEqual(["near"])
+  })
+
   it("at most 5 of a course, in the order they were found in", () => {
     const found = many("c", 7).map((p, i) => ({ ...p, similarity: NEAR + i * 0.01 }))
     expect(pick(found)).toEqual(["c-0", "c-1", "c-2", "c-3", "c-4"])

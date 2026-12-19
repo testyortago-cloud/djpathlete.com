@@ -9,7 +9,7 @@ export const SEARCH_MIN = 2
 export const SEARCH_MAX = 200
 
 /**
- * A passage this near is shown without one of his words in it. Measured (P8.2, 19 December 2026, 16 searches of four
+ * A passage this near is shown whatever words are in it. Measured (P8.2, 19 December 2026, 16 searches of four
  * courses): the right page for something half remembered was at 0.41 and up, and the nearest one for something that no
  * course has at 0.29 to 0.39. One misspelt word by itself can be too far off: the two tried were at 0.69 and 0.33.
  */
@@ -66,15 +66,18 @@ interface Hit {
   from: number
   to: number
 }
-/** Finds his words in a text. */
-function finder(words: string): (text: string) => Hit[] {
-  const his = new Set((words.match(WORD) ?? []).map(keyOf))
-  return (text) =>
-    [...text.matchAll(WORD)].flatMap(({ 0: word, index: from }) => {
-      const key = keyOf(word)
-      return key !== null && his.has(key) ? [{ key, from, to: from + word.length }] : []
-    })
-}
+/** The different words of his that count. */
+const keysOf = (words: string) => new Set((words.match(WORD) ?? []).flatMap((word) => keyOf(word) ?? []))
+
+/** Where they are in a text. */
+const hitsIn = (text: string, his: ReadonlySet<string>): Hit[] =>
+  [...text.matchAll(WORD)].flatMap(({ 0: word, index: from }) => {
+    const key = keyOf(word)
+    return key !== null && his.has(key) ? [{ key, from, to: from + word.length }] : []
+  })
+
+/** How many different words of his are in them. */
+const different = (hits: Hit[]) => new Set(hits.map((h) => h.key)).size
 
 /** The page or the moment a passage is on. A part of a document has neither, so it is a place of its own. */
 const placeOf = ({ id, file_id, page_number, start_seconds }: StudyChunkMatch) =>
@@ -85,11 +88,18 @@ const placeOf = ({ id, file_id, page_number, start_seconds }: StudyChunkMatch) =
 /**
  * Of every course its best passages, one for a place: from its own list, because a big course can keep a small one out
  * of the list of all together. The courses in the order of that one, and those that are not in it by how near they are.
+ *
+ * A passage is shown when it is near, or when at least half of his different words are in it. With one of them enough,
+ * a search for when someone can run again after ACL surgery, which is in no course, gave 13 places (measured): pictures
+ * were described with one everyday word of it.
  */
 export function pickResults({ together, apart }: FoundPassages, words: string): StudyChunkMatch[][] {
-  const find = finder(words)
+  const his = keysOf(words)
+  // ponytail: every word counts the same, so a long phrase with one rare word that matters finds nothing when its page
+  // is not near. Let a rare word weigh more if he misses things by it.
+  const hasHalf = (text: string) => his.size > 0 && different(hitsIn(text, his)) >= his.size / 2
   // Written so that a passage whose similarity is missing counts as near.
-  const matches = (p: StudyChunkMatch) => !(p.similarity < NEAR_ENOUGH) || find(p.text).length > 0
+  const matches = (p: StudyChunkMatch) => !(p.similarity < NEAR_ENOUGH) || hasHalf(p.text)
   const rank = (own: StudyChunkMatch[]) => {
     const best = together.findIndex((p) => p.course_id === own[0].course_id && matches(p))
     return best < 0 ? together.length : best
@@ -111,11 +121,11 @@ const READERS_LABEL = /(?:the only |transcription of )?\bvisible text\b[^:.]{0,8
 /** A passage on one line, with his words marked. Of a long one the part where most of his different words are. */
 export function excerpt(passage: string, words: string): MarkedText {
   const text = passage.replace(READERS_LABEL, " ").replace(/\s+/g, " ").trim()
-  const hits = finder(words)(text)
+  const hits = hitsIn(text, keysOf(words))
   let best: { count: number; from: number; to: number } = { count: 0, from: 0, to: ABOUT }
   for (const [i, { from }] of hits.entries()) {
     const there = hits.slice(i).filter((h) => h.to <= from + ABOUT)
-    const count = new Set(there.map((h) => h.key)).size
+    const count = different(there)
     if (count > best.count) best = { count, from, to: there.at(-1)!.to }
   }
   // As much before them as after them, unless the text begins or ends there. Then outwards to whole words.
