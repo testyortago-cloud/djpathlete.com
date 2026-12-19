@@ -37,6 +37,7 @@ function stubFetch(opts: { failUploadUrlFor?: string; confirmStatus?: number; re
     vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET"
       if (method === "OPTIONS") return THERE()
+      if (url === "/api/session/alive") return Response.json({ alive: false })
       calls.push(`${method} ${url}`)
       const body = init?.body ? JSON.parse(String(init.body)) : {}
       bodies.push({ url, ...body })

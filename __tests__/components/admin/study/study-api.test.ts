@@ -31,12 +31,16 @@ describe("studyApi", () => {
     expect(await ask()).toEqual({ data: null })
   })
 
-  it("a refusal keeps its own words, and a server that fails without any gets ours", async () => {
+  // Without a status: a page that can't say what became of it then says so, as with no answer.
+  it("a refusal keeps its own words, and a host that fails with its own page is no answer", async () => {
     answers(() => Response.json({ error: "That file is empty." }, { status: 400 }))
     const refused = (await ask()) as { err: unknown }
     expect([messageOf(refused.err), statusOf(refused.err)]).toEqual(["That file is empty.", 400])
-    answers(() => new Response("<html>", { status: 502 }))
+    answers(() => Response.json({ error: "The AI balance is empty." }, { status: 502 }))
+    const broken = (await ask()) as { err: unknown }
+    expect([messageOf(broken.err), statusOf(broken.err)]).toEqual(["The AI balance is empty.", 502])
+    answers(() => new Response("<html>", { status: 504 }))
     const failed = (await ask()) as { err: unknown }
-    expect([messageOf(failed.err), statusOf(failed.err)]).toEqual(["Something went wrong. Try again.", 502])
+    expect([messageOf(failed.err), statusOf(failed.err)]).toEqual(["Something went wrong. Try again.", undefined])
   })
 })

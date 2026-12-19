@@ -404,7 +404,18 @@ describe("when it goes wrong", () => {
   const LOST = [
     ["no answer came at all", () => NO_ANSWER],
     ["the answer broke off", () => new Response('{"answer":', { status: 200 })],
+    ["the host gave up waiting", () => new Response("<html>", { status: 504 })],
   ] as const
+
+  // That refresh would go to the login page, and his question would be gone.
+  it("signed out: the page stays as it is, with his question", async () => {
+    show()
+    askFor()
+    await respond(Response.json({ error: "You are signed out." }, { status: 401 }))
+    expect(screen.getByRole("alert").textContent).toBe("You are signed out.")
+    expect(box().value).toBe(QUESTION)
+    expect(refresh).not.toHaveBeenCalled()
+  })
 
   it.each(LOST)("%s: offers to look, not to ask again, because it may be answered and paid for", async (_what, res) => {
     show()

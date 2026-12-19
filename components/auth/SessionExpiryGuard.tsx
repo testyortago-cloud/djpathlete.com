@@ -43,7 +43,7 @@ const REDIRECT_GRACE_MS = 400
 const CONFIRM_BACKOFF_MS = [15_000, 30_000, 60_000]
 
 /** Liveness WITHOUT renewing the session — see app/api/session/alive/route.ts. */
-async function isSessionAlive(): Promise<boolean> {
+export async function isSessionAlive(): Promise<boolean> {
   try {
     const res = await fetch("/api/session/alive", { cache: "no-store" })
     if (!res.ok) return true // a failed request is not proof of a dead session

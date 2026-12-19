@@ -1,8 +1,13 @@
 // components/admin/study/study-api.ts — the one fetch helper the Study screens share. A failed call throws the
 // route's own `error` text, so a toast can show it as is, with the answer's `status` and whole body (`data`) on it.
+import { isSessionAlive } from "@/components/auth/SessionExpiryGuard"
+
 export const STUDY_API = "/api/admin/study"
 export const GENERIC_ERROR = "Something went wrong. Try again."
 const NO_ANSWER = "No answer came back. Check your connection, then try again."
+
+/** The last answer was that he is signed out, and he is told to sign in again in another tab: see refreshPage. */
+let signedOut = false
 
 /** There was no connection, or the answer broke off half way. A TypeError, as fetch itself gives: see retryWhileDown. */
 function noAnswer(): never {
@@ -15,6 +20,7 @@ export async function studyApi<T = unknown>(url: string, method: string, body?: 
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   }).catch(noAnswer)
+  signedOut = res.status === 401
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     throw Object.assign(new Error((data as { error?: string } | null)?.error ?? GENERIC_ERROR), {
@@ -27,8 +33,14 @@ export async function studyApi<T = unknown>(url: string, method: string, body?: 
 }
 
 export const messageOf = (err: unknown) => (err instanceof Error ? err.message : GENERIC_ERROR)
-/** The HTTP status a failed call carries; undefined when there was no answer at all. */
-export const statusOf = (err: unknown) => (err as { status?: number } | null)?.status
+/**
+ * The HTTP status a failed call carries; undefined when there was no answer of ours: none came, or the host failed with
+ * its own page, as when it stops waiting for something that goes on and is paid for.
+ */
+export function statusOf(err: unknown) {
+  const { status, data } = (err ?? {}) as { status?: number; data?: { error?: string } | null }
+  return status && status >= 500 && !data?.error ? undefined : status
+}
 
 /**
  * Whether the server can be reached. Ask this before router.refresh() when the connection may be gone: a refresh that
@@ -50,12 +62,13 @@ type Router = { refresh: () => void }
 
 /**
  * The refresh for where no answer may have come before it, or where nobody pressed anything. Without a connection the
- * page stays as it is. `wanted` is asked once the server has answered. Gives whether it did.
+ * page stays as it is, and signed out too: the refresh would go to the login page, and what he typed would be gone.
+ * `wanted` is asked once the server has answered. Gives whether the page could be drawn again.
  */
 export async function refreshPage(router: Router, wanted = () => true) {
-  const answered = await serverAnswers()
-  if (answered && wanted()) router.refresh()
-  return answered
+  const possible = (await serverAnswers()) && (!signedOut || (await isSessionAlive()))
+  if (possible && wanted()) router.refresh()
+  return possible
 }
 
 const LOOKS = 24

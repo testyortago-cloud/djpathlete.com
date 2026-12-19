@@ -6,7 +6,7 @@ const refresh = vi.fn()
 const router = { refresh }
 vi.mock("next/navigation", () => ({ useRouter: () => router }))
 
-import { refreshAfter, refreshPage } from "@/components/admin/study/study-api"
+import { refreshAfter, refreshPage, studyApi } from "@/components/admin/study/study-api"
 import { useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
 import { THERE } from "./connection"
 
@@ -199,5 +199,52 @@ describe("useRefreshWhile: every 5 s while something is being written or read", 
     await pass(20_000)
     expect(refresh).not.toHaveBeenCalled()
     expect(looks).toHaveLength(1)
+  })
+})
+
+// A refresh of somebody who is signed out goes to the login page, and "Sign in again in another tab, then try again here"
+// can no longer be followed. What he typed, and the list of files that failed, would be gone too.
+describe("after an answer that he is signed out", () => {
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  /** What he pressed is refused, or works, and the server says whether he is signed in. */
+  let signedIn: boolean
+  let asked: string[]
+  const press = () => studyApi("/api/admin/study/topics/t1/checked", "PUT", {}).catch(() => {})
+  beforeEach(() => {
+    vi.useFakeTimers()
+    signedIn = false
+    asked = []
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      asked.push(url)
+      if (init?.method === "OPTIONS") return THERE()
+      if (url === "/api/session/alive") return Response.json({ alive: signedIn })
+      return signedIn ? Response.json({}) : Response.json({ error: "You are signed out." }, { status: 401 })
+    })
+  })
+
+  it.each([
+    ["the refresh after what he did", () => void refreshAfter(router)],
+    ["the 5 s clock", () => void renderHook(() => useRefreshWhile(true))],
+  ])("%s leaves the page, and goes on once he has signed in in another tab", async (_what, start) => {
+    await press()
+    start()
+    await pass(20_000)
+    expect(refresh).not.toHaveBeenCalled()
+    signedIn = true
+    await pass(5_000)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks whether he is signed in only then, and no more once something he did has worked", async () => {
+    signedIn = true
+    await press()
+    await refreshPage(router)
+    signedIn = false
+    await press()
+    signedIn = true
+    await press()
+    await refreshPage(router)
+    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(asked).not.toContain("/api/session/alive")
   })
 })

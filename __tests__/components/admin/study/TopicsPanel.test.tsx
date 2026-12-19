@@ -261,6 +261,16 @@ describe("suggesting", () => {
     expect(await within(screen.getByRole("dialog")).findByText("This will cost up to about $0.02.")).toBeTruthy()
   })
 
+  // The host gave up waiting. The areas may still be read, and that costs money.
+  it("when the host fails with its own page, it can't say if it worked either", async () => {
+    stubFetch({ GET: cost, POST: () => new Response("<html>", { status: 504 }) })
+    show([])
+    await accept()
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /^The connection was lost, so we can't say if it worked\./,
+    )
+  })
+
   it("says when there was nothing new", async () => {
     stubFetch({ GET: cost, POST: json({ added: 0, problem: null }) })
     show([])

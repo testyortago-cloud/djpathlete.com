@@ -115,20 +115,21 @@ export function AskPanel({
     setNewestBefore(newest(recent))
     // Puts a phone's keyboard away, which would cover the answer.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    let connected = true
+    let refresh = true
     try {
       const body = { question, body_areas: area ? [area] : [], course_ids: course ? [course] : [] }
       setLatest(await studyApi<Reply>(`${STUDY_API}/ask`, "POST", body))
       setAsked({ question: "", area, course })
     } catch (err) {
-      connected = !!statusOf(err)
-      setProblem(connected ? messageOf(err) : CONNECTION_LOST)
+      const status = statusOf(err)
+      refresh = !!status && status !== 401
+      setProblem(status ? messageOf(err) : CONNECTION_LOST)
     } finally {
       onItsWay.current = false
       setBusy(false)
       // Also when he has left this page: what it looked like is kept for half a minute, without this question. But never
-      // without a connection: see serverAnswers.
-      if (connected) router.refresh()
+      // without a connection, or signed out: see refreshPage.
+      if (refresh) router.refresh()
     }
   }
 
