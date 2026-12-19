@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { STUDY_BODY_AREA_CODES } from "@/lib/study/body-areas"
+import { QUESTION_MAX } from "@/lib/study/question-view"
 import { cleanTitle, TOPIC_TITLE_MAX } from "@/lib/study/topics"
 
 const title = z.string().trim().min(1, "Give it a title.").max(200, "Keep the title under 200 characters.")
@@ -72,7 +73,12 @@ export const studyAskSchema = z.object({
   question: z
     .string("Type a question.")
     .transform(cleanTitle)
-    .pipe(z.string().min(3, "Type a question.").max(500, "Keep the question to 500 characters or fewer.")),
+    .pipe(
+      z
+        .string()
+        .min(3, "Type a question.")
+        .max(QUESTION_MAX, `Keep the question to ${QUESTION_MAX} characters or fewer.`),
+    ),
   /** None chosen: all of them. */
   body_areas: z.array(z.enum(STUDY_BODY_AREA_CODES)).max(8).default([]),
   course_ids: z.array(z.guid()).max(500).default([]),

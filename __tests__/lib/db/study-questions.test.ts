@@ -1,7 +1,7 @@
 // @vitest-environment node
 // What each call sends. The rules in SQL are tested on the dev clone: __tests__/integration/db/study-questions.test.ts.
 import { it, expect, vi, beforeEach } from "vitest"
-import { createStudyRecorder, firstArg, type Reply } from "../../helpers/study-recorder"
+import { createStudyRecorder, expectAllScoped, firstArg, hasOp, type Reply } from "../../helpers/study-recorder"
 
 const rpc = vi.fn()
 let reply: Reply
@@ -14,7 +14,7 @@ vi.mock("@/lib/supabase", () => ({
   },
 }))
 
-import { recordStudyGap, saveStudyQuestion, type AskedQuestion } from "@/lib/db/study-questions"
+import { listStudyQuestions, recordStudyGap, saveStudyQuestion, type AskedQuestion } from "@/lib/db/study-questions"
 
 const BIZ = "11111111-1111-1111-1111-111111111111"
 const line = { text: "Hold it.", cites: ["p1"], course_ids: ["c1"] }
@@ -53,9 +53,28 @@ it("records a gap for its business, and answers which one and how often", async 
   })
 })
 
-it("throws when either fails", async () => {
+it("lists the last 20 of its business, the last asked first, and never reads the embedding or the cost", async () => {
+  reply = { data: [{ id: "q1" }], error: null }
+  expect(await listStudyQuestions(BIZ)).toEqual([{ id: "q1" }])
+  expect(queries.map((q) => q.table)).toEqual(["study_questions"])
+  expectAllScoped(queries, BIZ)
+  expect(hasOp(queries[0], "order", "last_asked_at", { ascending: false })).toBe(true)
+  expect(hasOp(queries[0], "limit", 20)).toBe(true)
+  expect(String(firstArg(queries[0], "select")).split(", ").sort()).toEqual([
+    "answer",
+    "body_areas",
+    "course_ids",
+    "id",
+    "last_asked_at",
+    "question",
+    "times_asked",
+  ])
+})
+
+it("throws when one fails", async () => {
   reply = { data: null, error: { code: "23514", message: "nope" } }
   rpc.mockResolvedValue(reply)
   await expect(saveStudyQuestion(BIZ, asked)).rejects.toThrow("saveStudyQuestion failed (23514): nope")
+  await expect(listStudyQuestions(BIZ)).rejects.toThrow("listStudyQuestions failed (23514): nope")
   await expect(recordStudyGap(BIZ, asked, [1])).rejects.toThrow("recordStudyGap failed (23514): nope")
 })

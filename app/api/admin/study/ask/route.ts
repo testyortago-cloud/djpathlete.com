@@ -12,8 +12,8 @@ import { rateLimit } from "@/lib/shop/rate-limit"
 import { ASK_LIMIT_MS, findPassages, pickPassages, writeAnswer } from "@/lib/study/ask"
 import { costOfError } from "@/lib/study/ask-model"
 import { AI_BALANCE_EMPTY, isPaymentRequired } from "@/lib/study/failure-reason"
-import { toQuestionView } from "@/lib/study/question-view"
-import { notFound, parseBody, studyGate } from "@/lib/study/route-guard"
+import { PART_NOT_CHECKED, toQuestionView } from "@/lib/study/question-view"
+import { parseBody, studyGate } from "@/lib/study/route-guard"
 import { studyAskSchema } from "@/lib/validators/study"
 
 /** ASK_LIMIT_MS, the embedding at its slowest and 20 s to read and save; a test holds them together. */
@@ -23,10 +23,10 @@ const QUESTION_ASKED: AuditAction = "study.question_asked"
 const NOTHING_READ = "None of your files have been read yet. Read a course's files first."
 const nothingReadIn = (courses: number) =>
   `None of the files in ${courses > 1 ? "those courses" : "that course"} have been read yet. Read them first, or ask all your courses.`
+const COURSE_GONE = "A course you chose is not there any more. Choose another one, or ask all your courses."
 const TOO_MANY = "That is a lot of questions at once. Wait 10 minutes, then ask again."
 const TOO_SLOW = "This took too long. Press Try again."
 const FAILED = "Something went wrong answering this. Press Try again."
-const NOT_CHECKED = "Part of this answer could not be checked, so it was left out."
 const NOT_SAVED = "Your question could not be saved, so it is not in your recent questions."
 
 const MAX_QUESTIONS = 20
@@ -61,7 +61,9 @@ export const POST = withAudit(
     const { question, body_areas, course_ids } = body.data
     const filtered = body_areas.length + course_ids.length > 0
     const [courses, files] = await Promise.all([listStudyCourses(businessId), listStudyFileSummaries(businessId)])
-    if (!course_ids.every((id) => courses.some((c) => c.id === id))) return notFound()
+    if (!course_ids.every((id) => courses.some((c) => c.id === id))) {
+      return NextResponse.json({ error: COURSE_GONE }, { status: 404 })
+    }
     const askedOf = course_ids.length ? files.filter((f) => course_ids.includes(f.course_id)) : files
     const ready = askedOf.filter((f) => f.status === "ready")
     // Never "not covered": nobody has read them.
@@ -101,8 +103,8 @@ export const POST = withAudit(
     const { costUsd } = written
     const answer = { ...written.answer, unread_files: askedOf.length - ready.length }
     const asked = { asked_by: userId, question, body_areas, course_ids, answer, cost_usd: costUsd }
-    const notChecked = answer.left_out.filter((l) => l.reason === "not_checked").length
-    const problems = notChecked ? [NOT_CHECKED] : []
+    const view = toQuestionView({ ...asked, last_asked_at: new Date().toISOString() }, courses, sources)
+    const problems = view.notChecked ? [PART_NOT_CHECKED] : []
     // The answer may be in a file that is being read now. Any other status can last for ever, so it does not hide a gap.
     const beingRead = askedOf.some((f) => f.status === "processing")
     try {
@@ -112,7 +114,6 @@ export const POST = withAudit(
       logFailure("saving", err)
       problems.push(NOT_SAVED)
     }
-    const view = toQuestionView({ ...asked, last_asked_at: new Date().toISOString() }, courses, sources)
     return respond(
       200,
       { answer: view, problem: problems.join(" ") || null },
@@ -122,7 +123,7 @@ export const POST = withAudit(
         passages: passages.length,
         lines: answer.lines.length,
         left_out: view.leftOut,
-        not_checked: notChecked,
+        not_checked: view.notChecked,
       },
     )
   },

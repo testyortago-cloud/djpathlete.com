@@ -177,6 +177,7 @@ describe("POST /ask", () => {
           },
         ],
         leftOut: 0,
+        notChecked: 0,
         unreadFiles: 0,
       },
       problem: null,
@@ -413,7 +414,7 @@ describe("a check that goes wrong for a part of an answer", () => {
     expect(res.status).toBe(200)
     const { answer, problem } = await res.json()
     expect(answer.points).toHaveLength(4)
-    expect(answer.leftOut).toBe(1)
+    expect(answer).toMatchObject({ leftOut: 1, notChecked: 1 })
     expect(problem).toBe(PART)
     expect(saveMock.mock.calls[0][1].answer.left_out).toEqual([
       { text: "Neck stretch, point b.", cites: [ID], reason: "unsupported" },
@@ -446,6 +447,9 @@ describe("what stops a question", () => {
   it("404s a course that is not this business's, before anything is paid for", async () => {
     const res = await ask({ question: QUESTION, course_ids: [COURSE, ID] })
     expect(res.status).toBe(404)
+    expect(await errorOf(res)).toBe(
+      "A course you chose is not there any more. Choose another one, or ask all your courses.",
+    )
     expect(embedMock).not.toHaveBeenCalled()
     nothingStored()
   })

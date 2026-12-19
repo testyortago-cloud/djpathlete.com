@@ -26,6 +26,13 @@ export interface AskedQuestion {
   cost_usd: number
 }
 
+/** One that was kept, as far as it is shown. */
+export interface StoredQuestion extends Pick<AskedQuestion, "question" | "body_areas" | "course_ids" | "answer"> {
+  id: string
+  times_asked: number
+  last_asked_at: string
+}
+
 function getClient() {
   return createServiceRoleClient()
 }
@@ -64,4 +71,16 @@ export async function recordStudyGap(
   })
   if (error) fail("recordStudyGap", error)
   return (data as { id: string; times_asked: number }[])[0]
+}
+
+/** The last 20 of a business, the last asked first. Not the embedding: it is long, and only record_study_gap needs it. */
+export async function listStudyQuestions(businessId: string): Promise<StoredQuestion[]> {
+  const { data, error } = await getClient()
+    .from("study_questions")
+    .select("id, question, body_areas, course_ids, answer, times_asked, last_asked_at")
+    .eq("business_id", businessId)
+    .order("last_asked_at", { ascending: false })
+    .limit(20)
+  if (error) fail("listStudyQuestions", error)
+  return (data ?? []) as StoredQuestion[]
 }

@@ -8,7 +8,7 @@
 // DEV CLONE ONLY: it refuses to start unless .env.local points at the clone.
 import { describe, it, expect, afterEach } from "vitest"
 import { createServiceRoleClient } from "@/lib/supabase"
-import { recordStudyGap, saveStudyQuestion, type AskedQuestion } from "@/lib/db/study-questions"
+import { listStudyQuestions, recordStudyGap, saveStudyQuestion, type AskedQuestion } from "@/lib/db/study-questions"
 
 const CLONE_HOST = "anjvztjiokcgiyhobknq.supabase.co"
 // Two existing test businesses on the clone (seeded tenants, not DJP).
@@ -103,6 +103,23 @@ describe("record_study_gap (dev clone)", () => {
 })
 
 describe("study_questions (dev clone)", () => {
+  it("lists one business's questions, the last asked first, without the embedding", async () => {
+    const gap = await recordStudyGap(BIZ_A, asked("gap"), at(0))
+    await saveStudyQuestion(BIZ_A, asked("one area", { body_areas: ["knee"] }))
+    const theirs = await recordStudyGap(BIZ_B, asked("theirs"), at(0))
+    // Asked again, so it is the last one now.
+    await recordStudyGap(BIZ_A, asked("gap"), at(0))
+
+    const ours = await listStudyQuestions(BIZ_A)
+    expect(ours.slice(0, 2)).toMatchObject([
+      { id: gap.id, question: `${PROBE} gap`, times_asked: 2, body_areas: [] },
+      { question: `${PROBE} one area`, times_asked: 1, body_areas: ["knee"] },
+    ])
+    expect(ours[0]).not.toHaveProperty("embedding")
+    expect(ours.map((q) => q.id)).not.toContain(theirs.id)
+    expect((await listStudyQuestions(BIZ_B))[0].id).toBe(theirs.id)
+  })
+
   it("keeps an answered question, and one asked of one area, neither of them as a gap", async () => {
     const lines = [{ text: "Hold it.", cites: ["p1"], course_ids: ["c1"] }]
     await saveStudyQuestion(BIZ_A, asked("answered", { answer: { lines, left_out: [], unread_files: 0 } }))

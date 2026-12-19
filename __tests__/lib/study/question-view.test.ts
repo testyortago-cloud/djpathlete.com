@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { it, expect } from "vitest"
 import type { StudySource } from "@/lib/db/study-outputs"
-import { toQuestionView } from "@/lib/study/question-view"
+import { toQuestionView, toRecentQuestion } from "@/lib/study/question-view"
 
 const source = (courseId: string, page: number): StudySource => ({
   courseId,
@@ -67,6 +67,7 @@ it("shows the points with their courses, sources and pictures, and only how many
       },
     ],
     leftOut: 2,
+    notChecked: 1,
     unreadFiles: 3,
   })
 })
@@ -81,5 +82,29 @@ it.each([
     courses,
     sources,
   )
-  expect(view).toMatchObject({ covered: false, filtered, points: [], leftOut: 0, unreadFiles: 0 })
+  expect(view).toMatchObject({ covered: false, filtered, points: [], leftOut: 0, notChecked: 0, unreadFiles: 0 })
+})
+
+it("a question asked before is the same, with how often, the names of what it was asked of, and what asks it again", () => {
+  const row = { ...asked, id: "q1", times_asked: 3 }
+  expect(toRecentQuestion(row, courses, sources)).toEqual({
+    ...toQuestionView(asked, courses, sources),
+    id: "q1",
+    timesAsked: 3,
+    askedOf: [],
+    area: null,
+    courseId: null,
+  })
+  expect(
+    toRecentQuestion({ ...row, body_areas: ["elbow"], course_ids: ["c2"] }, courses, sources),
+  ).toMatchObject({ askedOf: ["Elbow, wrist and hand", "Neck"], area: "elbow", courseId: "c2" })
+})
+
+it("a course removed since is named as removed, and cannot be chosen again", () => {
+  const row = { ...asked, id: "q1", times_asked: 1, course_ids: ["gone"] }
+  expect(toRecentQuestion(row, courses, sources)).toMatchObject({
+    filtered: true,
+    askedOf: ["A course you removed"],
+    courseId: null,
+  })
 })
