@@ -286,6 +286,22 @@ describe("where the keyboard is when the row has gone", () => {
     expect(document.activeElement).toBe(document.body)
   })
 
+  // The next such button can be far down the list. Only a browser tells the two apart, so its answer is made up here.
+  it.each([
+    ["a keyboard", true],
+    ["a mouse", false],
+  ])("after a press with %s the page goes along with it: %s", async (_with, keyboard) => {
+    const matches = Element.prototype.matches
+    vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, css) {
+      return css === ":focus-visible" ? keyboard : matches.call(this, css)
+    })
+    start(OPEN, E)
+    const focus = vi.spyOn(button("Dismiss Question e?"), "focus")
+    await leaves("Dismiss Question a?", [gone(OPEN), E])
+    expect(focus.mock.calls).toEqual([[{ preventScroll: !keyboard }]])
+    expect(document.activeElement).toBe(button("Dismiss Question e?"))
+  })
+
   it("is left alone when it was not in the row: some browsers do not give it to a button that the mouse presses", async () => {
     start(OPEN, DRAFTED)
     press("Dismiss Question a?")
