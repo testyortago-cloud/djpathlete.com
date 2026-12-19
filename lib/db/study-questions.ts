@@ -99,20 +99,26 @@ export async function listStudyQuestions(businessId: string): Promise<StoredQues
   return (data ?? []) as StoredQuestion[]
 }
 
-/**
- * Every gap of a business, the dismissed ones too: the most asked first, then the last asked.
- * ponytail: PostgREST answers 1000 rows at most, so past that the least asked are missing. Read it in pages then.
- */
+const PAGE = 1000 // PostgREST's default max_rows: a single read past this is cut short without an error.
+
+/** Every gap of a business, the dismissed ones too: the most asked first, then the last asked. */
 export async function listStudyGaps(businessId: string): Promise<StudyGap[]> {
-  const { data, error } = await getClient()
-    .from("study_questions")
-    .select("id, question, times_asked, created_at, last_asked_at, gap_status")
-    .eq("business_id", businessId)
-    .not("gap_status", "is", null)
-    .order("times_asked", { ascending: false })
-    .order("last_asked_at", { ascending: false })
-  if (error) fail("listStudyGaps", error)
-  return (data ?? []) as StudyGap[]
+  const out: StudyGap[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await getClient()
+      .from("study_questions")
+      .select("id, question, times_asked, created_at, last_asked_at, gap_status")
+      .eq("business_id", businessId)
+      .not("gap_status", "is", null)
+      .order("times_asked", { ascending: false })
+      .order("last_asked_at", { ascending: false })
+      .order("id")
+      .range(from, from + PAGE - 1)
+    if (error) fail("listStudyGaps", error)
+    const rows = (data ?? []) as StudyGap[]
+    out.push(...rows)
+    if (rows.length < PAGE) return out
+  }
 }
 
 export async function countOpenStudyGaps(businessId: string): Promise<number> {

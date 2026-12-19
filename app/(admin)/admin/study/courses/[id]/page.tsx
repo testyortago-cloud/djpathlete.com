@@ -47,7 +47,8 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
     listTopicIdsFromCourse(businessId, id),
     listStudyPassageAreas(createServiceRoleClient(), businessId, id),
   ])
-  // While any of them is being written the page refreshes every 5 s, so nothing is compared until it is done.
+  // While any of them is being written the page refreshes every 5 s, so nothing is compared until it is done. Only the
+  // areas of the passages (above) are read every time: without them "Found in its files" would go away until then.
   const writing = [output, reportOutput, audioOutput].some((o) => o?.status === "queued" || o?.status === "generating")
   const made = writing ? null : output?.content
   const madeReport = writing ? null : reportOutput?.content

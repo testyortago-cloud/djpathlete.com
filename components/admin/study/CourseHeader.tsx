@@ -172,7 +172,7 @@ export function CourseHeader({
           </div>
           {foundIn.length > 0 && (
             <p className="text-muted-foreground">
-              Found in its files: {foundIn.map(bodyAreaLabel).join(", ")}. Press a body area to add another.
+              Found in its files: {foundIn.map(bodyAreaLabel).join(" · ")}. Press a body area to add another.
             </p>
           )}
         </dd>

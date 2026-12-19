@@ -1,14 +1,21 @@
 // @vitest-environment node
 // What each call sends. The rules in SQL are tested on the dev clone: __tests__/integration/db/study-questions.test.ts.
 import { it, expect, vi, beforeEach } from "vitest"
-import { createStudyRecorder, expectAllScoped, firstArg, hasOp, type Reply } from "../../helpers/study-recorder"
+import {
+  createStudyRecorder,
+  expectAllScoped,
+  firstArg,
+  hasOp,
+  type RecordedQuery,
+  type Reply,
+} from "../../helpers/study-recorder"
 
 const rpc = vi.fn()
-let reply: Reply
+let reply: Reply | ((q: RecordedQuery) => Reply)
 let queries: ReturnType<typeof createStudyRecorder>["queries"]
 vi.mock("@/lib/supabase", () => ({
   createServiceRoleClient: () => {
-    const rec = createStudyRecorder(() => reply)
+    const rec = createStudyRecorder((q) => (typeof reply === "function" ? reply(q) : reply))
     queries = rec.queries
     return { ...rec.client, rpc }
   },
@@ -91,6 +98,7 @@ it("lists the gaps of its business in any status, the most asked first, with onl
   expect(queries[0].ops.filter(([method]) => method === "order").map(([, args]) => args)).toEqual([
     ["times_asked", { ascending: false }],
     ["last_asked_at", { ascending: false }],
+    ["id"],
   ])
   expect(String(firstArg(queries[0], "select")).split(", ").sort()).toEqual([
     "created_at",
@@ -100,6 +108,21 @@ it("lists the gaps of its business in any status, the most asked first, with onl
     "question",
     "times_asked",
   ])
+})
+
+it("lists every gap past the 1000 rows of one answer, each page of its business", async () => {
+  const asked: RecordedQuery[] = []
+  reply = (q) => {
+    asked.push(q)
+    const from = Number(firstArg(q, "range") ?? 0)
+    return { data: Array.from({ length: from ? 3 : 1000 }, (_, i) => ({ id: `g${from + i}` })), error: null }
+  }
+  expect((await listStudyGaps(BIZ)).map((g) => g.id)).toEqual(Array.from({ length: 1003 }, (_, i) => `g${i}`))
+  expect(asked.map((q) => q.ops.find(([method]) => method === "range")?.[1])).toEqual([
+    [0, 999],
+    [1000, 1999],
+  ])
+  expectAllScoped(asked, BIZ)
 })
 
 it("counts the open gaps of its business, and reads no rows for it", async () => {

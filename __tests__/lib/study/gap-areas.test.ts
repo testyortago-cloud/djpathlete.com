@@ -4,7 +4,7 @@ import { gapAreas } from "@/lib/study/gap-areas"
 
 const GENERAL = [null]
 
-describe("the questions that were really asked", () => {
+describe("questions that were really asked, and plain ones like them", () => {
   it.each<[string, (StudyBodyArea | null)[]]>([
     ["Is thoracic outlet syndrome more common on the left or the right side?", ["neck"]],
     ["What pressure should my car tyres be?", GENERAL],
@@ -17,6 +17,14 @@ describe("the questions that were really asked", () => {
     ["How many sets and reps of serratus wall slides should I give?", ["shoulder"]],
     ["When should I send a neck client to someone else?", ["neck"]],
     ["How many pitches can a teenage pitcher throw in a week?", GENERAL],
+    ["My client's back hurts when he deadlifts, what should I change?", ["back"]],
+    ["Why does my back hurt after deadlifts?", ["back"]],
+    ["How do I train someone with a sore back?", ["back"]],
+    ["What exercises help a stiff back?", ["back"]],
+    ["What should I do when his back is tight?", ["back"]],
+    ["Is deadlifting safe for people with back problems?", ["back"]],
+    ["What should I change when his upper back hurts?", ["neck"]],
+    ["When can she get back on her feet after ACL surgery?", ["knee"]],
   ])("%s", (question, areas) => {
     expect(gapAreas(question)).toEqual(areas)
   })
@@ -30,7 +38,7 @@ describe("every ordinary name of an area", () => {
     ["hip", "hip, hips, groin, glute, glutes, adductor, adductors, piriformis, femoral neck, neck of the femur"],
     [
       "back",
-      "low back, lower back, low-back, back pain, back spasms, bad back, lumbar, sciatica, disc, slipped disc, SI joint",
+      "low back, lower back, low-back, back pain, back spasms, bad back, tight back, injured back, lumbar, sciatica, disc, slipped disc, SI joint",
     ],
     [
       "shoulder",
@@ -70,17 +78,30 @@ describe("words that mean something else", () => {
     "When can she go back pain-free?",
     "How do I get an athlete back injury free?",
     "How should the bar lower back to the floor?",
+    "How do I lower back into the squat?",
     "Is rest better? On the other hand, does it slow healing?",
+    "On one hand rest helps, but is loading better?",
     "Is hands-on treatment better than exercise?",
     "How many hands on sessions should I book?",
     "When should I hand a client over to a doctor?",
+    "When should I hand him over to a physio?",
+    "When do I hand them over to a doctor?",
+    "When should I hand her to someone else?",
+    "When do I hand someone over to a doctor?",
+    "When do I hand an injured athlete over to a doctor?",
+    "How do I train hand-eye coordination?",
     "Should I use a hand-held dynamometer?",
     "Is there a rule of thumb for adding weight?",
     "How heavy should a trap-bar deadlift be?",
     "How wide is a shoulder-width stance?",
     "Can he jump a 10 foot gap?",
     "How far is 20 feet in a sprint?",
+    "Is a 2 foot box jump too high?",
+    "How many feet of sprinting per session?",
+    "How many square feet does a home gym need?",
+    "Should I measure his jump in feet?",
     "Why can't my client touch his toes?",
+    "How many toes-to-bar should I program?",
     "How tight should a BFR cuff be?",
     "Is half-kneeling better than standing?",
     "How many handstands should a beginner do?",

@@ -283,7 +283,7 @@ describe("CourseHeader", () => {
       return line
     }
     expect(say(["shoulder", "neck"])).toBe(
-      "Found in its files: Shoulder, Neck and upper back. Press a body area to add another.",
+      "Found in its files: Shoulder · Neck and upper back. Press a body area to add another.",
     )
     expect(say([])).toBeUndefined()
   })

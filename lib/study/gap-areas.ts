@@ -1,7 +1,8 @@
 // lib/study/gap-areas.ts — which body areas a question is about that no course covers, from its words. A gap has no area
 // in the database: it is only recorded when all the courses were asked.
-// ponytail: a list of words, so a subject without one of them ("How many pitches can a pitcher throw?") is General. When
-// that is not good enough, have Haiku tag the question when it is recorded, and keep that in a column.
+// ponytail: a list of words, so a subject without one of them ("How many pitches can a pitcher throw?") is General, and
+// a body part in a saying that OTHER_MEANINGS does not have ("foot the bill") gives its area. When that is not good
+// enough, have Haiku tag the question when it is recorded, and keep that in a column.
 import { STUDY_BODY_AREA_CODES, type StudyBodyArea } from "@/lib/study/body-areas"
 
 /**
@@ -20,8 +21,9 @@ const WORDS: Record<StudyBodyArea, string[]> = {
     "femoral neck|neck of (?:the )?femur",
   ],
   back: [
-    "low back|lower back(?! (?:down|to|onto))|bad back",
+    "low back|lower back(?! (?:down|to|onto|into))|(?:bad|sore|stiff|tight|injured) back",
     "(?<!(?:upper|mid|middle) )back (?:pain|ache|spasm|injury|injuries|surgery|strain|stiffness)(?! free)",
+    "(?<!(?:upper|mid|middle) )back (?:hurt|problem|is (?:sore|stiff|tight))",
     "lumbar|sciatica|sciatic|sacroiliac|SI joint",
     "(?<!(?:cervical|neck|thoracic) )dis[ck](?! in (?:the|his|her) neck)",
   ],
@@ -39,10 +41,12 @@ const WORDS: Record<StudyBodyArea, string[]> = {
 
 /** Taken out first: there is the name of a body part in them, and they are not about one. */
 const OTHER_MEANINGS = [
-  "on the (?:one|other) hand|hands on|hands off|hands free|hand held|by hand|(?:first|second) hand",
-  "(?:left|right) hand side|hand (?:over|off|out)|hand (?:a|an|the|my) (?:client|athlete|patient|player)",
-  "rules? of thumb|head to toe|toe touch(?:es)?|touch(?:ing)? (?:the|your|their|his|her|my) toes",
-  "(?:shoulder|hip|knee) (?:width|height)|(?:[3-9]|\\d\\d+) (?:foot|feet)",
+  "on (?:the )?(?:one|other) hand|hands on|hands off|hands free|hand held|hand eye|by hand|(?:first|second) hand",
+  "(?:left|right) hand side|hand (?:over|off|out|him|her|them|someone)",
+  "hand (?:a|an|the|my) (?:\\w+ )?(?:client|athlete|patient|player)",
+  "rules? of thumb|head to toe|toe touch(?:es)?|touch(?:ing)? (?:the|your|their|his|her|my) toes|toes to bar",
+  "(?:shoulder|hip|knee) (?:width|height)|back on (?:his|her|their|my) feet",
+  "(?:[3-9]|\\d\\d+) (?:foot|feet)|[12] (?:foot|feet) (?:box|high|jump)|(?:how many|square|in) feet",
 ]
 
 const wordsIn = (list: string[], flags: string) => new RegExp(`\\b(?:${list.join("|")})s?\\b`, flags)

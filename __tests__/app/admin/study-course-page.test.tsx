@@ -47,7 +47,9 @@ it("says what its files are about, from this course's passages only: not his own
       ? [...passages(18, "shoulder"), ...passages(4, "neck"), ...passages(1, "elbow"), ...passages(8)]
       : passages(50, "hip"),
   )
-  expect(await show()).toContain("Found in its files: Shoulder, Neck and upper back. Press a body area to add another.")
+  expect(await show()).toContain(
+    "Found in its files: Shoulder · Neck and upper back. Press a body area to add another.",
+  )
 })
 
 it("says nothing when its files are about no area, or have not been read", async () => {

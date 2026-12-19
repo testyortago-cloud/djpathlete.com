@@ -87,7 +87,14 @@ const MINE: Library = {
     topic("t3", "Removed", "knee", "dismissed"),
     topic("t4", "Sleep", null),
   ],
-  pages: [{ topic_id: "t1", status: "failed", content: null }],
+  pages: [
+    { topic_id: "t1", status: "failed", content: null },
+    // Written the day before its files were read.
+    {
+      ...{ topic_id: "t4", status: "ready" },
+      content: { covered: true, sections: { differ: [] }, read_at: "2026-12-17T09:00:00+00:00" },
+    },
+  ],
   gaps: [
     gap("g1", "Is the knee stable?", "open", 3),
     gap("g2", "Does the knee swell?", "drafted"),
@@ -285,6 +292,11 @@ describe("the page of one area", () => {
       "Jumper's kneeSuggested",
     ])
     expect(screen.getByRole("link", { name: "Runner's knee" }).getAttribute("href")).toBe("/admin/study/topics/t1")
+  })
+
+  it("says when a topic's page is older than the files", async () => {
+    await openArea("general")
+    expect(rows(PARTS.topics).map((r) => r.textContent)).toEqual(["SleepKeptPage readyOut of date"])
   })
 
   it("lists the questions to study and the ones with a post started, and says how many are to study", async () => {
