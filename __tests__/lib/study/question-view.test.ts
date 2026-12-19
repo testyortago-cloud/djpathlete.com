@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { it, expect } from "vitest"
 import type { StudySource } from "@/lib/db/study-outputs"
-import { toQuestionView, toRecentQuestion } from "@/lib/study/question-view"
+import { toGapView, toQuestionView, toRecentQuestion } from "@/lib/study/question-view"
 
 const source = (courseId: string, page: number): StudySource => ({
   courseId,
@@ -16,6 +16,7 @@ const asked = {
   body_areas: [],
   course_ids: [],
   last_asked_at: "2026-12-18T10:00:00.000Z",
+  gap_status: null,
   answer: {
     lines: [
       { text: "Hold for 30 seconds.", cites: ["p1", "p2"], course_ids: ["c1", "c2"] },
@@ -70,6 +71,36 @@ it("shows the points with their courses, sources and pictures, and only how many
     leftOut: 2,
     notChecked: 1,
     unreadFiles: 3,
+    onGapList: false,
+  })
+})
+
+it.each([
+  ["open", true],
+  ["drafted", true],
+  ["dismissed", false],
+  [null, false],
+] as const)("with a gap status of %s, on the gap list: %j", (gap_status, onGapList) => {
+  const answer = { lines: [], left_out: [], unread_files: 0 }
+  expect(toQuestionView({ ...asked, answer, gap_status }, courses, sources).onGapList).toBe(onGapList)
+})
+
+it("a gap is shown with how often, its two days and how it stands", () => {
+  const gap = {
+    id: "g1",
+    question: "How long?",
+    times_asked: 3,
+    created_at: "2026-12-17T10:00:00+00:00",
+    last_asked_at: "2026-12-19T10:00:00+00:00",
+    gap_status: "drafted" as const,
+  }
+  expect(toGapView(gap)).toEqual({
+    id: "g1",
+    question: "How long?",
+    timesAsked: 3,
+    firstAsked: "17 Dec 2026",
+    lastAsked: "19 Dec 2026",
+    status: "drafted",
   })
 })
 

@@ -14,7 +14,15 @@ vi.mock("@/lib/supabase", () => ({
   },
 }))
 
-import { listStudyQuestions, recordStudyGap, saveStudyQuestion, type AskedQuestion } from "@/lib/db/study-questions"
+import {
+  countOpenStudyGaps,
+  listStudyGaps,
+  listStudyQuestions,
+  recordStudyGap,
+  saveStudyQuestion,
+  setStudyGapStatus,
+  type AskedQuestion,
+} from "@/lib/db/study-questions"
 
 const BIZ = "11111111-1111-1111-1111-111111111111"
 const line = { text: "Hold it.", cites: ["p1"], course_ids: ["c1"] }
@@ -64,11 +72,58 @@ it("lists the last 20 of its business, the last asked first, and never reads the
     "answer",
     "body_areas",
     "course_ids",
+    "gap_status",
     "id",
     "last_asked_at",
     "question",
     "times_asked",
   ])
+})
+
+it("lists the gaps of its business in any status, the most asked first, with only what is shown", async () => {
+  reply = { data: [{ id: "g1" }], error: null }
+  expect(await listStudyGaps(BIZ)).toEqual([{ id: "g1" }])
+  expect(queries.map((q) => q.table)).toEqual(["study_questions"])
+  expectAllScoped(queries, BIZ)
+  expect(hasOp(queries[0], "not", "gap_status", "is", null)).toBe(true)
+  expect(queries[0].ops.filter(([method]) => method === "order").map(([, args]) => args)).toEqual([
+    ["times_asked", { ascending: false }],
+    ["last_asked_at", { ascending: false }],
+  ])
+  expect(String(firstArg(queries[0], "select")).split(", ").sort()).toEqual([
+    "created_at",
+    "gap_status",
+    "id",
+    "last_asked_at",
+    "question",
+    "times_asked",
+  ])
+})
+
+it("counts the open gaps of its business, and reads no rows for it", async () => {
+  reply = { data: null, error: null, count: 3 }
+  expect(await countOpenStudyGaps(BIZ)).toBe(3)
+  expect(queries.map((q) => q.table)).toEqual(["study_questions"])
+  expectAllScoped(queries, BIZ)
+  expect(hasOp(queries[0], "eq", "gap_status", "open")).toBe(true)
+  expect(hasOp(queries[0], "select", "id", { count: "exact", head: true })).toBe(true)
+})
+
+it.each([
+  ["dismissed", ["open", "drafted"]],
+  ["open", ["dismissed"]],
+] as const)("makes a gap of its business %s only from %j, and changes nothing else of it", async (status, from) => {
+  reply = { data: { id: "g1" }, error: null }
+  expect(await setStudyGapStatus(BIZ, "g1", status)).toEqual({ id: "g1" })
+  expect(queries.map((q) => q.table)).toEqual(["study_questions"])
+  expectAllScoped(queries, BIZ)
+  expect(firstArg(queries[0], "update")).toEqual({ gap_status: status })
+  expect(hasOp(queries[0], "eq", "id", "g1")).toBe(true)
+  expect(hasOp(queries[0], "in", "gap_status", from)).toBe(true)
+})
+
+it("answers null when no row fits the change", async () => {
+  expect(await setStudyGapStatus(BIZ, "g1", "open")).toBeNull()
 })
 
 it("throws when one fails", async () => {
@@ -77,4 +132,7 @@ it("throws when one fails", async () => {
   await expect(saveStudyQuestion(BIZ, asked)).rejects.toThrow("saveStudyQuestion failed (23514): nope")
   await expect(listStudyQuestions(BIZ)).rejects.toThrow("listStudyQuestions failed (23514): nope")
   await expect(recordStudyGap(BIZ, asked, [1])).rejects.toThrow("recordStudyGap failed (23514): nope")
+  await expect(listStudyGaps(BIZ)).rejects.toThrow("listStudyGaps failed (23514): nope")
+  await expect(countOpenStudyGaps(BIZ)).rejects.toThrow("countOpenStudyGaps failed (23514): nope")
+  await expect(setStudyGapStatus(BIZ, "g1", "open")).rejects.toThrow("setStudyGapStatus failed (23514): nope")
 })

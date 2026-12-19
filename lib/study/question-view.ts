@@ -1,6 +1,6 @@
-// lib/study/question-view.ts — a question and its answer as they are shown. What was left out, the passages and the
-// cost never leave the server: only how many points were left out does.
-import type { AskedQuestion, StoredQuestion } from "@/lib/db/study-questions"
+// lib/study/question-view.ts — a question and its answer as they are shown, and a gap. What was left out, the passages
+// and the cost never leave the server: only how many points were left out does.
+import type { GapStatus, StoredQuestion, StudyGap } from "@/lib/db/study-questions"
 import type { StudySource } from "@/lib/db/study-outputs"
 import { bodyAreaLabel, type StudyBodyArea } from "@/lib/study/body-areas"
 import { toLineViews } from "@/lib/study/overview-view"
@@ -29,6 +29,8 @@ export interface QuestionView {
   notChecked: number
   /** How many of the files it was asked of had not been read then. */
   unreadFiles: number
+  /** True while it is a gap that has not been dismissed. */
+  onGapList: boolean
 }
 
 /** One asked before. */
@@ -41,11 +43,22 @@ export interface RecentQuestion extends QuestionView {
   courseId: string | null
 }
 
+/** A question that no course covers, on the list of gaps. */
+export interface GapView {
+  id: string
+  question: string
+  timesAsked: number
+  /** Both e.g. 18 Dec 2026. */
+  firstAsked: string
+  lastAsked: string
+  status: GapStatus
+}
+
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" })
 
 /** `courses` are all of the business's, with their names now. */
 export function toQuestionView(
-  asked: Pick<AskedQuestion, "question" | "body_areas" | "course_ids" | "answer"> & { last_asked_at: string },
+  asked: Omit<StoredQuestion, "id" | "times_asked">,
   courses: { id: string; title: string }[],
   sources: ReadonlyMap<string, StudySource>,
 ): QuestionView {
@@ -67,6 +80,7 @@ export function toQuestionView(
     leftOut: left_out.filter((l) => l.reason !== "not_checked" && !kept.has(l.text)).length,
     notChecked: left_out.filter((l) => l.reason === "not_checked").length,
     unreadFiles: unread_files,
+    onGapList: asked.gap_status === "open" || asked.gap_status === "drafted",
   }
 }
 
@@ -84,3 +98,12 @@ export function toRecentQuestion(
     courseId: asked.course_ids.find((id) => courses.some((c) => c.id === id)) ?? null,
   }
 }
+
+export const toGapView = (gap: StudyGap): GapView => ({
+  id: gap.id,
+  question: gap.question,
+  timesAsked: gap.times_asked,
+  firstAsked: day.format(new Date(gap.created_at)),
+  lastAsked: day.format(new Date(gap.last_asked_at)),
+  status: gap.gap_status,
+})

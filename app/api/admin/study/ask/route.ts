@@ -103,13 +103,17 @@ export const POST = withAudit(
     const { costUsd } = written
     const answer = { ...written.answer, unread_files: askedOf.length - ready.length }
     const asked = { asked_by: userId, question, body_areas, course_ids, answer, cost_usd: costUsd }
-    const view = toQuestionView({ ...asked, last_asked_at: new Date().toISOString() }, courses, sources)
+    const now = new Date().toISOString()
+    const view = toQuestionView({ ...asked, last_asked_at: now, gap_status: null }, courses, sources)
     const problems = view.notChecked ? [PART_NOT_CHECKED] : []
     // The answer may be in a file that is being read now. Any other status can last for ever, so it does not hide a gap.
     const beingRead = askedOf.some((f) => f.status === "processing")
     try {
       if (answer.lines.length || filtered || beingRead) await saveStudyQuestion(businessId, asked)
-      else await recordStudyGap(businessId, asked, embedding)
+      else {
+        await recordStudyGap(businessId, asked, embedding)
+        view.onGapList = true
+      }
     } catch (err) {
       logFailure("saving", err)
       problems.push(NOT_SAVED)

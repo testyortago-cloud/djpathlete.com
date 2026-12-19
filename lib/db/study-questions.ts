@@ -26,11 +26,25 @@ export interface AskedQuestion {
   cost_usd: number
 }
 
+export type GapStatus = "open" | "dismissed" | "drafted"
+
 /** One that was kept, as far as it is shown. */
 export interface StoredQuestion extends Pick<AskedQuestion, "question" | "body_areas" | "course_ids" | "answer"> {
   id: string
   times_asked: number
   last_asked_at: string
+  /** Null for a question that shows no gap. */
+  gap_status: GapStatus | null
+}
+
+/** A question that no course covers, as far as it is shown. */
+export interface StudyGap {
+  id: string
+  question: string
+  times_asked: number
+  created_at: string
+  last_asked_at: string
+  gap_status: GapStatus
 }
 
 function getClient() {
@@ -77,10 +91,57 @@ export async function recordStudyGap(
 export async function listStudyQuestions(businessId: string): Promise<StoredQuestion[]> {
   const { data, error } = await getClient()
     .from("study_questions")
-    .select("id, question, body_areas, course_ids, answer, times_asked, last_asked_at")
+    .select("id, question, body_areas, course_ids, answer, times_asked, last_asked_at, gap_status")
     .eq("business_id", businessId)
     .order("last_asked_at", { ascending: false })
     .limit(20)
   if (error) fail("listStudyQuestions", error)
   return (data ?? []) as StoredQuestion[]
+}
+
+/**
+ * Every gap of a business, the dismissed ones too: the most asked first, then the last asked.
+ * ponytail: PostgREST answers 1000 rows at most, so past that the least asked are missing. Read it in pages then.
+ */
+export async function listStudyGaps(businessId: string): Promise<StudyGap[]> {
+  const { data, error } = await getClient()
+    .from("study_questions")
+    .select("id, question, times_asked, created_at, last_asked_at, gap_status")
+    .eq("business_id", businessId)
+    .not("gap_status", "is", null)
+    .order("times_asked", { ascending: false })
+    .order("last_asked_at", { ascending: false })
+  if (error) fail("listStudyGaps", error)
+  return (data ?? []) as StudyGap[]
+}
+
+export async function countOpenStudyGaps(businessId: string): Promise<number> {
+  const { count, error } = await getClient()
+    .from("study_questions")
+    .select("id", { count: "exact", head: true })
+    .eq("business_id", businessId)
+    .eq("gap_status", "open")
+  if (error) fail("countOpenStudyGaps", error)
+  return count ?? 0
+}
+
+/** Which status each one may follow. Never null, so a question that shows no gap is not made one. */
+const FOLLOWS = { dismissed: ["open", "drafted"], open: ["dismissed"] }
+
+/** Dismisses a gap, or puts it back on the list. Null when there is no such gap in this business, or not in that status. */
+export async function setStudyGapStatus(
+  businessId: string,
+  id: string,
+  status: keyof typeof FOLLOWS,
+): Promise<{ id: string } | null> {
+  const { data, error } = await getClient()
+    .from("study_questions")
+    .update({ gap_status: status })
+    .eq("business_id", businessId)
+    .eq("id", id)
+    .in("gap_status", FOLLOWS[status])
+    .select("id")
+    .maybeSingle()
+  if (error) fail("setStudyGapStatus", error)
+  return data as { id: string } | null
 }

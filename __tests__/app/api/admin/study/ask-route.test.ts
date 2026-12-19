@@ -181,6 +181,7 @@ describe("POST /ask", () => {
         leftOut: 0,
         notChecked: 0,
         unreadFiles: 0,
+        onGapList: false,
       },
       problem: null,
     })
@@ -251,7 +252,10 @@ describe("not covered", () => {
     matchMock.mockResolvedValue(FOUND.map((p) => ({ ...p, similarity: MIN_SIMILARITY - 0.01 })))
     const res = await ask()
     expect(res.status).toBe(200)
-    expect(await res.json()).toMatchObject({ answer: { covered: false, points: [], leftOut: 0 }, problem: null })
+    expect(await res.json()).toMatchObject({
+      answer: { covered: false, points: [], leftOut: 0, onGapList: true },
+      problem: null,
+    })
     expect(writerMock).not.toHaveBeenCalled()
     expect(gapMock).toHaveBeenCalledWith(
       BIZ,
@@ -306,6 +310,7 @@ describe("not covered", () => {
       expect((await (await ask({ question: QUESTION, ...filter })).json()).answer).toMatchObject({
         covered: false,
         filtered: true,
+        onGapList: false,
       })
       expect(gapMock).not.toHaveBeenCalled()
       expect(saveMock.mock.calls[0][1]).toMatchObject({ ...filter, answer: NO_ANSWER })
@@ -398,7 +403,12 @@ describe("files that have not been read", () => {
   ])("with one that is %s, not covered is a gap: %j", async (status, gap) => {
     filesMock.mockResolvedValue([read(`file-${COURSE}`), file("late", COURSE2, status)])
     writes()
-    expect((await (await ask()).json()).answer).toMatchObject({ covered: false, filtered: false, unreadFiles: 1 })
+    expect((await (await ask()).json()).answer).toMatchObject({
+      covered: false,
+      filtered: false,
+      unreadFiles: 1,
+      onGapList: gap,
+    })
     expect(gapMock).toHaveBeenCalledTimes(gap ? 1 : 0)
     expect(saveMock).toHaveBeenCalledTimes(gap ? 0 : 1)
     const stored = (gap ? gapMock : saveMock).mock.calls[0][1]
@@ -602,7 +612,7 @@ describe("an answer that could not be saved", () => {
     const res = await ask()
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({
-      answer: { covered },
+      answer: { covered, onGapList: false },
       problem: NOT_SAVED,
     })
     expect(audited().metadata).toMatchObject({ covered })

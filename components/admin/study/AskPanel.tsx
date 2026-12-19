@@ -4,6 +4,7 @@
 // the questions asked before. Every question sent costs money, so only one is ever on its way, and opening an old one
 // sends nothing.
 import { startTransition, useEffect, useId, useRef, useState } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ChevronRight, LoaderCircle, RotateCcw, Send } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -342,7 +343,7 @@ function OnlyIn({ parts, className }: { parts: string[]; className?: string }) {
 
 /** Everything but the question. `problem` is the route's, with a new answer: it says all that went wrong with it. */
 function Answer({ answer, problem = null }: { answer: QuestionView; problem?: string | null }) {
-  const { covered, filtered, points, leftOut, notChecked, unreadFiles } = answer
+  const { covered, filtered, points, leftOut, notChecked, unreadFiles, onGapList } = answer
   const trouble = problem ?? (notChecked > 0 ? PART_NOT_CHECKED : null)
   return (
     <>
@@ -352,6 +353,15 @@ function Answer({ answer, problem = null }: { answer: QuestionView; problem?: st
         <p className="text-base">
           {filtered ? "Nothing in the part you chose covers this." : "Your courses don't cover this."} Nothing was
           guessed.
+        </p>
+      )}
+      {onGapList && (
+        <p>
+          It is on your{" "}
+          <Link href="/admin/study/gaps" className="underline underline-offset-2 hover:text-primary">
+            gap list
+          </Link>
+          .
         </p>
       )}
       {trouble && <p>{trouble}</p>}

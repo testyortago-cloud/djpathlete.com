@@ -2,13 +2,21 @@
 // Excluded from `npm test`.
 //
 // The rules of migration 00311 that live in SQL: which open gap record_study_gap counts a question with, and what a
-// question may be. It runs the real function through the real PostgREST, as the app does, writes questions for two
+// question may be. And which status of a gap may follow which. It runs the real function through the real PostgREST, as the app does, writes questions for two
 // businesses and deletes them afterwards. Vectors are built here: no AI call is made.
 //
 // DEV CLONE ONLY: it refuses to start unless .env.local points at the clone.
 import { describe, it, expect, afterEach } from "vitest"
 import { createServiceRoleClient } from "@/lib/supabase"
-import { listStudyQuestions, recordStudyGap, saveStudyQuestion, type AskedQuestion } from "@/lib/db/study-questions"
+import {
+  countOpenStudyGaps,
+  listStudyGaps,
+  listStudyQuestions,
+  recordStudyGap,
+  saveStudyQuestion,
+  setStudyGapStatus,
+  type AskedQuestion,
+} from "@/lib/db/study-questions"
 
 const CLONE_HOST = "anjvztjiokcgiyhobknq.supabase.co"
 // Two existing test businesses on the clone (seeded tenants, not DJP).
@@ -99,6 +107,69 @@ describe("record_study_gap (dev clone)", () => {
     expect(ours).toMatchObject({ times_asked: 1 })
     expect(await rowOf(ours.id)).toMatchObject({ business_id: BIZ_A })
     expect(await rowOf(theirs.id)).toEqual(before)
+  })
+})
+
+describe("the list of gaps (dev clone)", () => {
+  const setTo = async (id: string, gap_status: string) => {
+    const { error } = await supabase.from("study_questions").update({ gap_status }).eq("id", id)
+    expect(error).toBeNull()
+  }
+
+  it.each([
+    ["open", "dismissed", true],
+    ["drafted", "dismissed", true],
+    ["dismissed", "dismissed", false],
+    ["dismissed", "open", true],
+    ["open", "open", false],
+    ["drafted", "open", false],
+  ] as const)("from %s to %s: %j, and nothing else of it changes", async (from, to, may) => {
+    const { id } = await recordStudyGap(BIZ_A, asked("one"), at(0))
+    await setTo(id, from)
+    const before = await rowOf(id)
+    expect(await setStudyGapStatus(BIZ_A, id, to)).toEqual(may ? { id } : null)
+    expect(await rowOf(id)).toEqual({ ...before, gap_status: may ? to : from })
+  })
+
+  it("never changes another business's gap, nor a question that is no gap", async () => {
+    const theirs = await recordStudyGap(BIZ_B, asked("theirs"), at(0))
+    await saveStudyQuestion(BIZ_A, asked("one area", { body_areas: ["knee"] }))
+    const { data } = await supabase.from("study_questions").select("id").eq("question", `${PROBE} one area`).single()
+    for (const id of [theirs.id, data!.id]) {
+      const before = await rowOf(id)
+      for (const to of ["dismissed", "open"] as const) expect(await setStudyGapStatus(BIZ_A, id, to)).toBeNull()
+      expect(await rowOf(id)).toEqual(before)
+    }
+    await setTo(theirs.id, "dismissed")
+    expect(await setStudyGapStatus(BIZ_A, theirs.id, "open")).toBeNull()
+    expect((await rowOf(theirs.id)).gap_status).toBe("dismissed")
+  })
+
+  it("lists every gap of one business, the most asked first and then the last asked, and counts the open ones", async () => {
+    const openBefore = await countOpenStudyGaps(BIZ_A)
+    const dismissed = await recordStudyGap(BIZ_A, asked("dismissed"), at(0))
+    await setTo(dismissed.id, "dismissed")
+    const twice = await recordStudyGap(BIZ_A, asked("twice"), at(60))
+    await recordStudyGap(BIZ_A, asked("twice"), at(60))
+    const last = await recordStudyGap(BIZ_A, asked("last"), at(120))
+    await saveStudyQuestion(BIZ_A, asked("no gap", { body_areas: ["knee"] }))
+    await recordStudyGap(BIZ_B, asked("theirs"), at(0))
+
+    const ours = (await listStudyGaps(BIZ_A)).filter((g) => g.question.startsWith(PROBE))
+    expect(ours.map((g) => [g.id, g.times_asked, g.gap_status])).toEqual([
+      [twice.id, 2, "open"],
+      [last.id, 1, "open"],
+      [dismissed.id, 1, "dismissed"],
+    ])
+    expect(Object.keys(ours[0]).sort()).toEqual([
+      "created_at",
+      "gap_status",
+      "id",
+      "last_asked_at",
+      "question",
+      "times_asked",
+    ])
+    expect(await countOpenStudyGaps(BIZ_A)).toBe(openBefore + 2)
   })
 })
 

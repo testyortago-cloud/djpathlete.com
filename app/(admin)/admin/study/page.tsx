@@ -4,6 +4,7 @@ import { requirePermission } from "@/lib/permissions/guard"
 import { resolveAdminTenant } from "@/lib/tenancy/resolve"
 import { listStudyCourses } from "@/lib/db/study-courses"
 import { listStudyFileSummaries, type StudyFileStatus } from "@/lib/db/study-files"
+import { countOpenStudyGaps } from "@/lib/db/study-questions"
 import { bodyAreaLabel } from "@/lib/study/body-areas"
 import { courseStatus } from "@/lib/study/course-status"
 import { StudySwitch } from "@/components/admin/study/StudySwitch"
@@ -26,7 +27,11 @@ const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", y
 export default async function AdminStudyPage() {
   await requirePermission("study")
   const { businessId } = await resolveAdminTenant()
-  const [courses, summaries] = await Promise.all([listStudyCourses(businessId), listStudyFileSummaries(businessId)])
+  const [courses, summaries, openGaps] = await Promise.all([
+    listStudyCourses(businessId),
+    listStudyFileSummaries(businessId),
+    countOpenStudyGaps(businessId),
+  ])
 
   const filesByCourse = new Map<string, { status: StudyFileStatus }[]>()
   for (const s of summaries) {
@@ -37,7 +42,9 @@ export default async function AdminStudyPage() {
 
   return (
     <div className="space-y-6">
-      <StudySwitch open="Courses">Your courses in one place, summed up and easy to find.</StudySwitch>
+      <StudySwitch open="Courses" openGaps={openGaps}>
+        Your courses in one place, summed up and easy to find.
+      </StudySwitch>
 
       <DataTableCard>
         <DataTable>

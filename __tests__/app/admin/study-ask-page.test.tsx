@@ -16,19 +16,19 @@ vi.mock("@/lib/tenancy/resolve", () => ({ resolveAdminTenant: vi.fn() }))
 vi.mock("@/lib/db/study-courses", () => ({ listStudyCourses: vi.fn() }))
 vi.mock("@/lib/db/study-files", () => ({ listStudyFileSummaries: vi.fn() }))
 vi.mock("@/lib/db/study-outputs", () => ({ resolveStudySources: vi.fn() }))
-vi.mock("@/lib/db/study-questions", () => ({ listStudyQuestions: vi.fn() }))
+vi.mock("@/lib/db/study-questions", () => ({ listStudyQuestions: vi.fn(), countOpenStudyGaps: vi.fn() }))
 
 import { auth } from "@/lib/auth"
 import { resolveAdminTenant } from "@/lib/tenancy/resolve"
 import { listStudyCourses } from "@/lib/db/study-courses"
 import { listStudyFileSummaries } from "@/lib/db/study-files"
 import { resolveStudySources } from "@/lib/db/study-outputs"
-import { listStudyQuestions } from "@/lib/db/study-questions"
+import { countOpenStudyGaps, listStudyQuestions } from "@/lib/db/study-questions"
 import { canAccessPath } from "@/lib/permissions/registry"
 import Page from "@/app/(admin)/admin/study/ask/page"
 
 const COURSE2 = "00000000-0000-0000-0000-0000000000c2"
-const READERS = [listStudyCourses, listStudyFileSummaries, listStudyQuestions]
+const READERS = [listStudyCourses, listStudyFileSummaries, listStudyQuestions, countOpenStudyGaps]
 const row = {
   id: "q1",
   question: "How long?",
@@ -36,6 +36,7 @@ const row = {
   course_ids: [],
   times_asked: 1,
   last_asked_at: "2026-12-18T10:00:00+00:00",
+  gap_status: null,
   answer: {
     lines: [{ text: "Hold it.", cites: ["p1", "p2"], course_ids: [COURSE] }],
     left_out: [{ text: "Never said by a course.", cites: ["p3"], reason: "unsupported" }],
@@ -60,6 +61,7 @@ beforeEach(() => {
     { id: "f3", course_id: COURSE2, status: "processing" },
   ])
   answer(listStudyQuestions, [row])
+  answer(countOpenStudyGaps, 0)
   answer(resolveStudySources, new Map())
 })
 

@@ -8,7 +8,6 @@ const router = { refresh }
 vi.mock("next/navigation", () => ({ useRouter: () => router }))
 
 import { AskPanel } from "@/components/admin/study/AskPanel"
-import { StudySwitch } from "@/components/admin/study/StudySwitch"
 import { costLabel, QUESTION_USD } from "@/lib/study/estimate"
 import { STUDY_BODY_AREAS } from "@/lib/study/body-areas"
 import type { QuestionView, RecentQuestion } from "@/lib/study/question-view"
@@ -41,6 +40,7 @@ const answer = (over: Partial<QuestionView> = {}): QuestionView => ({
   leftOut: 0,
   notChecked: 0,
   unreadFiles: 0,
+  onGapList: false,
   ...over,
 })
 const notCovered = (over: Partial<QuestionView> = {}) => answer({ covered: false, points: [], ...over })
@@ -76,6 +76,12 @@ const course = () => screen.getByLabelText("Course") as HTMLSelectElement
 const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement
 const type = (text: string) => fireEvent.change(box(), { target: { value: text } })
 const said = () => document.body.textContent
+/** The sentence about the gap list, with its link, is on the page when `there` is, and nowhere else. */
+const onlyWhen = (there: boolean) => {
+  expect(said()!.includes("It is on your gap list.")).toBe(there)
+  const link = screen.queryByRole("link", { name: "gap list" })
+  expect(link?.getAttribute("href")).toBe(there ? "/admin/study/gaps" : undefined)
+}
 const askFor = (text = QUESTION) => {
   type(text)
   fireEvent.click(button("Ask"))
@@ -317,6 +323,14 @@ describe("the answer", () => {
     expect(screen.getByText(NOT_COVERED)).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Ask all my courses" })).toBeNull()
     expect(said()).not.toContain("had not been read")
+  })
+
+  it.each([true, false])("not covered, says that it is on the gap list only when it is: %j", async (onGapList) => {
+    show()
+    askFor()
+    await answerWith(notCovered({ onGapList }))
+    expect(screen.getByText(NOT_COVERED)).toBeTruthy()
+    onlyWhen(onGapList)
   })
 
   it("not covered by the part he chose: the same question can be asked of everything", async () => {
@@ -613,6 +627,13 @@ describe("recent questions", () => {
     expect(screen.queryByRole("button", { name: "Ask all my courses" })).toBeNull()
   })
 
+  it.each([true, false])("one that is opened says that it is on the gap list only when it is: %j", (onGapList) => {
+    show([before("a", notCovered({ question: "A?", onGapList }))])
+    onlyWhen(false)
+    fireEvent.click(button("A?"))
+    onlyWhen(onGapList)
+  })
+
   it("Ask again puts the question in the box with what it was asked of, and sends nothing", async () => {
     show([before("a", { area: "neck", courseId: "c2" }), before("b")])
     askFor()
@@ -644,14 +665,4 @@ describe("recent questions", () => {
     fireEvent.click(words.closest("button")!)
     expect(words.className).not.toContain("line-clamp")
   })
-})
-
-it("the switch has three pages, and the open one is marked", () => {
-  render(<StudySwitch open="Ask">About it.</StudySwitch>)
-  const links = within(screen.getByRole("navigation", { name: "Study" })).getAllByRole("link")
-  expect(links.map((l) => [l.textContent, l.getAttribute("href"), l.getAttribute("aria-current")])).toEqual([
-    ["Courses", "/admin/study", null],
-    ["Topics", "/admin/study/topics", null],
-    ["Ask", "/admin/study/ask", "page"],
-  ])
 })

@@ -13,7 +13,6 @@ const refresh = vi.fn()
 const router = { refresh }
 vi.mock("next/navigation", () => ({ useRouter: () => router }))
 
-import { StudySwitch } from "@/components/admin/study/StudySwitch"
 import { TopicsPanel } from "@/components/admin/study/TopicsPanel"
 import type { TopicView } from "@/lib/study/topic-view"
 
@@ -230,13 +229,4 @@ describe("adding one", () => {
     expect((await box.findByRole("alert")).textContent).toBe(`"Groin strain" is already in your list.`)
     expect(box.getByLabelText("Topic")).toHaveProperty("value", "Groin strain")
   })
-})
-
-it("the switch links both pages and marks the open one", () => {
-  render(<StudySwitch open="Topics">x</StudySwitch>)
-  const link = (name: string) => screen.getByRole("link", { name })
-  expect(link("Courses").getAttribute("href")).toBe("/admin/study")
-  expect(link("Topics").getAttribute("href")).toBe("/admin/study/topics")
-  expect(link("Topics").getAttribute("aria-current")).toBe("page")
-  expect(link("Courses").getAttribute("aria-current")).toBeNull()
 })

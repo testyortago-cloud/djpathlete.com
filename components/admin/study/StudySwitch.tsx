@@ -1,15 +1,26 @@
-// components/admin/study/StudySwitch.tsx — the top of the three Study pages: its name, and the switch between them.
+// components/admin/study/StudySwitch.tsx — the top of the four Study pages: its name, and the switch between them.
 import Link from "next/link"
-import { Library, ListChecks, MessageCircleQuestionMark } from "lucide-react"
+import { Library, ListChecks, MessageCircleQuestionMark, Puzzle } from "lucide-react"
+import { DataTableBadge } from "@/components/ui/data-table"
 import { cn } from "@/lib/utils"
 
 const PAGES = [
   { name: "Courses", href: "/admin/study", icon: Library },
   { name: "Topics", href: "/admin/study/topics", icon: ListChecks },
   { name: "Ask", href: "/admin/study/ask", icon: MessageCircleQuestionMark },
+  { name: "Gaps", href: "/admin/study/gaps", icon: Puzzle },
 ] as const
 
-export function StudySwitch({ open, children }: { open: (typeof PAGES)[number]["name"]; children: string }) {
+export function StudySwitch({
+  open,
+  openGaps,
+  children,
+}: {
+  open: (typeof PAGES)[number]["name"]
+  /** How many questions are left to study. */
+  openGaps: number
+  children: string
+}) {
   return (
     <div className="space-y-4">
       <div>
@@ -20,22 +31,32 @@ export function StudySwitch({ open, children }: { open: (typeof PAGES)[number]["
         aria-label="Study"
         className="flex w-full gap-1 rounded-lg bg-white p-1 shadow-sm ring-1 ring-border sm:w-fit"
       >
-        {PAGES.map(({ name, href, icon: Icon }) => (
-          <Link
-            key={name}
-            href={href}
-            aria-current={name === open ? "page" : undefined}
-            className={cn(
-              "inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-md px-2 text-sm font-semibold transition-colors sm:h-10 sm:flex-none sm:px-4",
-              name === open
-                ? "bg-primary text-white shadow-sm hover:bg-primary hover:text-white"
-                : "text-muted-foreground hover:bg-primary/10 hover:text-primary",
-            )}
-          >
-            <Icon className="size-4" aria-hidden="true" />
-            {name}
-          </Link>
-        ))}
+        {PAGES.map(({ name, href, icon: Icon }) => {
+          const left = name === "Gaps" ? openGaps : 0
+          return (
+            <Link
+              key={name}
+              href={href}
+              aria-current={name === open ? "page" : undefined}
+              aria-label={left > 0 ? `${name}, ${left} to study` : undefined}
+              className={cn(
+                // On a phone the icon and the number are above the name: beside it, four names do not fit.
+                "inline-flex h-14 flex-1 flex-wrap content-center items-center justify-center gap-1 rounded-md px-1 text-sm font-semibold transition-colors sm:h-10 sm:flex-none sm:flex-nowrap sm:gap-2 sm:px-4",
+                name === open
+                  ? "bg-primary text-white shadow-sm hover:bg-primary hover:text-white"
+                  : "text-muted-foreground hover:bg-primary/10 hover:text-primary",
+              )}
+            >
+              <Icon className="size-4" aria-hidden="true" />
+              <span className="order-1 basis-full text-center sm:order-none sm:basis-auto">{name}</span>
+              {left > 0 && (
+                <DataTableBadge tone="info" className={cn("px-1.5 py-0 sm:py-0.5", name === open && "bg-white")}>
+                  {left}
+                </DataTableBadge>
+              )}
+            </Link>
+          )
+        })}
       </nav>
     </div>
   )

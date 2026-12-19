@@ -6,7 +6,8 @@ export interface RecordedQuery {
   table: string
   ops: Op[]
 }
-export type Reply = { data: unknown; error: unknown }
+/** `count` is what a count query answers. */
+export type Reply = { data: unknown; error: unknown; count?: number }
 
 export function createStudyRecorder(respond: (q: RecordedQuery) => Reply) {
   const queries: RecordedQuery[] = []
