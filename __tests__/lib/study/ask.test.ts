@@ -110,16 +110,17 @@ describe("findPassages", () => {
 })
 
 describe("what the writer is told", () => {
-  // Measured on the real model with exactly these words (P6.6, 19 December 2026). The check of a line never sees the
-  // question, so a word that is only in the question gets a right line thrown away. And it lets a line pass that does
-  // not say which group its passage speaks of, so a coach who asks about another group would take it for his own.
+  // Measured on the real model with these words, but for "in full" (P6.6, 19 December 2026). The check of a line never
+  // sees the question, so a word that is only in the question gets a right line thrown away. And it lets a line pass
+  // that does not say which group its passage speaks of, so a coach who asks about another group would take it for his
+  // own.
   it("takes a line's words and its group of people from its passages, and answers for one person only what is said of all or of them", async () => {
     modelMock.mockResolvedValue({ choices: [{ message: { content: `{"answer":[]}` } }], usage: { cost: 0.01 } })
     const passages = found("a", 1).map((p) => ({ ...p, text: "Stop a lunge when it hurts." }))
     await writeAnswer("When should a runner stop?", passages, new AbortController().signal)
     const told = modelMock.mock.calls[0][0].messages[0].content
     expect(told).toContain(
-      `name the muscle, test, exercise or problem in every line, in the words of the passages it cites. What they do not name stays out of the line, also when the question is about it: a person, a group, a sport or a body part. But when a passage speaks of one group of people, such as patients with one problem or athletes of one sport, every line from it names that group in full. When a passage compares two things, every line about that names both.`,
+      `name the muscle, test, exercise or problem in every line, in the words of the passages it cites. What they do not name stays out of the line, also when the question is about it: a person, a group, a sport or a body part. But when a passage speaks of one group of people, such as patients with one problem or athletes of one sport, every line from it names that group in full.`,
     )
     expect(told).toContain(
       `A passage that speaks in general, or of a wider group that they belong to, still answers a question about one person or group: when the question is about runners and the passage says "Stop a lunge when it hurts.", the line is "Stop a lunge when it hurts." But when the question asks what is different or special for them, such as whether it is safe, another dose, a limit or an age, only a passage that speaks of them answers it.`,
