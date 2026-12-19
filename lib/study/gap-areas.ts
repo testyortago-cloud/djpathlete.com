@@ -21,7 +21,8 @@ const WORDS: Record<StudyBodyArea, string[]> = {
     "femoral neck|neck of (?:the )?femur",
   ],
   back: [
-    "low back|lower back(?! (?:down|to|onto|into))|(?:bad|sore|stiff|tight|injured) back(?! (?:to|into)\\b)",
+    "low back|lower back(?! (?:down|to|onto|into)\\b)",
+    "(?:bad|sore|stiff|tight) back|injured back(?! (?:to|into)\\b)",
     "(?<!(?:upper|mid|middle) )back (?:pain|ache|spasm|injury|injuries|surgery|strain|stiffness)(?! free)",
     "(?<!(?:upper|mid|middle) )back (?:hurt|problem(?! free)|is (?:sore|stiff|tight))",
     "lumbar|sciatica|sciatic|sacroiliac|SI joint",
