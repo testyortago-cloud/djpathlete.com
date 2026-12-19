@@ -5,14 +5,17 @@
 --   was asked of all the courses and that none of them covers.
 -- READERS: record_study_gap, to find a gap already there. The list of questions and of gaps arrives with the page.
 --
--- answer is { lines: {text, cites, course_ids}[], left_out: {text, cites, reason}[] }, cites being study_chunks ids with
---   no foreign key: a file read again leaves ids that are gone, and the page says so. left_out is what was written and
---   paid for but not shown, with the reason. It is for measuring, and never sent to the browser.
+-- answer is { lines: {text, cites, course_ids}[], left_out: {text, cites, reason}[], unread_files }, cites being
+--   study_chunks ids with no foreign key: a file read again leaves ids that are gone, and the page says so. left_out is
+--   what was written and paid for but not shown, with the reason. It is for measuring, and never sent to the browser.
+--   unread_files is how many of the files it was asked of had not been read then.
 -- body_areas and course_ids are the filter the question was asked with: empty for all of them. No foreign key either.
--- gap_status is null for a question that shows no gap. 'open' is a gap nobody has dealt with, 'dismissed' one the coach
---   does not want, 'drafted' one that something was made from. Only an open one is counted again.
+-- gap_status is null for a question that shows no gap, or that a file still being read may answer. 'open' is a gap nobody
+--   has dealt with, 'dismissed' one the coach does not want, 'drafted' one that something was made from. Only an open one
+--   is counted again.
 -- embedding is the question's, kept only to know a near-same question again, so only a gap has one.
--- times_asked and cost_usd grow with every near-same question; question, asked_by and created_at stay the first one's.
+-- times_asked and cost_usd grow with every near-same question, and answer and last_asked_at are the latest one's;
+--   question, asked_by and created_at stay the first one's. The audit log has what every single one cost.
 --
 -- body_areas CHECK: the same eight codes, in the same order, as STUDY_BODY_AREAS in lib/study/body-areas.ts.
 -- __tests__/lib/study/body-areas.test.ts reads this file and fails if they drift.
@@ -51,6 +54,16 @@ create policy "Service role full access on study_questions"
 -- every row, also one that was found by its words only. score is by rank, so the best of 40 bad matches scores as high
 -- as the best of 40 good ones; similarity tells them apart. Postgres cannot change what a function returns, so it is
 -- dropped and made again, with the same grants.
+--
+-- The index on the embeddings (HNSW) is approximate, and the filters by business, course and area run after it: it finds
+-- some 40 passages of everybody's, and a small course can lose all of them. With few passages the planner does not use
+-- it, but when it does, a miss would read as "not covered". So hnsw.iterative_scan: the index goes on until 40 are left
+-- after the filters, the nearest first.
+-- ponytail: it stops after 20,000 passages (hnsw.max_scan_tuples). Past that many in the table, partition by business.
+--
+-- Only a superuser may put a setting on a function before the extension that owns it is loaded, and a new connection has
+-- not loaded it yet. Reading any vector loads it.
+select '[1]'::vector;
 drop function if exists public.match_study_chunks(uuid, vector, text, text[], uuid[], int);
 create function public.match_study_chunks(
   p_business_id uuid,
@@ -80,6 +93,7 @@ language sql
 stable
 security invoker
 set search_path = public
+set hnsw.iterative_scan = 'strict_order'
 as $$
   with vec as (
     select c.id, row_number() over (order by c.embedding <=> p_embedding) as r
@@ -121,8 +135,7 @@ revoke execute on function public.match_study_chunks(uuid, vector, text, text[],
 grant execute on function public.match_study_chunks(uuid, vector, text, text[], uuid[], int) to service_role;
 
 -- Counts a question that no course covers: with the business's nearest OPEN gap when that is nearly the same question
--- (similarity over 0.9), else as a new open gap. What was left out of its answer is added to that gap's, so that nothing
--- paid for is lost.
+-- (similarity over 0.9), else as a new open gap. That gap then has the latest answer: files may have been read since.
 create or replace function public.record_study_gap(
   p_business_id uuid,
   p_asked_by uuid,
@@ -146,7 +159,7 @@ begin
     set times_asked = q.times_asked + 1,
         last_asked_at = now(),
         cost_usd = q.cost_usd + p_cost_usd,
-        answer = jsonb_set(q.answer, '{left_out}', (q.answer -> 'left_out') || (p_answer -> 'left_out'))
+        answer = p_answer
     where q.business_id = p_business_id
       and q.gap_status = 'open'
       and q.id = (

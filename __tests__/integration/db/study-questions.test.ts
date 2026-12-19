@@ -33,7 +33,7 @@ const asked = (question: string, more: Partial<AskedQuestion> = {}): AskedQuesti
   question: `${PROBE} ${question}`,
   body_areas: [],
   course_ids: [],
-  answer: { lines: [], left_out: [{ text: question, cites: [], reason: "unsupported" }] },
+  answer: { lines: [], left_out: [{ text: question, cites: [], reason: "unsupported" }], unread_files: 0 },
   cost_usd: 0.01,
   ...more,
 })
@@ -50,22 +50,21 @@ afterEach(async () => {
 })
 
 describe("record_study_gap (dev clone)", () => {
-  it("counts a near-same question with the open gap: its cost, its day and what was left out are added", async () => {
+  it("counts a near-same question with the open gap: its cost is added, and its day and its answer are the latest", async () => {
     const first = await recordStudyGap(BIZ_A, asked("one"), at(0))
     expect(first.times_asked).toBe(1)
     const before = await rowOf(first.id)
     expect(before).toMatchObject({ business_id: BIZ_A, covered: false, gap_status: "open", body_areas: [] })
 
     // 20 degrees apart: similarity 0.94.
-    expect(await recordStudyGap(BIZ_A, asked("two", { cost_usd: 0.02 }), at(20))).toEqual({
-      id: first.id,
-      times_asked: 2,
-    })
+    const two = asked("two", { cost_usd: 0.02 })
+    two.answer.unread_files = 3
+    expect(await recordStudyGap(BIZ_A, two, at(20))).toEqual({ id: first.id, times_asked: 2 })
     const after = await rowOf(first.id)
     expect(after).toMatchObject({ question: `${PROBE} one`, times_asked: 2, created_at: before.created_at })
     expect(Number(after.cost_usd)).toBeCloseTo(0.03, 10)
     expect(Date.parse(after.last_asked_at)).toBeGreaterThan(Date.parse(before.last_asked_at))
-    expect(after.answer.left_out.map((l: { text: string }) => l.text)).toEqual(["one", "two"])
+    expect(after.answer).toEqual(two.answer)
   })
 
   it("makes a new gap of a different question", async () => {
@@ -106,7 +105,7 @@ describe("record_study_gap (dev clone)", () => {
 describe("study_questions (dev clone)", () => {
   it("keeps an answered question, and one asked of one area, neither of them as a gap", async () => {
     const lines = [{ text: "Hold it.", cites: ["p1"], course_ids: ["c1"] }]
-    await saveStudyQuestion(BIZ_A, asked("answered", { answer: { lines, left_out: [] } }))
+    await saveStudyQuestion(BIZ_A, asked("answered", { answer: { lines, left_out: [], unread_files: 0 } }))
     await saveStudyQuestion(BIZ_A, asked("filtered", { body_areas: ["knee"] }))
     const { data } = await supabase
       .from("study_questions")
@@ -116,7 +115,7 @@ describe("study_questions (dev clone)", () => {
       .order("question")
     const none = { gap_status: null, embedding: null, times_asked: 1 }
     expect(data).toMatchObject([
-      { question: `${PROBE} answered`, covered: true, ...none, answer: { lines, left_out: [] } },
+      { question: `${PROBE} answered`, covered: true, ...none, answer: { lines, left_out: [], unread_files: 0 } },
       { question: `${PROBE} filtered`, covered: false, ...none },
     ])
   })
