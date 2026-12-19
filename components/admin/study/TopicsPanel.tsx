@@ -2,7 +2,7 @@
 
 // components/admin/study/TopicsPanel.tsx — the Topics page's list, by body area: suggesting topics from the courses (the
 // cost is shown first), keeping or removing each, and typing one in.
-import { useState } from "react"
+import { useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -30,6 +30,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { CostDialog } from "@/components/admin/study/CostDialog"
 import { ConfirmDelete } from "@/components/admin/study/inline-controls"
+import { useNextRow } from "@/components/admin/study/next-row"
 import { TopicBadges } from "@/components/admin/study/StateBadges"
 import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
 import { SELECT, TAP, useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
@@ -51,6 +52,8 @@ export function TopicsPanel({
 }) {
   const router = useRouter()
   const [filter, setFilter] = useState("")
+  const filterBox = useRef<HTMLSelectElement>(null)
+  const toNextRow = useNextRow(filterBox)
   const [asking, setAsking] = useState(false)
   const [adding, setAdding] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
@@ -90,6 +93,7 @@ export function TopicsPanel({
       <DataTableCard>
         <DataTableToolbar className="sm:flex-wrap sm:items-center sm:justify-between">
           <select
+            ref={filterBox}
             aria-label="Show one body area"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
@@ -138,7 +142,7 @@ export function TopicsPanel({
                 </th>
               </tr>
               {own.map((t) => (
-                <TopicRow key={t.id} topic={t} />
+                <TopicRow key={t.id} topic={t} toNextRow={toNextRow} />
               ))}
             </tbody>
           ))}
@@ -171,13 +175,16 @@ export function TopicsPanel({
   )
 }
 
-function TopicRow({ topic }: { topic: TopicView }) {
+function TopicRow({ topic, toNextRow }: { topic: TopicView; toNextRow: ReturnType<typeof useNextRow> }) {
   const router = useRouter()
+  const keepButton = useRef<HTMLButtonElement>(null)
+  const removeButton = useRef<HTMLButtonElement>(null)
   const [busy, setBusy] = useState(false)
   const url = `${TOPICS_API}/${topic.id}`
   const courses = coursesLine(topic)
 
   async function change(method: "PATCH" | "DELETE", body?: object) {
+    toNextRow(method === "PATCH" ? keepButton.current : removeButton.current)
     setBusy(true)
     try {
       await studyApi(url, method, body)
@@ -190,7 +197,15 @@ function TopicRow({ topic }: { topic: TopicView }) {
     }
   }
   const remove = (onClick?: () => void) => (
-    <Button variant="outline" className={TAP} disabled={busy} aria-label={`Remove ${topic.title}`} onClick={onClick}>
+    <Button
+      ref={removeButton}
+      name="remove"
+      variant="outline"
+      className={TAP}
+      disabled={busy}
+      aria-label={`Remove ${topic.title}`}
+      onClick={onClick}
+    >
       <Trash2 /> Remove
     </Button>
   )
@@ -233,6 +248,8 @@ function TopicRow({ topic }: { topic: TopicView }) {
           ) : (
             <>
               <Button
+                ref={keepButton}
+                name="keep"
                 className={TAP}
                 disabled={busy}
                 aria-label={`Keep ${topic.title}`}

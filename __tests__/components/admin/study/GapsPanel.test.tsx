@@ -225,6 +225,77 @@ describe("dismiss and put back", () => {
   })
 })
 
+describe("where the keyboard is when the row has gone", () => {
+  const D = gap("d", "open")
+  const E = gap("e", "open")
+  const button = (name: string) => screen.getByRole("button", { name })
+  const filter = () => screen.getByLabelText("Which questions to show")
+  /** Presses with the focus on it, as a keyboard does. The page is drawn once more before the row has gone. */
+  async function leaves(name: string, gaps: GapView[], meanwhile = () => {}) {
+    button(name).focus()
+    await act(async () => press(name))
+    meanwhile()
+    shown.rerender(<GapsPanel gaps={list} canDraft />)
+    list = gaps
+    shown.rerender(<GapsPanel gaps={gaps} canDraft />)
+    expect(screen.queryByRole("button", { name })).toBeNull()
+  }
+  let list: GapView[]
+  let shown: ReturnType<typeof show>
+  const start = (...gaps: GapView[]) => void (shown = show((list = gaps)))
+  const gone = (g: GapView): GapView => ({ ...g, status: "dismissed" })
+
+  it("is on the same button of the next row, else of the one before, else on the filter", async () => {
+    start(OPEN, DRAFTED, D, E)
+    await leaves("Dismiss Question b?", [OPEN, gone(DRAFTED), D, E])
+    expect(document.activeElement).toBe(button("Dismiss Question d?"))
+    await leaves("Dismiss Question e?", [OPEN, gone(DRAFTED), D, gone(E)])
+    expect(document.activeElement).toBe(button("Dismiss Question d?"))
+    await leaves("Dismiss Question d?", [OPEN, gone(DRAFTED), gone(D), gone(E)])
+    expect(document.activeElement).toBe(button("Dismiss Question a?"))
+    await leaves("Dismiss Question a?", [gone(OPEN), gone(DRAFTED), gone(D), gone(E)])
+    expect(document.activeElement).toBe(filter())
+
+    choose("Dismissed")
+    await leaves("Put back Question a?", [OPEN, gone(DRAFTED), gone(D), gone(E)])
+    expect(document.activeElement).toBe(button("Put back Question b?"))
+  })
+
+  it("is on the next that is still there, when more than one row has gone", async () => {
+    start(OPEN, DRAFTED, E)
+    await leaves("Dismiss Question a?", [gone(OPEN), gone(DRAFTED), E])
+    expect(document.activeElement).toBe(button("Dismiss Question e?"))
+  })
+
+  it("goes past a row whose outline is being written: its button takes no press", async () => {
+    stubFetch(() => (sent.at(-1)!.method === "POST" ? new Promise<Response>(() => {}) : done()))
+    start(OPEN, DRAFTED, E)
+    press("Draft a post about Question b?")
+    await leaves("Dismiss Question a?", [gone(OPEN), DRAFTED, E])
+    expect(document.activeElement).toBe(button("Dismiss Question e?"))
+  })
+
+  it("stays where he has gone in the meantime, with the keyboard or with a press on the page", async () => {
+    start(OPEN, DRAFTED, E)
+    await leaves("Dismiss Question a?", [gone(OPEN), DRAFTED, E], () => filter().focus())
+    expect(document.activeElement).toBe(filter())
+    await leaves("Dismiss Question b?", [gone(OPEN), gone(DRAFTED), E], () => {
+      fireEvent.pointerDown(document.body)
+      ;(document.activeElement as HTMLElement).blur()
+    })
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it("is left alone when it was not in the row: some browsers do not give it to a button that the mouse presses", async () => {
+    start(OPEN, DRAFTED)
+    press("Dismiss Question a?")
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1))
+    shown.rerender(<GapsPanel gaps={[gone(OPEN), DRAFTED]} canDraft />)
+    expect(questions()).toEqual(["Question b?"])
+    expect(document.activeElement).toBe(document.body)
+  })
+})
+
 describe("draft a post", () => {
   const PROMPT = "Wall slides & walls\n\nCover these points:\n- What they train"
   const COST = "Each outline costs less than $0.01."

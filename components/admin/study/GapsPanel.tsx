@@ -19,6 +19,7 @@ import {
   DataTableToolbar,
 } from "@/components/ui/data-table"
 import { GapBadge, timesAskedLine } from "@/components/admin/study/StateBadges"
+import { useNextRow } from "@/components/admin/study/next-row"
 import { GENERIC_ERROR, STUDY_API, messageOf, statusOf, studyApi } from "@/components/admin/study/study-api"
 import { SELECT, TAP } from "@/components/admin/study/WriteUpPanel"
 import { costLabel, MOST_QUESTION_PASSAGES, outlineCost } from "@/lib/study/estimate"
@@ -38,6 +39,8 @@ export function GapsPanel({ gaps, canDraft }: { gaps: GapView[]; canDraft: boole
   const [show, setShow] = useState("study")
   /** The gap whose outline is being written. Only one at a time: each costs money. */
   const [drafting, setDrafting] = useState<string | null>(null)
+  const filter = useRef<HTMLSelectElement>(null)
+  const toNextRow = useNextRow(filter)
   const onThisPage = useRef(false)
   useEffect(() => {
     onThisPage.current = true
@@ -78,6 +81,7 @@ export function GapsPanel({ gaps, canDraft }: { gaps: GapView[]; canDraft: boole
       </p>
       <DataTableToolbar className="sm:items-center">
         <select
+          ref={filter}
           aria-label="Which questions to show"
           value={show}
           onChange={(e) => setShow(e.target.value)}
@@ -107,7 +111,13 @@ export function GapsPanel({ gaps, canDraft }: { gaps: GapView[]; canDraft: boole
         </DataTableHeader>
         <tbody>
           {shown.map((g) => (
-            <GapRow key={g.id} gap={g} drafting={drafting} onDraft={canDraft ? draft : undefined} />
+            <GapRow
+              key={g.id}
+              gap={g}
+              drafting={drafting}
+              onDraft={canDraft ? draft : undefined}
+              toNextRow={toNextRow}
+            />
           ))}
           {shown.length === 0 && (
             <DataTableEmpty colSpan={6}>
@@ -159,10 +169,12 @@ function GapRow({
   gap,
   drafting,
   onDraft,
+  toNextRow,
 }: {
   gap: GapView
   drafting: string | null
   onDraft?: (id: string) => Promise<void>
+  toNextRow: ReturnType<typeof useNextRow>
 }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
@@ -225,7 +237,15 @@ function GapRow({
       <DataTableCell align="right" className="max-md:block max-md:pt-0">
         <div className="flex justify-end gap-2">
           {gap.status === "dismissed" ? (
-            <Button {...button} aria-label={`Put back ${gap.question}`} onClick={() => void change("open")}>
+            <Button
+              {...button}
+              name="put-back"
+              aria-label={`Put back ${gap.question}`}
+              onClick={(e) => {
+                toNextRow(e.currentTarget)
+                void change("open")
+              }}
+            >
               <Undo2 /> Put back
             </Button>
           ) : (
@@ -242,7 +262,15 @@ function GapRow({
                   {writing ? "Writing the outline" : "Draft a post"}
                 </Button>
               )}
-              <Button {...button} aria-label={`Dismiss ${gap.question}`} onClick={() => void change("dismissed")}>
+              <Button
+                {...button}
+                name="dismiss"
+                aria-label={`Dismiss ${gap.question}`}
+                onClick={(e) => {
+                  toNextRow(e.currentTarget)
+                  void change("dismissed")
+                }}
+              >
                 <X /> Dismiss
               </Button>
             </>

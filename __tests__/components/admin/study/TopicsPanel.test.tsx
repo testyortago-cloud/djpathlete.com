@@ -145,6 +145,48 @@ describe("keep and remove", () => {
   })
 })
 
+describe("where the keyboard is when the button has gone", () => {
+  const topic = (id: string, kept: boolean): TopicView => ({ ...SUGGESTED, id, title: id, kept })
+  const A = topic("a", true)
+  const [B, C, D] = ["b", "c", "d"].map((id) => topic(id, false))
+  const button = (name: string) => screen.getByRole("button", { name })
+  let page: ReturnType<typeof show>
+  async function leaves(name: string, topics: TopicView[], sure = false) {
+    button(name).focus()
+    await act(async () => press(name))
+    if (sure) {
+      const yes = within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove" })
+      yes.focus()
+      await act(async () => void fireEvent.click(yes))
+    }
+    page.rerender(<TopicsPanel topics={topics} anyRead />)
+    expect(screen.queryByRole("button", { name })).toBeNull()
+  }
+  beforeEach(() => void stubFetch({ DELETE: () => new Response(null, { status: 204 }) }))
+
+  it("Keep: on the next topic to keep, else the one before, else the filter", async () => {
+    page = show([A, B, C, D])
+    await leaves("Keep c", [A, B, { ...C, kept: true }, D])
+    expect(document.activeElement).toBe(button("Keep d"))
+    await leaves("Keep d", [A, B, { ...C, kept: true }, { ...D, kept: true }])
+    expect(document.activeElement).toBe(button("Keep b"))
+    await leaves("Keep b", [A, { ...B, kept: true }, { ...C, kept: true }, { ...D, kept: true }])
+    expect(document.activeElement).toBe(screen.getByLabelText("Show one body area"))
+  })
+
+  it("Remove: on Remove of the next topic, also for a kept one, which asks first", async () => {
+    page = show([A, B, C, D])
+    await leaves("Remove c", [A, B, D])
+    expect(document.activeElement).toBe(button("Remove d"))
+    await leaves("Remove a", [B, D], true)
+    expect(document.activeElement).toBe(button("Remove b"))
+    await leaves("Remove d", [B])
+    expect(document.activeElement).toBe(button("Remove b"))
+    await leaves("Remove b", [])
+    expect(document.activeElement).toBe(screen.getByLabelText("Show one body area"))
+  })
+})
+
 describe("suggesting", () => {
   const cost = json({ estimate: { usd: 0.02, label: "up to about $0.02" } })
   async function accept() {
