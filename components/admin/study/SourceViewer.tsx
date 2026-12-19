@@ -13,6 +13,9 @@ const pageId = (n: number) => `page-${n}`
 /** By position, not by time: two lines can start at the same second. */
 const lineId = (index: number) => `line-${index}`
 
+/** A line that is gone to, also with the keyboard, stops below the bar at the top and the video. */
+const BELOW_VIDEO = "html { scroll-padding-top: calc(45vh + 6rem) }"
+
 /** The line playing at `second`: the last one starting at or before it. */
 export function lineAt(segments: StudySegment[], second: number): StudySegment | null {
   let hit: StudySegment | null = null
@@ -67,7 +70,7 @@ export function SourceViewer({
     <div className="space-y-6">
       <Link
         href={`/admin/study/courses/${courseId}`}
-        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary"
+        className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground hover:text-primary md:min-h-0"
       >
         <ArrowLeft className="size-4" aria-hidden="true" />
         Back to the course
@@ -92,7 +95,7 @@ export function SourceViewer({
             href={data.file.source_url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-white px-4 text-sm font-medium text-primary shadow-sm hover:bg-surface"
+            className="inline-flex h-11 items-center gap-2 rounded-md border border-border bg-white px-4 text-sm font-medium text-primary shadow-sm hover:bg-surface md:h-10"
           >
             <ExternalLink className="size-4" aria-hidden="true" />
             Open in Loom
@@ -105,7 +108,7 @@ export function SourceViewer({
               aria-label="Go to page"
               defaultValue={initialPage && initialPage <= total ? initialPage : 1}
               onChange={(e) => goToPage(Number(e.target.value))}
-              className="h-10 rounded-md border border-border bg-white px-3 text-sm text-foreground shadow-sm"
+              className="h-11 rounded-md border border-border bg-white px-3 text-sm text-foreground shadow-sm md:h-10"
             >
               {pages.map((p) => (
                 <option key={p.n} value={p.n}>
@@ -128,7 +131,7 @@ export function SourceViewer({
           key={p.n}
           id={pageId(p.n)}
           aria-label={`Page ${p.n} of ${total}`}
-          className="scroll-mt-6 rounded-xl border border-border bg-white shadow-sm"
+          className="scroll-mt-20 rounded-xl border border-border bg-white shadow-sm"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
             <h2 className="text-sm font-semibold text-primary">
@@ -163,6 +166,7 @@ export function SourceViewer({
       {data?.videoUrl && (
         // Stays in view under the top bar, so a time far down the transcript still plays where it can be seen.
         <div className="sticky top-16 z-10 -mx-2 bg-background px-2 py-2">
+          <style>{BELOW_VIDEO}</style>
           <video
             ref={video}
             // #t= makes the player open at that second by itself.
@@ -188,7 +192,7 @@ export function SourceViewer({
               <li
                 key={i}
                 id={lineId(i)}
-                className={`flex ${data?.videoUrl ? "scroll-mt-[55vh]" : "scroll-mt-6"} gap-4 px-4 py-3 text-sm ${s === current ? "bg-surface" : ""}`}
+                className={`flex scroll-mt-6 gap-4 px-4 py-3 text-sm ${s === current ? "bg-surface" : ""}`}
               >
                 {at ? (
                   <a
@@ -196,7 +200,7 @@ export function SourceViewer({
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label={`Open the Loom at ${formatLoomTime(s.start)}`}
-                    className="w-16 shrink-0 font-mono text-primary underline-offset-2 hover:underline"
+                    className="w-16 shrink-0 font-mono text-primary underline-offset-2 hover:underline max-md:-my-3 max-md:py-3"
                   >
                     {formatLoomTime(s.start)}
                   </a>
@@ -205,7 +209,7 @@ export function SourceViewer({
                     type="button"
                     onClick={() => playFrom(s.start)}
                     aria-label={`Play from ${formatLoomTime(s.start)}`}
-                    className="w-16 shrink-0 text-left font-mono text-primary underline-offset-2 hover:underline"
+                    className="w-16 shrink-0 text-left font-mono text-primary underline-offset-2 hover:underline max-md:-my-3 max-md:py-3"
                   >
                     {formatLoomTime(s.start)}
                   </button>

@@ -15,7 +15,9 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { SourceLinks } from "@/components/admin/study/SourceLinks"
+import { TAP } from "@/components/admin/study/WriteUpPanel"
 import type { OverviewSectionView } from "@/lib/study/overview-view"
+import { cn } from "@/lib/utils"
 
 /** `courses` are named when a point can be from more than one. */
 type Point = OverviewSectionView["lines"][number] & { courses?: string[] }
@@ -104,6 +106,29 @@ function PointWords({ point }: { point: Point }) {
   )
 }
 
+/** How a picture is getting on. It can be there, or fail, before React is listening: so it is looked at on mount too. */
+function usePicture() {
+  const [state, setState] = useState<"loading" | "there" | "failed">("loading")
+  const settled = (img: HTMLImageElement) => setState(img.naturalWidth === 0 ? "failed" : "there")
+  return {
+    state,
+    img: {
+      ref: (img: HTMLImageElement | null) => {
+        if (img?.complete) settled(img)
+      },
+      onLoad: () => setState("there"),
+      onError: () => setState("failed"),
+    },
+  }
+}
+
+/** The place of a picture that is on its way: a slow phone must not show it as an empty white square. */
+const ON_ITS_WAY = "animate-pulse rounded-md bg-muted"
+
+/** The X of a dialog is 16 px. Here nothing else closes it, so on a phone 44 px around it can be pressed. */
+const CLOSE_TAP =
+  "max-md:*:data-[slot=dialog-close]:after:absolute max-md:*:data-[slot=dialog-close]:after:-inset-3.5 max-md:*:data-[slot=dialog-close]:after:content-['']"
+
 /** The picture, and the same one large in a dialog, with the points it is for. Nothing at all when it cannot be loaded. */
 export function PointPicture({
   source,
@@ -114,29 +139,28 @@ export function PointPicture({
   url: string
   texts: string[]
 }) {
-  const [failed, setFailed] = useState(false)
-  if (failed) return null
+  const { state, img } = usePicture()
+  if (state === "failed") return null
   return (
     <Dialog>
       <DialogTrigger
         aria-label={`Enlarge: ${source.label}`}
         // The size of a slide, fixed, so nothing moves when it loads. A photo of another shape fits inside it, uncropped.
-        className="flex h-30 w-40 shrink-0 cursor-zoom-in items-center self-start sm:justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        className={cn(
+          "flex h-30 w-40 shrink-0 cursor-zoom-in items-center self-start sm:justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+          state === "loading" && ON_ITS_WAY,
+        )}
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- our route redirects to a signed address; next/image would cache it */}
         <img
           src={url}
           alt=""
           loading="lazy"
-          // It can fail before React is listening, so look once on mount too.
-          ref={(img) => {
-            if (img?.complete && img.naturalWidth === 0) setFailed(true)
-          }}
-          onError={() => setFailed(true)}
-          className="max-h-full max-w-full rounded-md border border-border"
+          {...img}
+          className={cn("max-h-full max-w-full rounded-md", state === "there" && "border border-border")}
         />
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className={cn("max-h-[90dvh] overflow-y-auto sm:max-w-3xl", CLOSE_TAP)}>
         <DialogHeader className="text-left">
           <DialogTitle className="pr-6 leading-snug wrap-anywhere">{source.label}</DialogTitle>
           <DialogDescription className="space-y-2 text-foreground wrap-anywhere">
@@ -147,21 +171,31 @@ export function PointPicture({
             ))}
           </DialogDescription>
         </DialogHeader>
-        {/* eslint-disable-next-line @next/next/no-img-element -- as above */}
-        <img
-          src={url}
-          alt=""
-          onError={(e) => (e.currentTarget.hidden = true)}
-          className="mx-auto max-h-[60dvh] max-w-full rounded-md border border-border"
-        />
+        <LargePicture url={url} />
         {source.href && (
           <DialogFooter>
-            <Button asChild variant="outline">
+            <Button asChild variant="outline" className={TAP}>
               <Link href={source.href}>Open the source</Link>
             </Button>
           </DialogFooter>
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+function LargePicture({ url }: { url: string }) {
+  const { state, img } = usePicture()
+  if (state === "failed") return null
+  return (
+    <div className={cn(state === "loading" && `aspect-[4/3] max-h-[60dvh] ${ON_ITS_WAY}`)}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- as above */}
+      <img
+        src={url}
+        alt=""
+        {...img}
+        className={cn("mx-auto max-h-[60dvh] max-w-full rounded-md", state === "there" && "border border-border")}
+      />
+    </div>
   )
 }
