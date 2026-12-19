@@ -48,7 +48,8 @@ function askedWaitMs(err: unknown): number | undefined {
 
 /**
  * Three tries at most. The client's own are off: it waits as long as Retry-After says, and `signal` does not end that wait.
- * A failure inside a 200 answer is not tried again, as before: it is an answer, and may have cost money.
+ * A failure inside a whole 200 answer is not tried again: it is an answer, and may have cost money. An answer whose
+ * connection breaks half way is sent again, so it may be paid for twice; what the broken one cost is not known.
  */
 async function send(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
   for (let tries = 0; ; tries++) {
