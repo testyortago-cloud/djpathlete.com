@@ -32,10 +32,11 @@ import { cn } from "@/lib/utils"
 type Asked = { question: string; area: string; course: string }
 type Reply = { answer: QuestionView; problem: string | null }
 
-const WAITING = "Reading your courses. This can take up to a minute."
+const WAITING =
+  "Reading your courses. This can take up to a minute. You can leave this page. The answer will be in your recent questions."
 /** The server goes on without us, and what it was paid for is kept: asking again at once would be paid for twice. */
 const CONNECTION_LOST =
-  "The connection was lost, but your question may still be answered. Wait a minute, open this page again, and look in your recent questions before you ask again."
+  "The connection was lost, but your question may still be answered. Wait a minute, then press Look again. Only ask it again if it is not in your recent questions."
 const NEARLY_FULL = 50
 /** Where it stops when it is scrolled to: below the bar at the top, and above the Messages button. */
 const IN_VIEW = "scroll-mt-20 scroll-mb-32 outline-none"
@@ -66,6 +67,8 @@ export function AskPanel({
   const [problem, setProblem] = useState<string | null>(null)
   const [latest, setLatest] = useState<Reply | null>(null)
 
+  // A course he chose can be gone by the next time the list is read. Then the page shows "All courses", and asks them.
+  const chosen = { ...asked, course: courses.some((c) => c.id === asked.course) ? asked.course : "" }
   const anyRead = courses.some((c) => c.read)
   const off = busy || !anyRead
   const cannotAsk = off || !asked.question.trim()
@@ -119,7 +122,7 @@ export function AskPanel({
         className="space-y-4 rounded-xl border border-border bg-white px-4 py-4 shadow-sm sm:px-6"
         onSubmit={(e) => {
           e.preventDefault()
-          void ask(asked)
+          void ask(chosen)
         }}
       >
         <div className="space-y-2">
@@ -143,7 +146,7 @@ export function AskPanel({
               // Enter also ends a word in some languages, and that one is not for us.
               if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return
               e.preventDefault()
-              void ask(asked)
+              void ask(chosen)
             }}
           />
           {left <= NEARLY_FULL && (
@@ -157,7 +160,8 @@ export function AskPanel({
             </p>
           )}
           <p id="question-about" className="text-sm text-muted-foreground">
-            The answer comes only from your courses. One question costs {costLabel(QUESTION_USD)}.
+            The answer comes only from your courses. A question usually costs 1 to 3 cents, and a very long one{" "}
+            {costLabel(QUESTION_USD)}.
           </p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -184,7 +188,7 @@ export function AskPanel({
               id="question-course"
               className={cn(SELECT, "w-full truncate")}
               disabled={off}
-              value={asked.course}
+              value={chosen.course}
               onChange={(e) => setAsked({ ...asked, course: e.target.value })}
             >
               <option value="">All courses</option>
@@ -225,9 +229,15 @@ export function AskPanel({
           )}
         >
           <p role="alert">{problem}</p>
-          <Button variant="outline" className={TAP} disabled={cannotAsk} onClick={() => void ask(asked)}>
-            <RotateCcw /> Try again
-          </Button>
+          {problem === CONNECTION_LOST ? (
+            <Button variant="outline" className={TAP} onClick={() => router.refresh()}>
+              <RotateCcw /> Look again
+            </Button>
+          ) : (
+            <Button variant="outline" className={TAP} disabled={cannotAsk} onClick={() => void ask(chosen)}>
+              <RotateCcw /> Try again
+            </Button>
+          )}
         </div>
       )}
 
@@ -241,9 +251,12 @@ export function AskPanel({
             "space-y-4 rounded-xl border border-border bg-white px-4 py-4 text-sm shadow-sm sm:px-6",
           )}
         >
-          <h2 id="answer-to" className="text-base font-semibold text-primary wrap-anywhere">
-            {latest.answer.question}
-          </h2>
+          <div className="space-y-1 wrap-anywhere">
+            <h2 id="answer-to" className="text-base font-semibold text-primary">
+              {latest.answer.question}
+            </h2>
+            <OnlyIn parts={latest.answer.askedOf} className="text-xs text-muted-foreground" />
+          </div>
           <Answer answer={latest.answer} problem={latest.problem} />
           {!latest.answer.covered && latest.answer.filtered && (
             <Button
@@ -282,6 +295,10 @@ export function AskPanel({
       </section>
     </div>
   )
+}
+
+function OnlyIn({ parts, className }: { parts: string[]; className?: string }) {
+  return parts.length > 0 && <p className={className}>Only in: {parts.join(", ")}</p>
 }
 
 /** Everything but the question. `problem` is the route's, with a new answer: it says all that went wrong with it. */
@@ -332,7 +349,7 @@ function RecentRow({ asked, off, onAskAgain }: { asked: RecentQuestion; off: boo
             <span className={cn(!open && "line-clamp-2")}>{asked.question}</span>
           </button>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-xs text-muted-foreground">
-            {asked.askedOf.length > 0 && <p>Only in: {asked.askedOf.join(", ")}</p>}
+            <OnlyIn parts={asked.askedOf} />
             {asked.timesAsked > 1 && <p>Asked {asked.timesAsked} times</p>}
             <p className="md:hidden">{asked.askedOn}</p>
             <div className="md:hidden">{badge}</div>

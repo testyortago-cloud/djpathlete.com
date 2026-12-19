@@ -28,7 +28,9 @@ export default async function AdminStudyAskPage() {
       <StudySwitch open="Ask">
         Ask a question the way you would say it. Every point of the answer shows where it came from.
       </StudySwitch>
+      {/* The key: after a switch of business nothing of the first one may stay, also not an answer that is on its way. */}
       <AskPanel
+        key={businessId}
         courses={courses.map(({ id, title }) => ({ id, title, read: read.has(id) }))}
         recent={questions.map((q) => toRecentQuestion(q, courses, sources))}
       />

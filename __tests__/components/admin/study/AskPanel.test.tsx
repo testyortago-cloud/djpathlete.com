@@ -8,6 +8,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }))
 
 import { AskPanel } from "@/components/admin/study/AskPanel"
 import { StudySwitch } from "@/components/admin/study/StudySwitch"
+import { costLabel, QUESTION_USD } from "@/lib/study/estimate"
 import { STUDY_BODY_AREAS } from "@/lib/study/body-areas"
 import type { QuestionView, RecentQuestion } from "@/lib/study/question-view"
 
@@ -16,7 +17,8 @@ const NOT_COVERED = "Your courses don't cover this. Nothing was guessed."
 const NOT_IN_PART = "Nothing in the part you chose covers this. Nothing was guessed."
 const PART = "Part of this answer could not be checked, so it was left out."
 const NOT_SAVED = "Your question could not be saved, so it is not in your recent questions."
-const WAITING = "Reading your courses. This can take up to a minute."
+const WAITING =
+  "Reading your courses. This can take up to a minute. You can leave this page. The answer will be in your recent questions."
 const COURSES = [
   { id: "c1", title: "Neck basics", read: true },
   { id: "c2", title: "Shoulder rehab", read: true },
@@ -33,6 +35,7 @@ const answer = (over: Partial<QuestionView> = {}): QuestionView => ({
   askedOn: "19 Dec 2026",
   covered: true,
   filtered: false,
+  askedOf: [],
   points: [point(1)],
   leftOut: 0,
   notChecked: 0,
@@ -45,7 +48,6 @@ const before = (id: string, over: Partial<RecentQuestion> = {}): RecentQuestion 
   id,
   question: `Question ${id}`,
   timesAsked: 1,
-  askedOf: [],
   area: null,
   courseId: null,
   ...over,
@@ -106,13 +108,31 @@ describe("the box", () => {
     expect(sent[1]).toEqual({ question: "Another one?", body_areas: ["neck"], course_ids: ["c2"] })
   })
 
-  it("says where answers come from and what one costs, not less than one really did", () => {
+  it("says where answers come from, what one usually costs and the most it can", () => {
     show()
-    const about = document.getElementById("question-about")!.textContent!
-    expect(about).toContain("only from your courses")
     expect(box().getAttribute("aria-describedby")).toBe("question-about")
-    // The dearest of the real questions was $0.0240.
-    expect(Number(/up to about \$(\d\.\d\d)/.exec(about)![1])).toBeGreaterThanOrEqual(0.0241)
+    expect(document.getElementById("question-about")!.textContent).toBe(
+      `The answer comes only from your courses. A question usually costs 1 to 3 cents, and a very long one ${costLabel(QUESTION_USD)}.`,
+    )
+  })
+
+  // Each by itself: once one of them has sent the question, the old course is forgotten.
+  it.each([
+    ["Try again", () => fireEvent.click(button("Try again"))],
+    ["Ask", () => fireEvent.click(button("Ask"))],
+    ["Enter", () => fireEvent.keyDown(box(), { key: "Enter" })],
+  ])("%s never sends a chosen course that is gone: it asks what the page shows", async (_how, press) => {
+    const page = show()
+    fireEvent.change(area(), { target: { value: "neck" } })
+    fireEvent.change(course(), { target: { value: "c2" } })
+    askFor()
+    await refuse("A course you chose is not there any more.", 404)
+    expect(course().value).toBe("c2")
+    // The list came back without it.
+    page.rerender(<AskPanel courses={COURSES.filter((c) => c.id !== "c2")} recent={[]} />)
+    expect(course().value).toBe("")
+    press()
+    expect(sent.slice(1)).toEqual([{ question: QUESTION, body_areas: ["neck"], course_ids: [] }])
   })
 
   it("Enter asks; Shift+Enter, and an Enter that ends a word in another alphabet, do not", () => {
@@ -182,6 +202,11 @@ describe("while it works", () => {
     expect(status.textContent).toBe(WAITING)
     expect(scrolledTo).toHaveBeenCalledExactlyOnceWith(status)
     expect(box().readOnly).toBe(true)
+    // Off, and looking off.
+    for (const choice of [area(), course()]) {
+      expect(choice.disabled).toBe(true)
+      expect(choice.className).toContain("disabled:opacity-50")
+    }
     await answerWith(answer())
     expect(status.isConnected).toBe(true)
     expect(status.textContent).toBe("The answer is ready.")
@@ -288,12 +313,23 @@ describe("the answer", () => {
     show()
     fireEvent.change(course(), { target: { value: "c1" } })
     askFor()
-    await answerWith(notCovered({ filtered: true }))
+    await answerWith(notCovered({ filtered: true, askedOf: ["Neck basics"] }))
     expect(screen.getByText(NOT_IN_PART)).toBeTruthy()
     expect(said()).not.toContain("Your courses don't cover")
     fireEvent.click(button("Ask all my courses"))
     expect(sent[1]).toEqual({ question: QUESTION, body_areas: [], course_ids: [] })
     expect([area().value, course().value]).toEqual(["", ""])
+  })
+
+  it("says which part it was asked of, as the list does, because the choices above may be changed by then", async () => {
+    show()
+    askFor()
+    await answerWith(answer({ filtered: true, askedOf: ["Neck", "Shoulder rehab"] }))
+    const shown = screen.getByRole("region", { name: QUESTION })
+    expect(within(shown).getByText("Only in: Neck, Shoulder rehab")).toBeTruthy()
+    askFor()
+    await answerWith(answer())
+    expect(said()).not.toContain("Only in")
   })
 
   it.each([
@@ -328,6 +364,7 @@ describe("when it goes wrong", () => {
     askFor()
     await refuse("The AI balance is empty. Top it up, then press Try again.")
     expect(screen.getByRole("alert").textContent).toBe("The AI balance is empty. Top it up, then press Try again.")
+    expect(screen.queryByRole("button", { name: "Look again" })).toBeNull()
     expect(said()).not.toMatch(/cover|guessed/)
     expect(screen.getByRole("status").textContent).toBe("")
     expect(box().value).toBe(QUESTION)
@@ -341,13 +378,20 @@ describe("when it goes wrong", () => {
   it.each([
     ["no answer came at all", () => new TypeError("Failed to fetch")],
     ["the answer broke off", () => new Response('{"answer":', { status: 200 })],
-  ])("%s: says to look before asking again, because it may be answered and paid for", async (_what, res) => {
+  ])("%s: looks again instead of asking again, because it may be answered and paid for", async (_what, res) => {
     show()
     askFor()
     await respond(res())
-    expect(screen.getByRole("alert").textContent).toMatch(/look in your recent questions before you ask again/)
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The connection was lost, but your question may still be answered. Wait a minute, then press Look again. Only ask it again if it is not in your recent questions.",
+    )
     expect(said()).not.toMatch(/Failed to fetch|cover|guessed/)
     expect(box().value).toBe(QUESTION)
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+    refresh.mockClear()
+    fireEvent.click(button("Look again"))
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(sent).toHaveLength(1)
   })
 })
 

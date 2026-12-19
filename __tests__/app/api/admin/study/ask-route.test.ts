@@ -60,6 +60,7 @@ vi.mock("@/lib/ai/openrouter", async (orig) => ({
 import { maxDuration, POST } from "@/app/api/admin/study/ask/route"
 import { MAX_ATTEMPTS, REQUEST_TIMEOUT_MS } from "@/lib/ai/embeddings"
 import { ASK_LIMIT_MS, MIN_SIMILARITY } from "@/lib/study/ask"
+import { MOST_ANSWER_LINES } from "@/lib/study/estimate"
 
 const QUESTION = "How long do I hold the stretch?"
 const COURSE2 = "00000000-0000-0000-0000-0000000000c2"
@@ -158,6 +159,7 @@ describe("POST /ask", () => {
         askedOn: "19 Dec 2026",
         covered: true,
         filtered: false,
+        askedOf: [],
         points: [
           {
             text: "Hold the neck stretch for 30 seconds.",
@@ -222,6 +224,16 @@ describe("POST /ask", () => {
     for (const m of [coursesMock, filesMock]) expect(m).toHaveBeenCalledWith(BIZ)
     expect(sourcesMock).toHaveBeenCalledWith(BIZ, [ID])
     expect(saveMock.mock.calls[0][1]).toMatchObject({ body_areas: ["neck"], course_ids: [COURSE] })
+  })
+
+  it("says which part it was asked of, by name", async () => {
+    const res = await ask({ question: QUESTION, body_areas: ["neck"], course_ids: [COURSE] })
+    expect((await res.json()).answer.askedOf).toEqual(["Neck and upper back", "Neck basics"])
+  })
+
+  it("asks the writer for as many lines as the cost on the page counts", async () => {
+    await ask()
+    expect(writerMock.mock.calls[0][0].messages[0].content).toContain(`Up to ${MOST_ANSWER_LINES} lines`)
   })
 
   it("gives the writer the question as text in quotes, and each course a code, never its name", async () => {

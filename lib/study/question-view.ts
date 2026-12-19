@@ -20,6 +20,8 @@ export interface QuestionView {
   covered: boolean
   /** True when only some courses or body areas were asked. */
   filtered: boolean
+  /** The names of the body areas and courses it was asked of. None: all of them. */
+  askedOf: string[]
   points: TopicPoint[]
   /** Points that were written and are not shown, because the courses do not clearly say them. */
   leftOut: number
@@ -34,8 +36,6 @@ export interface RecentQuestion extends QuestionView {
   id: string
   /** More than once only for a gap: nearly the same question counts as the same one. */
   timesAsked: number
-  /** The names of the body areas and courses it was asked of. None: all of them. */
-  askedOf: string[]
   /** The same as the page's two choices, to ask it again. Null for all, and for a course that has been removed. */
   area: StudyBodyArea | null
   courseId: string | null
@@ -49,6 +49,7 @@ export function toQuestionView(
   courses: { id: string; title: string }[],
   sources: ReadonlyMap<string, StudySource>,
 ): QuestionView {
+  const { body_areas, course_ids } = asked
   const { lines, left_out, unread_files } = asked.answer
   const titles = new Map(courses.map((c) => [c.id, c.title]))
   // A line that lost only one of its courses is still there.
@@ -57,7 +58,8 @@ export function toQuestionView(
     question: asked.question,
     askedOn: day.format(new Date(asked.last_asked_at)),
     covered: lines.length > 0,
-    filtered: asked.body_areas.length + asked.course_ids.length > 0,
+    filtered: body_areas.length + course_ids.length > 0,
+    askedOf: [...body_areas.map(bodyAreaLabel), ...course_ids.map((id) => titles.get(id) ?? COURSE_REMOVED)],
     points: toLineViews(lines, sources).map((l, i) => ({
       ...l,
       courses: lines[i].course_ids.map((id) => titles.get(id) ?? COURSE_REMOVED),
@@ -73,15 +75,12 @@ export function toRecentQuestion(
   courses: { id: string; title: string }[],
   sources: ReadonlyMap<string, StudySource>,
 ): RecentQuestion {
-  const titles = new Map(courses.map((c) => [c.id, c.title]))
-  const { body_areas, course_ids } = asked
   return {
     ...toQuestionView(asked, courses, sources),
     id: asked.id,
     timesAsked: asked.times_asked,
-    askedOf: [...body_areas.map(bodyAreaLabel), ...course_ids.map((id) => titles.get(id) ?? COURSE_REMOVED)],
     // The page asks of one of each at most.
-    area: body_areas[0] ?? null,
-    courseId: course_ids.find((id) => titles.has(id)) ?? null,
+    area: asked.body_areas[0] ?? null,
+    courseId: asked.course_ids.find((id) => courses.some((c) => c.id === id)) ?? null,
   }
 }

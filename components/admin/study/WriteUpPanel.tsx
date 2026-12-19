@@ -30,7 +30,7 @@ export function useRefreshWhile(writing: boolean) {
 
 /** At least 44px on a phone. */
 export const TAP = "h-11 md:h-9"
-export const SELECT = `${TAP} rounded-md border border-border bg-white px-3 text-sm text-foreground shadow-sm`
+export const SELECT = `${TAP} rounded-md border border-border bg-white px-3 text-sm text-foreground shadow-sm disabled:opacity-50`
 
 export function WriteUpPanel<F extends Made>({
   id,

@@ -47,6 +47,7 @@ it("shows the points with their courses, sources and pictures, and only how many
     askedOn: "18 Dec 2026",
     covered: true,
     filtered: false,
+    askedOf: [],
     points: [
       {
         text: "Hold for 30 seconds.",
@@ -91,7 +92,6 @@ it("a question asked before is the same, with how often, the names of what it wa
     ...toQuestionView(asked, courses, sources),
     id: "q1",
     timesAsked: 3,
-    askedOf: [],
     area: null,
     courseId: null,
   })

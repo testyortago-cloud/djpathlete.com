@@ -1,6 +1,7 @@
-// @vitest-environment node
+// @vitest-environment jsdom
 // Only the session and the data layer are faked: the permission check is the real one.
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { ADMIN, BIZ, CLIENT, COURSE, STAFF_NO_STUDY, STAFF_STUDY } from "@/__tests__/helpers/study-route"
 
@@ -41,6 +42,8 @@ const row = {
     unread_files: 0,
   },
 }
+// jsdom has no layout, so no scrolling either.
+Element.prototype.scrollIntoView = () => {}
 const answer = (mock: unknown, value: unknown) => vi.mocked(mock as () => Promise<unknown>).mockResolvedValue(value)
 
 beforeEach(() => {
@@ -82,6 +85,33 @@ describe("the Ask page", () => {
     await Page()
     for (const read of READERS) expect(read).toHaveBeenCalledExactlyOnceWith(BIZ)
     expect(resolveStudySources).toHaveBeenCalledExactlyOnceWith(BIZ, ["p1", "p2"])
+  })
+
+  it("another business starts with an empty panel, and never shows the first one's answer", async () => {
+    let arrives = (_: Response) => {}
+    vi.stubGlobal("fetch", () => new Promise<Response>((resolve) => (arrives = resolve)))
+    const box = () => screen.getByLabelText("Ask your courses") as HTMLTextAreaElement
+    const type = (text: string) => fireEvent.change(box(), { target: { value: text } })
+    const page = render(await Page())
+    type("Of the first business?")
+    // The same business, read again: what he typed stays.
+    page.rerender(await Page())
+    expect(box().value).toBe("Of the first business?")
+    fireEvent.keyDown(box(), { key: "Enter" })
+    expect(screen.getByRole("status").textContent).toContain("Reading your courses")
+
+    answer(resolveAdminTenant, { businessId: "biz-2", choices: [], isOperator: false })
+    page.rerender(await Page())
+    expect(box().value).toBe("")
+    expect(box().readOnly).toBe(false)
+    expect(screen.getByRole("status").textContent).toBe("")
+    type("Of the second?")
+    const { answer: kept, ...view } = row
+    const late = { ...view, covered: false, filtered: false, askedOf: [], points: [], unreadFiles: kept.unread_files }
+    await act(async () => arrives(new Response(JSON.stringify({ answer: late, problem: null }))))
+    expect(document.body.textContent).not.toContain("Your courses don't cover this.")
+    expect(box().value).toBe("Of the second?")
+    vi.unstubAllGlobals()
   })
 
   it("says which courses can be asked, and sends the browser nothing that is not shown", async () => {
