@@ -64,6 +64,8 @@ import { ASK_LIMIT_MS, MIN_SIMILARITY } from "@/lib/study/ask"
 const QUESTION = "How long do I hold the stretch?"
 const COURSE2 = "00000000-0000-0000-0000-0000000000c2"
 const VECTOR = [0.1, 0.2]
+const NOT_SAVED = "This could not be saved, so it is not in your recent questions."
+const NO_ANSWER = { lines: [], left_out: [], unread_files: 0 }
 const ask = (body: unknown = { question: QUESTION }) => POST(req("POST", "/ask", body), params())
 const errorOf = async (res: Response) => (await res.json()).error
 
@@ -99,6 +101,7 @@ const checks = (no: (line: string) => boolean = () => false) =>
 const fails = (status: number) => () => {
   throw Object.assign(new Error("secret words"), { status })
 }
+const file = (id: string, course_id: string, status: string) => ({ id, course_id, status })
 const nothingStored = () => {
   expect(saveMock).not.toHaveBeenCalled()
   expect(gapMock).not.toHaveBeenCalled()
@@ -116,8 +119,10 @@ beforeEach(() => {
     { id: COURSE, title: "Neck basics" },
     { id: COURSE2, title: "Neck again" },
   ])
-  filesMock.mockResolvedValue([COURSE, COURSE2].map((c) => ({ id: `file-${c}`, status: "ready" })))
-  matchMock.mockResolvedValue(FOUND)
+  filesMock.mockResolvedValue([COURSE, COURSE2].map((c) => file(`file-${c}`, c, "ready")))
+  matchMock.mockImplementation(async (_biz, { courseIds }: { courseIds: string[] }) =>
+    FOUND.filter((p) => courseIds.includes(p.course_id)),
+  )
   sourcesMock.mockResolvedValue(
     new Map(
       FOUND.map((p) => [
@@ -172,6 +177,7 @@ describe("POST /ask", () => {
           },
         ],
         leftOut: 0,
+        unreadFiles: 0,
       },
       problem: null,
     })
@@ -188,6 +194,7 @@ describe("POST /ask", () => {
       answer: {
         lines: [{ text: "Hold the neck stretch for 30 seconds.", cites: [ID, ID2], course_ids: [COURSE, COURSE2] }],
         left_out: [],
+        unread_files: 0,
       },
       // The writing, the check of the line, and one for each of its two courses.
       cost_usd: expect.closeTo(0.029),
@@ -211,7 +218,7 @@ describe("POST /ask", () => {
       expect.objectContaining({ embedding: VECTOR, areas: ["neck"], courseIds: [COURSE] }),
     )
     for (const m of [coursesMock, filesMock]) expect(m).toHaveBeenCalledWith(BIZ)
-    expect(sourcesMock).toHaveBeenCalledWith(BIZ, [ID, ID2])
+    expect(sourcesMock).toHaveBeenCalledWith(BIZ, [ID])
     expect(saveMock.mock.calls[0][1]).toMatchObject({ body_areas: ["neck"], course_ids: [COURSE] })
   })
 
@@ -237,7 +244,7 @@ describe("not covered", () => {
       expect.objectContaining({
         asked_by: userId,
         question: QUESTION,
-        answer: { lines: [], left_out: [] },
+        answer: NO_ANSWER,
         cost_usd: 0,
       }),
       VECTOR,
@@ -249,7 +256,7 @@ describe("not covered", () => {
     writes()
     expect((await (await ask()).json()).answer.covered).toBe(false)
     expect(checkerMock).not.toHaveBeenCalled()
-    expect(gapMock.mock.calls[0][1]).toMatchObject({ answer: { lines: [], left_out: [] }, cost_usd: 0.02 })
+    expect(gapMock.mock.calls[0][1]).toMatchObject({ answer: NO_ANSWER, cost_usd: 0.02 })
   })
 
   it("is the answer when every line is dropped, and each is kept with its reason where only we can see it", async () => {
@@ -273,6 +280,7 @@ describe("not covered", () => {
         { text: "Stretching is good.", cites: [], reason: "no_source" },
         { text: "Rest first.", cites: ["invented handle P9"], reason: "unknown_source" },
       ]),
+      unread_files: 0,
     })
     expect(audited().metadata).toMatchObject({ covered: false, lines: 0, left_out: 4 })
   })
@@ -286,7 +294,7 @@ describe("not covered", () => {
         filtered: true,
       })
       expect(gapMock).not.toHaveBeenCalled()
-      expect(saveMock.mock.calls[0][1]).toMatchObject({ ...filter, answer: { lines: [], left_out: [] } })
+      expect(saveMock.mock.calls[0][1]).toMatchObject({ ...filter, answer: NO_ANSWER })
     },
   )
 })
@@ -311,6 +319,7 @@ describe("what is kept of an answer", () => {
     expect(saveMock.mock.calls[0][1].answer).toEqual({
       lines: [{ text: "Rest after the neck stretch.", cites: [ID2], course_ids: [COURSE2] }],
       left_out: [{ text: "Rest after the neck stretch.", cites: [ID], reason: "unsupported" }],
+      unread_files: 0,
     })
   })
 
@@ -321,19 +330,75 @@ describe("what is kept of an answer", () => {
   })
 })
 
-describe("what stops a question", () => {
-  it("409s when no file has been read, or is being read again, and stores nothing", async () => {
-    for (const nothing of [() => matchMock.mockResolvedValue([]), () => filesMock.mockResolvedValue([])]) {
-      nothing()
-      const res = await ask()
-      expect(res.status).toBe(409)
-      expect(await errorOf(res)).toBe("None of your files have been read yet. Read a course's files first.")
-      matchMock.mockResolvedValue(FOUND)
-    }
-    expect(writerMock).not.toHaveBeenCalled()
+describe("files that have not been read", () => {
+  const NOTHING = "None of your files have been read yet. Read a course's files first."
+  const read = (id: string, course_id = COURSE) => file(id, course_id, "ready")
+
+  it.each([
+    ["no file at all", [], {}],
+    ["none of them read", [file("f1", COURSE, "uploaded"), file("f2", COURSE, "processing")], {}],
+    ["none of them read, and an area chosen", [file("f1", COURSE, "failed")], { body_areas: ["neck"] }],
+    ["none of them read, and a course chosen", [file("f1", COURSE, "unreadable")], { course_ids: [COURSE] }],
+  ])("409s with %s, before anything is paid for, and stores nothing", async (_what, files, filter) => {
+    filesMock.mockResolvedValue(files)
+    const res = await ask({ question: QUESTION, ...filter })
+    expect(res.status).toBe(409)
+    expect(await errorOf(res)).toBe(NOTHING)
+    expect(embedMock).not.toHaveBeenCalled()
     nothingStored()
   })
 
+  it.each([
+    [[COURSE], "None of the files in that course have been read yet. Read them first, or ask all your courses."],
+    [[COURSE, ID], "None of the files in those courses have been read yet. Read them first, or ask all your courses."],
+  ])("409s when only the chosen ones have not been read: %j", async (course_ids, error) => {
+    coursesMock.mockResolvedValue([COURSE, COURSE2, ID].map((id) => ({ id, title: "A course" })))
+    filesMock.mockResolvedValue([file("f1", COURSE, "processing"), read("f2", COURSE2)])
+    const res = await ask({ question: QUESTION, course_ids })
+    expect(res.status).toBe(409)
+    expect(await errorOf(res)).toBe(error)
+    expect(embedMock).not.toHaveBeenCalled()
+    nothingStored()
+  })
+
+  it("answers from what was read, and says how many of the files asked about were not", async () => {
+    const unread = ["uploading", "uploaded", "processing", "unreadable", "failed"]
+    filesMock.mockResolvedValue([
+      ...[COURSE, COURSE2].map((c) => read(`file-${c}`, c)),
+      ...unread.map((status) => file(status, COURSE, status)),
+      file("other", COURSE2, "failed"),
+    ])
+    expect((await (await ask()).json()).answer).toMatchObject({ covered: true, unreadFiles: 6 })
+    expect(saveMock.mock.calls[0][1].answer.unread_files).toBe(6)
+    writes({ text: "Hold the neck stretch for 30 seconds.", cites: ["P1"] })
+    const chosen = await ask({ question: QUESTION, course_ids: [COURSE] })
+    expect((await chosen.json()).answer).toMatchObject({ covered: true, unreadFiles: 5 })
+  })
+
+  it.each([
+    ["processing", false],
+    ["uploading", true],
+    ["uploaded", true],
+    ["unreadable", true],
+    ["failed", true],
+  ])("with one that is %s, not covered is a gap: %j", async (status, gap) => {
+    filesMock.mockResolvedValue([read(`file-${COURSE}`), file("late", COURSE2, status)])
+    writes()
+    expect((await (await ask()).json()).answer).toMatchObject({ covered: false, filtered: false, unreadFiles: 1 })
+    expect(gapMock).toHaveBeenCalledTimes(gap ? 1 : 0)
+    expect(saveMock).toHaveBeenCalledTimes(gap ? 0 : 1)
+    const stored = (gap ? gapMock : saveMock).mock.calls[0][1]
+    expect(stored.answer).toEqual({ ...NO_ANSWER, unread_files: 1 })
+  })
+
+  it("is not covered, not 409, when files were read and nothing at all is found in them", async () => {
+    matchMock.mockResolvedValue([])
+    expect((await (await ask()).json()).answer).toMatchObject({ covered: false })
+    expect(gapMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("what stops a question", () => {
   it("404s a course that is not this business's, before anything is paid for", async () => {
     const res = await ask({ question: QUESTION, course_ids: [COURSE, ID] })
     expect(res.status).toBe(404)
@@ -478,7 +543,7 @@ describe("an answer that could not be saved", () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({
       answer: { covered },
-      problem: "This could not be saved, so it is not in your recent questions.",
+      problem: NOT_SAVED,
     })
     expect(audited().metadata).toMatchObject({ covered })
     expect(audited().metadata.cost_usd).toBeGreaterThan(0)

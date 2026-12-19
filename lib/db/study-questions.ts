@@ -10,6 +10,8 @@ export interface StudyAnswer {
   lines: TopicLine[]
   /** What was written and paid for, and why it is not shown. Never leaves the server; only how many there are does. */
   left_out: { text: string; cites: string[]; reason: DropReason }[]
+  /** How many of the files it was asked of had not been read. */
+  unread_files: number
 }
 
 export interface AskedQuestion {
@@ -29,7 +31,10 @@ function fail(op: string, error: { code?: string; message?: string }): never {
   throw new Error(`${op} failed (${error.code}): ${error.message}`)
 }
 
-/** Keeps a question that shows no gap: an answered one, or one asked of only some courses or body areas. */
+/**
+ * Keeps a question that shows no gap: an answered one, one asked of only some courses or body areas, or one that a file
+ * still being read may answer.
+ */
 export async function saveStudyQuestion(businessId: string, asked: AskedQuestion): Promise<void> {
   const { error } = await getClient()
     .from("study_questions")
@@ -39,7 +44,7 @@ export async function saveStudyQuestion(businessId: string, asked: AskedQuestion
 
 /**
  * Keeps a question that was asked of all the courses and that none of them covers. When nearly the same question is an
- * open gap already, that one is counted once more instead.
+ * open gap already, that one is counted once more instead, and has the latest answer.
  */
 export async function recordStudyGap(
   businessId: string,

@@ -27,6 +27,7 @@ const asked = {
       // Kept above with the other courses' passages: not a point that was lost.
       { text: "Hold for 30 seconds.", cites: ["p3"], reason: "unsupported" as const },
     ],
+    unread_files: 3,
   },
 }
 const courses = [
@@ -64,6 +65,7 @@ it("shows the points with their courses, sources and pictures, and only how many
       },
     ],
     leftOut: 2,
+    unreadFiles: 3,
   })
 })
 
@@ -72,6 +74,10 @@ it.each([
   [{ course_ids: ["c1"] }, true],
   [{}, false],
 ])("says whether only some courses or areas were asked: %j", (filter, filtered) => {
-  const view = toQuestionView({ ...asked, ...filter, answer: { lines: [], left_out: [] } }, courses, sources)
-  expect(view).toMatchObject({ covered: false, filtered, points: [], leftOut: 0 })
+  const view = toQuestionView(
+    { ...asked, ...filter, answer: { lines: [], left_out: [], unread_files: 0 } },
+    courses,
+    sources,
+  )
+  expect(view).toMatchObject({ covered: false, filtered, points: [], leftOut: 0, unreadFiles: 0 })
 })

@@ -5,6 +5,7 @@ import { embedText } from "@/lib/ai/embeddings"
 import type { AuditAction } from "@/lib/audit/actions"
 import { withAudit } from "@/lib/audit/with-audit"
 import { listStudyCourses } from "@/lib/db/study-courses"
+import { listStudyFileSummaries } from "@/lib/db/study-files"
 import { resolveStudySources } from "@/lib/db/study-outputs"
 import { recordStudyGap, saveStudyQuestion } from "@/lib/db/study-questions"
 import { rateLimit } from "@/lib/shop/rate-limit"
@@ -20,6 +21,8 @@ export const maxDuration = 180
 
 const QUESTION_ASKED: AuditAction = "study.question_asked"
 const NOTHING_READ = "None of your files have been read yet. Read a course's files first."
+const nothingReadIn = (courses: number) =>
+  `None of the files in ${courses > 1 ? "those courses" : "that course"} have been read yet. Read them first, or ask all your courses.`
 const TOO_MANY = "That is a lot of questions at once. Wait 10 minutes, then ask again."
 const TOO_SLOW = "This took too long. Press Try again."
 const FAILED = "Something went wrong answering this. Press Try again."
@@ -56,8 +59,15 @@ export const POST = withAudit(
     if (body instanceof Response) return body
     const { question, body_areas, course_ids } = body.data
     const filtered = body_areas.length + course_ids.length > 0
-    const courses = await listStudyCourses(businessId)
+    const [courses, files] = await Promise.all([listStudyCourses(businessId), listStudyFileSummaries(businessId)])
     if (!course_ids.every((id) => courses.some((c) => c.id === id))) return notFound()
+    const askedOf = course_ids.length ? files.filter((f) => course_ids.includes(f.course_id)) : files
+    const ready = askedOf.filter((f) => f.status === "ready")
+    // Never "not covered": nobody has read them.
+    if (!ready.length) {
+      const error = files.some((f) => f.status === "ready") ? nothingReadIn(course_ids.length) : NOTHING_READ
+      return NextResponse.json({ error }, { status: 409 })
+    }
 
     const respond = (status: number, json: object, counts: { cost_usd: number; [count: string]: number | boolean }) =>
       NextResponse.json(json, { status, headers: { [SPENT]: JSON.stringify({ filtered, ...counts }) } })
@@ -70,9 +80,7 @@ export const POST = withAudit(
       logFailure("searching", err)
       return respond(502, { error: failure(err) }, { cost_usd: 0 })
     }
-    const found = await findPassages(businessId, embedding, body.data)
-    if (!found.length && !filtered) return NextResponse.json({ error: NOTHING_READ }, { status: 409 })
-    const passages = pickPassages(found)
+    const passages = pickPassages(await findPassages(businessId, embedding, body.data, ready))
     // Before anything is paid for, so that an answer is never lost to this.
     const sources = await resolveStudySources(
       businessId,
@@ -89,11 +97,14 @@ export const POST = withAudit(
       return respond(502, { error: signal.aborted ? TOO_SLOW : failure(err) }, counts)
     }
 
-    const { answer, costUsd } = written
+    const { costUsd } = written
+    const answer = { ...written.answer, unread_files: askedOf.length - ready.length }
     const asked = { asked_by: userId, question, body_areas, course_ids, answer, cost_usd: costUsd }
     let problem: string | null = null
+    // The answer may be in a file that is being read now. Any other status can last for ever, so it does not hide a gap.
+    const beingRead = askedOf.some((f) => f.status === "processing")
     try {
-      if (answer.lines.length || filtered) await saveStudyQuestion(businessId, asked)
+      if (answer.lines.length || filtered || beingRead) await saveStudyQuestion(businessId, asked)
       else await recordStudyGap(businessId, asked, embedding)
     } catch (err) {
       logFailure("saving", err)

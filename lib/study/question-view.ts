@@ -16,6 +16,8 @@ export interface QuestionView {
   points: TopicPoint[]
   /** Points that were written and are not shown, because the courses do not clearly say them. */
   leftOut: number
+  /** How many of the files it was asked of had not been read then. */
+  unreadFiles: number
 }
 
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" })
@@ -26,7 +28,7 @@ export function toQuestionView(
   courses: { id: string; title: string }[],
   sources: ReadonlyMap<string, StudySource>,
 ): QuestionView {
-  const { lines, left_out } = asked.answer
+  const { lines, left_out, unread_files } = asked.answer
   const titles = new Map(courses.map((c) => [c.id, c.title]))
   // A line that lost only one of its courses is still there.
   const kept = new Set(lines.map((l) => l.text))
@@ -40,5 +42,6 @@ export function toQuestionView(
       courses: lines[i].course_ids.map((id) => titles.get(id) ?? COURSE_REMOVED),
     })),
     leftOut: left_out.filter((l) => !kept.has(l.text)).length,
+    unreadFiles: unread_files,
   }
 }

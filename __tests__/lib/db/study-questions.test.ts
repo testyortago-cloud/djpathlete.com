@@ -23,7 +23,7 @@ const asked: AskedQuestion = {
   question: "How long?",
   body_areas: ["knee"],
   course_ids: [],
-  answer: { lines: [line], left_out: [] },
+  answer: { lines: [line], left_out: [], unread_files: 1 },
   cost_usd: 0.02,
 }
 
@@ -36,7 +36,7 @@ it("saves a question for its business, as covered only when a line is left", asy
   await saveStudyQuestion(BIZ, asked)
   expect(queries.map((q) => q.table)).toEqual(["study_questions"])
   expect(firstArg(queries[0], "insert")).toEqual({ ...asked, business_id: BIZ, covered: true })
-  await saveStudyQuestion(BIZ, { ...asked, answer: { lines: [], left_out: [] } })
+  await saveStudyQuestion(BIZ, { ...asked, answer: { lines: [], left_out: [], unread_files: 0 } })
   expect(firstArg(queries[0], "insert")).toMatchObject({ covered: false })
 })
 

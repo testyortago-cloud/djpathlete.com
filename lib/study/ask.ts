@@ -1,7 +1,7 @@
 // lib/study/ask.ts — answers a question from the courses and from nothing else: finds the passages, has the answer
 // written from them, and leaves out every line they do not back up. Saves nothing: the route does.
 import { matchStudyChunks, type StudyChunkMatch } from "@/lib/db/study-chunks"
-import { listStudyFileSummaries } from "@/lib/db/study-files"
+import type { StudyFileSummary } from "@/lib/db/study-files"
 import type { StudyAnswer } from "@/lib/db/study-questions"
 import { addCost } from "@/lib/study/ask-model"
 import type { StudyBodyArea } from "@/lib/study/body-areas"
@@ -18,9 +18,11 @@ export const ASK_LIMIT_MS = 100_000
  * a course answers were at 0.27 and up, the short and the misspelt ones lowest; ones on another subject at 0.17 to 0.29.
  */
 export const MIN_SIMILARITY = 0.2
-const MAX_PASSAGES = 16
-/** Of each course, before any course gets more: two that disagree must both be heard. */
-const FIRST_OF_EACH = 2
+/** Of the search over all the courses: the course that answers keeps its depth. */
+const BEST_OF_ALL = 12
+/** Of every course with something near: two that disagree must both be heard. */
+const OF_EACH = 2
+const MAX_PASSAGES = 24
 
 /** match_study_chunks answers the best 40 by meaning and the best 40 by words, so never more than this. */
 const ALL_IT_HAS = 80
@@ -28,50 +30,57 @@ const ALL_IT_HAS = 80
 /** Room for 8 lines, with the thinking. Only a ceiling: what is not used costs nothing. */
 const MAX_TOKENS = 6_000
 
-export interface StudyQuestionInput {
-  question: string
-  body_areas: StudyBodyArea[]
-  course_ids: string[]
+/** What was found, the best first: in all the courses together, and in each of them by itself when there are several. */
+export interface FoundPassages {
+  together: StudyChunkMatch[]
+  apart: StudyChunkMatch[][]
 }
 
-/** Everything the search has for a question, without what is in a file that is being read again. */
+/**
+ * Searches the courses of the files that are ready, and leaves out what is in any other file. Each course by itself
+ * too, because in one search a big course can keep a small one out of the best 40.
+ */
+// ponytail: all at once, some 80 passages each. Fine for tens of courses; past that, ask the database for each course's
+// best 2 in one call.
 export async function findPassages(
   businessId: string,
   embedding: number[],
-  { question, body_areas, course_ids }: StudyQuestionInput,
-): Promise<StudyChunkMatch[]> {
+  { question, body_areas }: { question: string; body_areas: StudyBodyArea[] },
+  readyFiles: Pick<StudyFileSummary, "id" | "course_id">[],
+): Promise<FoundPassages> {
   // As in functions/src/study/find-topic-passages.ts: in the database's search language a dash, a quote and the word
   // "or" mean something. Any of the words will do here: hardly a passage has every word of a question.
   const words = question.replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\bor\b/gi, " ")
   const query = words.trim().split(/\s+/).join(" or ")
-  const [found, files] = await Promise.all([
-    matchStudyChunks(createServiceRoleClient(), businessId, {
-      embedding,
-      query,
-      areas: body_areas,
-      courseIds: course_ids,
-      limit: ALL_IT_HAS,
-    }),
-    listStudyFileSummaries(businessId),
-  ])
-  const ready = new Set(files.filter((f) => f.status === "ready").map((f) => f.id))
-  return found.filter((p) => ready.has(p.file_id))
+  const db = createServiceRoleClient()
+  const ready = new Set(readyFiles.map((f) => f.id))
+  const search = async (courseIds: string[]) => {
+    const options = { embedding, query, areas: body_areas, courseIds, limit: ALL_IT_HAS }
+    return (await matchStudyChunks(db, businessId, options)).filter((p) => ready.has(p.file_id))
+  }
+  const courses = [...new Set(readyFiles.map((f) => f.course_id))]
+  const alone = courses.length > 1 ? courses.map((id) => [id]) : []
+  const [together, ...apart] = await Promise.all([courses, ...alone].map(search))
+  return { together, apart }
 }
 
+/** Written so that a passage whose similarity is missing counts as near: unknown must never become "not covered". */
+const isNear = (p: StudyChunkMatch) => !(p.similarity < MIN_SIMILARITY)
+
 /**
- * The passages to answer from, none when even the nearest is too far off. First the best of each course, then the second
- * best of each, then the best of the rest, also those that were found by their words and are further off.
+ * The passages to answer from, none when even the nearest is too far off. The best 12 of all the courses together, then,
+ * for a course with fewer than 2 among those, its own best up to 2, as long as they are near. When those are too many,
+ * the nearest ones.
  */
-export function pickPassages(found: StudyChunkMatch[]): StudyChunkMatch[] {
-  const best = [...found].sort((a, b) => b.score - a.score)
-  // Written so that a passage whose similarity is missing counts as near: unknown must never become "not covered".
-  const near = best.filter((p) => !(p.similarity < MIN_SIMILARITY))
-  if (!near.length) return []
-  const courses = [...new Set(near.map((p) => p.course_id))]
-  const firsts = Array.from({ length: FIRST_OF_EACH }, (_, n) =>
-    courses.flatMap((id) => near.filter((p) => p.course_id === id)[n] ?? []),
-  )
-  return [...new Set([...firsts.flat(), ...best])].slice(0, MAX_PASSAGES)
+export function pickPassages({ together, apart }: FoundPassages): StudyChunkMatch[] {
+  if (![together, ...apart].flat().some(isNear)) return []
+  const picked = together.slice(0, BEST_OF_ALL)
+  const ids = new Set(picked.map((p) => p.id))
+  const more = apart.flatMap((own) => {
+    const there = picked.filter((p) => p.course_id === own[0]?.course_id).length
+    return own.filter((p) => isNear(p) && !ids.has(p.id)).slice(0, Math.max(0, OF_EACH - there))
+  })
+  return [...picked, ...more.sort((a, b) => b.similarity - a.similarity)].slice(0, MAX_PASSAGES)
 }
 
 const instruction = (
@@ -95,7 +104,7 @@ export async function writeAnswer(
   question: string,
   passages: StudyChunkMatch[],
   signal: AbortSignal,
-): Promise<{ answer: StudyAnswer; costUsd: number }> {
+): Promise<{ answer: Omit<StudyAnswer, "unread_files">; costUsd: number }> {
   const courseOf = new Map(passages.map((p) => [p.id, p.course_id]))
   const courses = [...new Set(courseOf.values())]
   const coursesOf = (cites: string[]) => [...new Set(cites.map((id) => courseOf.get(id)!))]
@@ -114,7 +123,7 @@ export async function writeAnswer(
   })
   let { costUsd } = out
   const written = out.sections[0].lines
-  const answer: StudyAnswer = {
+  const answer: Omit<StudyAnswer, "unread_files"> = {
     lines: [],
     left_out: out.droppedLines.map(({ line: { text, cites }, reason }) => ({ text, cites, reason })),
   }
