@@ -118,7 +118,17 @@ describe("POST /files/upload-url, a file", () => {
   it("400s an unsupported type", async () => {
     const res = await post({ ...FILE_BODY, filename: "run.exe" })
     expect(res.status).toBe(400)
-    expect((await res.json()).error).toBe("This type of file isn't supported yet.")
+    expect((await res.json()).error).toBe(
+      "Study can't read this kind of file. If you can, save it as a PDF and add that.",
+    )
+  })
+
+  it("400s a file name that is too long, and says what to do", async () => {
+    const res = await post({ ...FILE_BODY, filename: `${"a".repeat(252)}.pdf` })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe(
+      "That file name is too long. Give the file a shorter name, then add it again.",
+    )
   })
 
   it("accepts exactly 200 MB and 400s one byte more", async () => {
@@ -242,7 +252,9 @@ describe("POST /files/upload-url, a Loom link", () => {
   ])("400s %s", async (source_url) => {
     const res = await post({ ...LOOM_BODY, source_url })
     expect(res.status).toBe(400)
-    expect((await res.json()).error).toBe("That doesn't look like a Loom link.")
+    expect((await res.json()).error).toBe(
+      "That doesn't look like a Loom link. Open the video in Loom, copy its link, then paste it here.",
+    )
     expect(createFileMock).not.toHaveBeenCalled()
   })
 

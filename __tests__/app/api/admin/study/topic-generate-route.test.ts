@@ -106,7 +106,10 @@ describe("both", () => {
 
     topicMock.mockResolvedValue({ id: ID, status: "dismissed" })
     const removed = await call()
-    expect([removed.status, await errorOf(removed)]).toEqual([409, "This topic was removed. Add it again first."])
+    expect([removed.status, await errorOf(removed)]).toEqual([
+      409,
+      "You removed this topic. Add it again under the same name, then make its page.",
+    ])
     expect(planMock).not.toHaveBeenCalled()
 
     topicMock.mockResolvedValue({ id: ID, status: "kept" })
@@ -136,7 +139,10 @@ describe("POST /topics/[id]/generate", () => {
     topicMock.mockResolvedValue({ id: ID, status: "suggested" })
     claimMock.mockResolvedValueOnce(null)
     const res = await post()
-    expect([res.status, await errorOf(res)]).toEqual([409, "This page is already being written."])
+    expect([res.status, await errorOf(res)]).toEqual([
+      409,
+      "This page is already being written. It will be here when it is done.",
+    ])
     expect(keepMock).not.toHaveBeenCalled()
     expect(enqueueMock).not.toHaveBeenCalled()
     expect((await post()).status).toBe(200)
@@ -182,7 +188,7 @@ describe("POST /topics/[id]/generate", () => {
     const res = await post({ ...RESUME, shownUsd: 99 })
     expect([res.status, await errorOf(res)]).toEqual([
       409,
-      "This page has changed since you opened this. Please check it again.",
+      "This page has changed since you opened it. Look at it as it is now before you make it again.",
     ])
     nothingStarted()
   })

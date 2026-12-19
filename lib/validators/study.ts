@@ -8,8 +8,8 @@ const title = z.string().trim().min(1, "Give it a title.").max(200, "Keep the ti
 
 export const studyCourseCreateSchema = z.object({
   title,
-  source: z.string().max(200).optional(),
-  notes: z.string().max(5000).optional(),
+  source: z.string().max(200, "Keep this under 200 characters.").optional(),
+  notes: z.string().max(5000, "Keep the notes under 5,000 characters.").optional(),
   body_areas: z
     .array(z.enum(STUDY_BODY_AREA_CODES))
     .max(8)

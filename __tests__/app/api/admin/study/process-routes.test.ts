@@ -89,9 +89,9 @@ describe("POST /files/[id]/process", () => {
   })
 
   it.each([
-    [{ status: "processing" }, "This file is already being read."],
+    [{ status: "processing" }, "This file is already being read. Wait until it is done."],
     [{ status: "uploading" }, "This file isn't uploaded yet."],
-    [{ status: "ready" }, "This file has already been read."],
+    [{ status: "ready" }, "This file has already been read. Refresh the page to open it."],
     [{ kind: "loom" }, "Paste the transcript first."],
   ])("409s %o with a plain reason, claiming nothing", async (extra, message) => {
     getFileMock.mockResolvedValue(file(extra))
@@ -126,7 +126,7 @@ describe("POST /files/[id]/process", () => {
     claimMock.mockResolvedValue([])
     const res = await postFile()
     expect(res.status).toBe(409)
-    expect(await errorOf(res)).toBe("This file is already being read.")
+    expect(await errorOf(res)).toBe("This file is already being read. Wait until it is done.")
     expect(enqueueMock).not.toHaveBeenCalled()
   })
 

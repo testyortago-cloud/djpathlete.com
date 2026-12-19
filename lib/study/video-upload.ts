@@ -11,7 +11,7 @@ const MAX_WAIT_MS = 30_000
 /** A connection can die without an error: no byte moving for this long counts as one. */
 const STALL_MS = 60_000
 
-export const UPLOAD_STOPPED = "The upload stopped. Check your connection, then add the file again."
+export const UPLOAD_STOPPED = "The upload stopped. Check your connection, then press Try again."
 
 /** The piece starting at `offset`: bytes [start, end) and the Content-Range that names them. */
 export function chunkAt(offset: number, total: number): { start: number; end: number; contentRange: string } {

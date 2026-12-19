@@ -300,7 +300,7 @@ describe("StudyUploader", () => {
 
   it("a big upload that gives up shows its own message", async () => {
     readVideoSeconds.mockResolvedValue(60)
-    uploadResumable.mockRejectedValue(new Error("The upload stopped. Check your connection, then add the file again."))
+    uploadResumable.mockRejectedValue(new Error("The upload stopped. Check your connection, then press Try again."))
     stubFetch({ resumable: true })
     render(<StudyUploader />)
     pick([file("Course/Week 1/talk.mp4")])
@@ -336,6 +336,15 @@ describe("StudyUploader", () => {
       expect(sent).toHaveLength(2)
       expect(sent.every((b) => b.course_id === "c9" && b.module_id === undefined)).toBe(true)
       expect(sent.some((b) => b.kind === "loom" && b.source_url === "https://www.loom.com/share/abc123")).toBe(true)
+    })
+
+    it("says how to get the link when what he pasted is not one, and keeps it in the box", () => {
+      render(<StudyUploader courseId="c9" />)
+      const box = screen.getByLabelText("Paste a Loom link") as HTMLInputElement
+      fireEvent.change(box, { target: { value: "https://example.com/video" } })
+      fireEvent.click(screen.getByRole("button", { name: "Add" }))
+      screen.getByText("That doesn't look like a Loom link. Open the video in Loom, copy its link, then paste it here.")
+      expect(box.value).toBe("https://example.com/video")
     })
 
     it("turns a dropped folder's sub-folders into modules of that course", async () => {

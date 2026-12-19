@@ -16,22 +16,27 @@ export interface StudyGate {
   user: PermissionActor
 }
 
+/** In another tab, so that what he typed here is still there. */
+const SIGNED_OUT = "You are signed out. Sign in again in another tab, then try again here."
+const NO_ACCESS = "You don't have access to Study. Ask the owner for it."
+
 export async function studyGate(request: Request): Promise<StudyGate | NextResponse> {
   const session = await auth()
-  if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!session?.user) return NextResponse.json({ error: SIGNED_OUT }, { status: 401 })
   if (!(await canAccessAdminPath(session.user, request))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    return NextResponse.json({ error: NO_ACCESS }, { status: 403 })
   }
   try {
     const { businessId } = await resolveAdminTenantForRequest(request)
     return { businessId, userId: session.user.id as string, user: session.user }
   } catch (err) {
-    if (err instanceof NoAccessibleBusinessError) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    if (err instanceof NoAccessibleBusinessError) return NextResponse.json({ error: NO_ACCESS }, { status: 403 })
     throw err
   }
 }
 
-export const notFound = () => NextResponse.json({ error: "Not found" }, { status: 404 })
+export const notFound = () =>
+  NextResponse.json({ error: "This is not here any more. Refresh the page." }, { status: 404 })
 export const noContent = () => new NextResponse(null, { status: 204 })
 
 /**

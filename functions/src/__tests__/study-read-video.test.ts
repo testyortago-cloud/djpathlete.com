@@ -180,7 +180,9 @@ describe("reading a video", () => {
     fetchMock.mockImplementation(async () => answer([{ start: 0, end: 5, text: "Thank you." }]))
     const { outcome, final } = await run()
     expect(outcome).toBe("unreadable")
-    expect(final).toMatchObject({ status_reason: "We couldn't hear any speech in this video." })
+    expect(final).toMatchObject({
+      status_reason: "We couldn't hear any speech in this video. Check that it has sound, then add it again.",
+    })
     expect(indexMock).not.toHaveBeenCalled()
   })
 
@@ -188,7 +190,9 @@ describe("reading a video", () => {
     probeMock.mockResolvedValue({ seconds: 60, hasAudio: false })
     const { outcome, final } = await run()
     expect(outcome).toBe("unreadable")
-    expect(final).toMatchObject({ status_reason: "We couldn't hear any speech in this video." })
+    expect(final).toMatchObject({
+      status_reason: "We couldn't hear any speech in this video. Check that it has sound, then add it again.",
+    })
     expect(bucket.json(`${DIR}/pages.json`)).toMatchObject({ costUsd: 0, model: null })
     expect(audioMock).not.toHaveBeenCalled()
     expect(fetchMock).not.toHaveBeenCalled()

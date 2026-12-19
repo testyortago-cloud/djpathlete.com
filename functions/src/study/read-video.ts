@@ -9,7 +9,7 @@ import { MIN_READABLE_WORDS, type StudyFileRow, type StudyReader } from "./proce
 import { extractAudio, isTooLong, PIECE_SECONDS, probeVideo, withStudyVideo, withWorkDir } from "./video-source.js"
 
 export const TOO_LONG = "This video is over 4 hours. Cut it into parts, then add them."
-export const NO_SPEECH = "We couldn't hear any speech in this video."
+export const NO_SPEECH = "We couldn't hear any speech in this video. Check that it has sound, then add it again."
 export const TOOK_TOO_LONG = "This video took too long to read. Cut it into shorter parts, then add them."
 
 /**

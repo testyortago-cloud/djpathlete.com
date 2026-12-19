@@ -14,13 +14,13 @@ import type { AuditAction } from "@/lib/audit/actions"
 import { createStudyFile, deleteStudyFile } from "@/lib/db/study-files"
 import { getAdminStorage } from "@/lib/firebase-admin"
 import { classifyStudyFile, STUDY_RESUMABLE_OVER_BYTES, studySizeRefusal } from "@/lib/study/file-kinds"
+import { NOT_LOOM_LINK } from "@/lib/study/folder-map"
 import { isNotFound, notFound, parseWith, studyGate } from "@/lib/study/route-guard"
 
 const FILE_UPLOADED: AuditAction = "study.file_uploaded"
 const UPLOAD_URL_EXPIRY_MS = 15 * 60 * 1000
 /** How long Storage keeps a resumable session. */
 const SESSION_EXPIRY_SECONDS = 7 * 24 * 60 * 60
-const NOT_LOOM = "That doesn't look like a Loom link."
 
 function sanitizeFilename(name: string): string {
   return name.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 120)
@@ -51,7 +51,11 @@ const NEEDS_MODULE = { message: "Pick a module for that lesson.", path: ["lesson
 const fileSchema = z
   .object({
     ...placement,
-    filename: z.string().trim().min(1, "That file has no name.").max(255, "That file name is too long."),
+    filename: z
+      .string()
+      .trim()
+      .min(1, "That file has no name.")
+      .max(255, "That file name is too long. Give the file a shorter name, then add it again."),
     content_type: z.string().trim().min(1).max(200),
     size_bytes: z.number().int().positive("That file is empty."),
   })
@@ -61,7 +65,7 @@ const loomSchema = z
   .object({
     ...placement,
     kind: z.literal("loom"),
-    source_url: z.string().trim().max(2000).refine(isLoomUrl, NOT_LOOM),
+    source_url: z.string().trim().max(2000).refine(isLoomUrl, NOT_LOOM_LINK),
     title: z.string().trim().max(200).optional(),
   })
   .refine(needsModule, NEEDS_MODULE)

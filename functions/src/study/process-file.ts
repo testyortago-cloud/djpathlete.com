@@ -60,7 +60,7 @@ export const MIN_READABLE_WORDS = 50
 /** A screenshot of a diagram can be short: an image is unreadable only when the model found almost nothing. */
 export const MIN_READABLE_IMAGE_WORDS = 5
 export const NO_READER = "This kind of file can't be read yet."
-export const NO_TEXT = "We couldn't find readable text in this file."
+export const NO_TEXT = "We couldn't find enough text to read in this file. Add a copy that is easier to read."
 
 export type StudyOutcome = "ready" | "unreadable" | "failed" | "skipped"
 

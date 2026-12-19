@@ -75,13 +75,20 @@ describe("planStudyUpload", () => {
 
   it("refuses a webloc that is not Loom", () => {
     const r = planStudyUpload([e("C/m/yt.webloc")], () => "https://www.youtube.com/watch?v=1")
-    expect(r.refused).toEqual([{ path: "C/m/yt.webloc", reason: "Only Loom links can be added this way." }])
+    expect(r.refused).toEqual([
+      {
+        path: "C/m/yt.webloc",
+        reason: "Only links to a Loom can be added. If this is a video, download it and add the file.",
+      },
+    ])
     expect(r.courses).toEqual([])
   })
 
   it("refuses a webloc it cannot read", () => {
     const r = planStudyUpload([e("C/m/x.webloc")], none)
-    expect(r.refused[0].reason).toBe("Only Loom links can be added this way.")
+    expect(r.refused[0].reason).toBe(
+      "Only links to a Loom can be added. If this is a video, download it and add the file.",
+    )
   })
 
   it("refuses slides with the classifier's message", () => {

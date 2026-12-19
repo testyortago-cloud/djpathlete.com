@@ -41,7 +41,9 @@ export function classifyStudyFile(
     return { ok: false, reason: "Slides can't be read directly. Save it as a PDF first, then upload the PDF." }
   }
   const kind = BY_EXTENSION[ext]
-  return kind ? { ok: true, kind } : { ok: false, reason: "This type of file isn't supported yet." }
+  return kind
+    ? { ok: true, kind }
+    : { ok: false, reason: "Study can't read this kind of file. If you can, save it as a PDF and add that." }
 }
 
 /** Why a file of this size can't be added; null when it can. */

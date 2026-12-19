@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest"
 import { classifyStudyFile, STUDY_MAX_UPLOAD_BYTES, studyLengthRefusal, studySizeRefusal } from "@/lib/study/file-kinds"
 
 const SLIDES = "Slides can't be read directly. Save it as a PDF first, then upload the PDF."
-const UNSUPPORTED = "This type of file isn't supported yet."
+const UNSUPPORTED = "Study can't read this kind of file. If you can, save it as a PDF and add that."
 
 describe("classifyStudyFile", () => {
   it.each([

@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from "vitest"
 import { chunkAt, CHUNK_BYTES, nextOffset, retryWhileDown, uploadResumable, type Put } from "@/lib/study/video-upload"
 
 const GB = 1024 ** 3
-const STOPPED = "The upload stopped. Check your connection, then add the file again."
+const STOPPED = "The upload stopped. Check your connection, then press Try again."
 
 /** A file of any size without holding it: slice() remembers only where it was cut. */
 const fileOf = (size: number) => ({ size, slice: (a: number, b: number) => ({ size: b - a }) }) as unknown as Blob

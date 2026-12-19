@@ -82,7 +82,9 @@ describe("reading a Loom", () => {
   it("under 50 words: unreadable, like every other kind", async () => {
     const { outcome, final } = await run({ [`${DIR}/transcript.txt`]: Buffer.from("0:00 Too short to keep.") })
     expect(outcome).toBe("unreadable")
-    expect(final.status_reason).toBe("We couldn't find readable text in this file.")
+    expect(final.status_reason).toBe(
+      "We couldn't find enough text to read in this file. Add a copy that is easier to read.",
+    )
   })
 
   it("a good transcript writes timed segments, costs nothing, stores the length and is indexed", async () => {

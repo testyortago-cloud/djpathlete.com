@@ -37,10 +37,10 @@ const SIGNED = "https://storage.example/signed?sig=abc"
 const passage = (extra: object = {}) => ({ id: ID, business_id: BIZ, snapshot_path: PATH, ...extra })
 const get = (id = ID) => GET(req("GET", `/passages/${id}/picture`), { params: params({ id }).params as never })
 
-/** Refused as if it did not exist: nothing signed, and nothing in the answer but "Not found". */
+/** Refused as if it did not exist: nothing signed, and nothing in the answer but that it is not here. */
 async function expectNotFound(res: Response) {
   expect(res.status).toBe(404)
-  expect(await res.json()).toEqual({ error: "Not found" })
+  expect(await res.json()).toEqual({ error: "This is not here any more. Refresh the page." })
   expect(res.headers.get("location")).toBeNull()
   expect(signMock).not.toHaveBeenCalled()
 }

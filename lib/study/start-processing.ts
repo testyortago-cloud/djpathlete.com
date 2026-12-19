@@ -5,6 +5,7 @@ import { clearStudyChunksForFile } from "@/lib/db/study-chunks"
 import { STUDY_READABLE_FROM, updateStudyFile, type StudyFile } from "@/lib/db/study-files"
 import { createServiceRoleClient } from "@/lib/supabase"
 
+export const BEING_READ = "This file is already being read. Wait until it is done."
 export const START_FAILED = "We couldn't start reading this file. Press Try again."
 
 const DEV_CLONE_HOST = "anjvztjiokcgiyhobknq.supabase.co"
@@ -24,12 +25,12 @@ export function pointsAtDevClone(): boolean {
 
 /** Why this file cannot be sent to be read, in Darren's words; null when it can. */
 export function processRefusal(file: Pick<StudyFile, "kind" | "status">): string | null {
-  if (file.status === "processing") return "This file is already being read."
+  if (file.status === "processing") return BEING_READ
   // A Loom is read from the transcript Darren pastes (PUT files/[id]/transcript). One still "uploaded" has none, so
   // neither "Read files" nor Try again sends it; a failed or unreadable one has its transcript and can be re-read.
   if (file.kind === "loom" && file.status === "uploaded") return "Paste the transcript first."
   if (file.status === "uploading") return "This file isn't uploaded yet."
-  if (!STUDY_READABLE_FROM.includes(file.status)) return "This file has already been read."
+  if (!STUDY_READABLE_FROM.includes(file.status)) return "This file has already been read. Refresh the page to open it."
   return null
 }
 

@@ -46,7 +46,7 @@ import { sourceHash } from "@/lib/study/overview-plan"
 import { GET, POST } from "@/app/api/admin/study/courses/[id]/generate/route"
 
 const START_FAILED = "We couldn't start writing this. Press Try again."
-const NOTHING_READ = "None of this course's files have been read yet."
+const NOTHING_READ = "None of this course's files have been read yet. Press Read files first."
 const PLAN = {
   parts: [
     { module_id: "m1", source_hash: "h1", words: 10_000, longest: 400 },
@@ -225,7 +225,7 @@ describe("POST /courses/[id]/generate", () => {
     const res = await post({ ...RESUME, shownUsd: 99 })
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({
-      error: "This overview has changed since you opened this. Please check it again.",
+      error: "This overview has changed since you opened this page. Look at it as it is now before you make it again.",
     })
     expect(claimMock).not.toHaveBeenCalled()
     expect(enqueueMock).not.toHaveBeenCalled()
@@ -242,7 +242,7 @@ describe("POST /courses/[id]/generate", () => {
     claimMock.mockResolvedValue(null)
     const res = await post()
     expect(res.status).toBe(409)
-    expect(await errorOf(res)).toBe("The overview is already being written.")
+    expect(await errorOf(res)).toBe("The overview is already being written. It will be here when it is done.")
     expect(enqueueMock).not.toHaveBeenCalled()
   })
 
@@ -321,7 +321,9 @@ describe("the report, through the same route", () => {
 
   it("says which one is already being written", async () => {
     claimMock.mockResolvedValue(null)
-    expect(await errorOf(await post(REPORT))).toBe("The report is already being written.")
+    expect(await errorOf(await post(REPORT))).toBe(
+      "The report is already being written. It will be here when it is done.",
+    )
   })
 })
 
@@ -378,6 +380,6 @@ describe("the audio, through the same route", () => {
   it("says it is already being made", async () => {
     outputs({ status: "ready", content })
     claimMock.mockResolvedValue(null)
-    expect(await errorOf(await post(START))).toBe("The audio is already being made.")
+    expect(await errorOf(await post(START))).toBe("The audio is already being made. It will be here when it is done.")
   })
 })

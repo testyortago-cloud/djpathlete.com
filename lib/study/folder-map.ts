@@ -12,7 +12,10 @@ export type Refused = { path: string; reason: string }
 export type StudyEntry = { path: string; size: number; type?: string; seconds?: number | null }
 
 const SKIPPED_NAMES = new Set(["thumbs.db", "desktop.ini"]) // dotfiles are skipped by their leading "."
-const NOT_LOOM = "Only Loom links can be added this way."
+/** For a link he pasted. */
+export const NOT_LOOM_LINK =
+  "That doesn't look like a Loom link. Open the video in Loom, copy its link, then paste it here."
+const NOT_LOOM_FILE = "Only links to a Loom can be added. If this is a video, download it and add the file."
 const natural = new Intl.Collator(undefined, { numeric: true })
 
 // A Mac may save a .webloc as a binary plist; its URL is still plain ASCII inside, so Loom links are found by shape.
@@ -55,7 +58,7 @@ export function planStudyUpload(
     if (name.toLowerCase().endsWith(".webloc")) {
       const url = readWebloc(path)
       if (!url || !isLoomUrl(url)) {
-        refused.push({ path, reason: NOT_LOOM })
+        refused.push({ path, reason: NOT_LOOM_FILE })
         continue
       }
       item = { kind: "loom", path, url }

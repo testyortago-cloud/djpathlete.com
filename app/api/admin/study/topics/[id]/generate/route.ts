@@ -16,9 +16,10 @@ import { studyTopicGenerateSchema } from "@/lib/validators/study"
 const PAGE_STARTED: AuditAction = "study.topic_page_started"
 /** The same sentence as NO_COURSE_READ in functions/src/study/generate-topic.ts. */
 const NOTHING_READ = "None of your files have been read yet. Read a course's files first."
-const REMOVED = "This topic was removed. Add it again first."
-const ALREADY_RUNNING = "This page is already being written."
-const NOTHING_TO_CARRY_ON = "This page has changed since you opened this. Please check it again."
+const REMOVED = "You removed this topic. Add it again under the same name, then make its page."
+const ALREADY_RUNNING = "This page is already being written. It will be here when it is done."
+const NOTHING_TO_CARRY_ON =
+  "This page has changed since you opened it. Look at it as it is now before you make it again."
 const conflict = (error: string) => NextResponse.json({ error }, { status: 409 })
 
 /** The topic and what its page would be written from, or the answer that says why there will be none. */

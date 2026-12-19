@@ -4,7 +4,7 @@ import { z } from "zod"
 import { withAudit } from "@/lib/audit/with-audit"
 import type { AuditAction } from "@/lib/audit/actions"
 import { claimStudyFilesForProcessing, getStudyFile } from "@/lib/db/study-files"
-import { START_FAILED, processRefusal, sendClaimedFiles } from "@/lib/study/start-processing"
+import { BEING_READ, START_FAILED, processRefusal, sendClaimedFiles } from "@/lib/study/start-processing"
 import { idTarget, notFound, studyGate } from "@/lib/study/route-guard"
 
 const PROCESSING_STARTED: AuditAction = "study.file_processing_started"
@@ -22,7 +22,7 @@ export const POST = withAudit(
     const refusal = processRefusal(file)
     if (refusal) return NextResponse.json({ error: refusal }, { status: 409 })
     const claimed = await claimStudyFilesForProcessing(gate.businessId, [id])
-    if (!claimed.length) return NextResponse.json({ error: "This file is already being read." }, { status: 409 })
+    if (!claimed.length) return NextResponse.json({ error: BEING_READ }, { status: 409 })
 
     const { failed } = await sendClaimedFiles(gate.businessId, claimed)
     if (failed) return NextResponse.json({ error: START_FAILED }, { status: 502 })

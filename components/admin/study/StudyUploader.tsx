@@ -23,7 +23,7 @@ import {
 import { TAP } from "@/components/admin/study/WriteUpPanel"
 import { classifyStudyFile } from "@/lib/study/file-kinds"
 import { readVideoSeconds, retryWhileDown, uploadResumable } from "@/lib/study/video-upload"
-import { isLoomUrl, parseWebloc, planStudyUpload, type PlannedItem } from "@/lib/study/folder-map"
+import { isLoomUrl, NOT_LOOM_LINK, parseWebloc, planStudyUpload, type PlannedItem } from "@/lib/study/folder-map"
 import { cn } from "@/lib/utils"
 
 const AT_A_TIME = 3
@@ -161,7 +161,7 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
   function addLoom() {
     const url = loomText.trim()
     if (!url) return
-    if (!isLoomUrl(url)) return setLoomError("That doesn't look like a Loom link.")
+    if (!isLoomUrl(url)) return setLoomError(NOT_LOOM_LINK)
     setLoomError("")
     setLoomLinks((prev) => [...prev, url])
     setLoomText("")

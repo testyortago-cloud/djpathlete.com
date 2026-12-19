@@ -84,7 +84,7 @@ describe("processStudyFile", () => {
     expect(await run(db, { pdf: async () => ({ words: 10 }) })).toBe("unreadable")
     expect(db.final().payload).toMatchObject({
       status: "unreadable",
-      status_reason: "We couldn't find readable text in this file.",
+      status_reason: "We couldn't find enough text to read in this file. Add a copy that is easier to read.",
     })
     expectScoped(db)
   })

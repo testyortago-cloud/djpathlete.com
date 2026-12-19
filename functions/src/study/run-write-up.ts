@@ -25,10 +25,11 @@ export interface StudyRun {
 export const WRITING_LIMIT_MS = 25 * 60_000
 
 export const WRITING_TOOK_TOO_LONG = "This took too long. Press Try again to carry on."
-export const NOTHING_BACKED_UP = "Nothing could be written that your course files back up."
+export const NOTHING_BACKED_UP =
+  "Nothing could be written that your files back up. Add more files about this, or press Try again."
 
 /** The same sentence as the generate route's, for files deleted or being read again by the time the task starts. */
-export const NOTHING_READ = "None of this course's files have been read yet."
+export const NOTHING_READ = "None of this course's files have been read yet. Press Read files first."
 
 /** TWIN of sourceHash in lib/study/overview-plan.ts: the cost shown for Try again must agree on what is left. */
 export const sourceHash = (passageIds: string[]) => createHash("sha256").update(passageIds.join("\n")).digest("hex")

@@ -38,6 +38,13 @@ describe("studyCourseCreateSchema", () => {
       false,
     )
   })
+  it.each([
+    ["source", 201, "Keep this under 200 characters."],
+    ["notes", 5001, "Keep the notes under 5,000 characters."],
+  ])("says in plain words that the %s is too long", (field, length, sentence) => {
+    const r = studyCourseUpdateSchema.safeParse({ [field]: "a".repeat(length) })
+    expect(r.error?.issues[0].message).toBe(sentence)
+  })
 })
 
 describe("studyCourseUpdateSchema", () => {

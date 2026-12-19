@@ -20,11 +20,13 @@ const STARTED: Record<WriteUpKind, AuditAction> = {
   audio: "study.audio_started",
 }
 const conflict = (error: string) => NextResponse.json({ error }, { status: 409 })
-const alreadyRunning = (kind: WriteUpKind) => `The ${kind} is already being ${kind === "audio" ? "made" : "written"}.`
-const nothingToCarryOn = (kind: WriteUpKind) => `This ${kind} has changed since you opened this. Please check it again.`
+const alreadyRunning = (kind: WriteUpKind) =>
+  `The ${kind} is already being ${kind === "audio" ? "made" : "written"}. It will be here when it is done.`
+const nothingToCarryOn = (kind: WriteUpKind) =>
+  `This ${kind} has changed since you opened this page. Look at it as it is now before you make it again.`
 /** Why there is nothing to make it from. The audio is made from the report, the other two from the files. */
 const nothingToUse = (kind: WriteUpKind) =>
-  kind === "audio" ? REPORT_FIRST : "None of this course's files have been read yet."
+  kind === "audio" ? REPORT_FIRST : "None of this course's files have been read yet. Press Read files first."
 
 /** What Try again would carry on from; null when the next run starts from nothing. claimStudyOutput has the same rule. */
 const draftToResume = (output: StudyOutput<WriteUpKind> | null) => (output?.status === "failed" ? output.draft : null)
