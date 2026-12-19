@@ -78,7 +78,7 @@ describe("planStudyUpload", () => {
     expect(r.refused).toEqual([
       {
         path: "C/m/yt.webloc",
-        reason: "Only links to a Loom can be added. If this is a video, download it and add the file.",
+        reason: "Only Loom links can be added. If this link is to a video, download the video and add that.",
       },
     ])
     expect(r.courses).toEqual([])
@@ -87,7 +87,7 @@ describe("planStudyUpload", () => {
   it("refuses a webloc it cannot read", () => {
     const r = planStudyUpload([e("C/m/x.webloc")], none)
     expect(r.refused[0].reason).toBe(
-      "Only links to a Loom can be added. If this is a video, download it and add the file.",
+      "Only Loom links can be added. If this link is to a video, download the video and add that.",
     )
   })
 

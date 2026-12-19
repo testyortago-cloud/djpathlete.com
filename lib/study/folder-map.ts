@@ -15,7 +15,7 @@ const SKIPPED_NAMES = new Set(["thumbs.db", "desktop.ini"]) // dotfiles are skip
 /** For a link he pasted. */
 export const NOT_LOOM_LINK =
   "That doesn't look like a Loom link. Open the video in Loom, copy its link, then paste it here."
-const NOT_LOOM_FILE = "Only links to a Loom can be added. If this is a video, download it and add the file."
+const NOT_LOOM_FILE = "Only Loom links can be added. If this link is to a video, download the video and add that."
 const natural = new Intl.Collator(undefined, { numeric: true })
 
 // A Mac may save a .webloc as a binary plist; its URL is still plain ASCII inside, so Loom links are found by shape.
