@@ -123,6 +123,9 @@ describe("the list of gaps (dev clone)", () => {
     ["dismissed", "open", true],
     ["open", "open", false],
     ["drafted", "open", false],
+    ["dismissed", "drafted", true],
+    ["open", "drafted", false],
+    ["drafted", "drafted", false],
   ] as const)("from %s to %s: %j, and nothing else of it changes", async (from, to, may) => {
     const { id } = await recordStudyGap(BIZ_A, asked("one"), at(0))
     await setTo(id, from)
@@ -137,7 +140,8 @@ describe("the list of gaps (dev clone)", () => {
     const { data } = await supabase.from("study_questions").select("id").eq("question", `${PROBE} one area`).single()
     for (const id of [theirs.id, data!.id]) {
       const before = await rowOf(id)
-      for (const to of ["dismissed", "open"] as const) expect(await setStudyGapStatus(BIZ_A, id, to)).toBeNull()
+      for (const to of ["dismissed", "open", "drafted"] as const)
+        expect(await setStudyGapStatus(BIZ_A, id, to)).toBeNull()
       expect(await rowOf(id)).toEqual(before)
     }
     await setTo(theirs.id, "dismissed")

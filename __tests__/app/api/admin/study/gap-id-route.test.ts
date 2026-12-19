@@ -33,6 +33,8 @@ beforeEach(() => {
 describe.each([
   ["dismissed", "study.gap_dismissed"],
   ["open", "study.gap_reopened"],
+  // What Undo sends for one that was "Post started".
+  ["drafted", "study.gap_reopened"],
 ])("PATCH /gaps/[id] to %s", (status, action) => {
   expectGuards(() => send({ status }), [setMock])
 
@@ -63,7 +65,7 @@ describe.each([
   })
 })
 
-it.each([[null], [{}], [{ status: "drafted" }], [{ status: null }]])("400s %j", async (body) => {
+it.each([[null], [{}], [{ status: "covered" }], [{ status: null }]])("400s %j", async (body) => {
   expect((await send(body)).status).toBe(400)
   expect(setMock).not.toHaveBeenCalled()
 })

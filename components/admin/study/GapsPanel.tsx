@@ -19,7 +19,7 @@ import {
   DataTableRow,
   DataTableToolbar,
 } from "@/components/ui/data-table"
-import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
+import { STUDY_API, messageOf, statusOf, studyApi } from "@/components/admin/study/study-api"
 import { SELECT, TAP } from "@/components/admin/study/WriteUpPanel"
 import type { GapView } from "@/lib/study/question-view"
 
@@ -99,15 +99,25 @@ function GapRow({ gap }: { gap: GapView }) {
   const [refreshing, startRefresh] = useTransition()
   const badge = <DataTableBadge tone={STATES[gap.status].tone}>{STATES[gap.status].says}</DataTableBadge>
 
-  async function change(status: "dismissed" | "open") {
+  async function change(status: GapView["status"]) {
     setBusy(true)
     try {
       await studyApi(`${STUDY_API}/gaps/${gap.id}`, "PATCH", { status })
-      if (status === "open") toast.success("Back on your list")
-      else toast.success("Dismissed", { action: { label: "Undo", onClick: () => void change("open") } })
+      if (status !== "dismissed") toast.success("Back on your list")
+      else {
+        toast.success("Dismissed", {
+          action: { label: "Undo", onClick: () => void change(gap.status) },
+          // Sonner's own is 24 px high.
+          classNames: { actionButton: "max-md:h-11! max-md:px-4!" },
+        })
+      }
       startRefresh(() => router.refresh())
     } catch (err) {
-      toast.error(messageOf(err))
+      // It was changed in another tab, or the list is old.
+      if (statusOf(err) === 404) {
+        toast.info("This list has changed. Here is the new one.")
+        startRefresh(() => router.refresh())
+      } else toast.error(messageOf(err))
     } finally {
       setBusy(false)
     }

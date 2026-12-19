@@ -92,5 +92,5 @@ export const studyTopicCheckSchema = z.object({
 /** The only change a topic can be given. Removing one is a DELETE. */
 export const studyTopicKeepSchema = z.object({ status: z.literal("kept") })
 
-/** What the coach can do with a gap. "drafted" is set by the server only. */
-export const studyGapStatusSchema = z.object({ status: z.enum(["dismissed", "open"]) })
+/** What the coach can do with a gap. "drafted" only undoes dismissing one that was: see FOLLOWS in lib/db/study-questions.ts. */
+export const studyGapStatusSchema = z.object({ status: z.enum(["dismissed", "open", "drafted"]) })

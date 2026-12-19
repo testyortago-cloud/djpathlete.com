@@ -25,5 +25,5 @@ export const PATCH: typeof dismiss = async (request, ctx) => {
     .clone()
     .json()
     .catch(() => null)
-  return (body?.status === "open" ? reopen : dismiss)(request, ctx)
+  return (["open", "drafted"].includes(body?.status) ? reopen : dismiss)(request, ctx)
 }

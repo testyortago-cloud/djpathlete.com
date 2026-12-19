@@ -2,8 +2,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
-type Options = { action: { label: string; onClick: () => void } }
-const toast = vi.hoisted(() => ({ success: vi.fn<(message: string, options?: Options) => void>(), error: vi.fn() }))
+type Options = { action: { label: string; onClick: () => void }; classNames: { actionButton: string } }
+const toast = vi.hoisted(() => ({
+  success: vi.fn<(message: string, options?: Options) => void>(),
+  info: vi.fn(),
+  error: vi.fn(),
+}))
 vi.mock("sonner", () => ({ toast }))
 const refresh = vi.fn()
 const router = { refresh }
@@ -115,7 +119,7 @@ describe("dismiss and put back", () => {
   it.each([
     ["an open", OPEN],
     ["a drafted", DRAFTED],
-  ])("dismisses %s one at once, and Undo puts it back", async (_what, { id }) => {
+  ])("dismisses %s one at once, and Undo makes it what it was", async (_what, { id, status }) => {
     show([OPEN, DRAFTED])
     press(`Dismiss Question ${id}?`)
     expect(screen.queryByRole("alertdialog")).toBeNull()
@@ -126,7 +130,7 @@ describe("dismiss and put back", () => {
     expect(refresh).toHaveBeenCalledTimes(1)
 
     await act(async () => options!.action.onClick())
-    expect(sent[1]).toEqual({ method: "PATCH", url: URL_OF(id), body: { status: "open" } })
+    expect(sent[1]).toEqual({ method: "PATCH", url: URL_OF(id), body: { status } })
     expect(toast.success.mock.calls[1]).toEqual(["Back on your list"])
     expect(refresh).toHaveBeenCalledTimes(2)
   })
@@ -151,6 +155,13 @@ describe("dismiss and put back", () => {
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 
+  it("has an Undo that a thumb can hit on a phone: Sonner's own is 24 px high", async () => {
+    show([OPEN])
+    press("Dismiss Question a?")
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1))
+    expect(toast.success.mock.calls[0][1]!.classNames.actionButton).toContain("h-11!")
+  })
+
   it("sends one request for two quick presses", async () => {
     let arrives = (_: Response) => {}
     stubFetch(() => new Promise((resolve) => (arrives = resolve)))
@@ -162,7 +173,22 @@ describe("dismiss and put back", () => {
   })
 
   it.each([
-    ["the server says no", () => new Response(JSON.stringify({ error: "Not found" }), { status: 404 }), "Not found"],
+    ["Dismiss", OPEN],
+    ["Put back", DISMISSED],
+  ])("when %s no longer fits, because the list is old, says so and gets the new one", async (button, gap) => {
+    stubFetch(() => new Response(JSON.stringify({ error: "Not found" }), { status: 404 }))
+    show([gap])
+    if (gap === DISMISSED) choose("Dismissed")
+    press(`${button} ${gap.question}`)
+    await waitFor(() =>
+      expect(toast.info).toHaveBeenCalledExactlyOnceWith("This list has changed. Here is the new one."),
+    )
+    expect(refresh).toHaveBeenCalledTimes(1)
+    for (const other of [toast.success, toast.error]) expect(other).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["the server says no", () => new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }), "Forbidden"],
     ["there is no connection", () => Promise.reject(new TypeError("No connection")), "No connection"],
   ])("when %s, says so, and the row stays as it was", async (_what, answer, words) => {
     stubFetch(answer)

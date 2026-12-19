@@ -126,9 +126,9 @@ export async function countOpenStudyGaps(businessId: string): Promise<number> {
 }
 
 /** Which status each one may follow. Never null, so a question that shows no gap is not made one. */
-const FOLLOWS = { dismissed: ["open", "drafted"], open: ["dismissed"] }
+const FOLLOWS = { dismissed: ["open", "drafted"], open: ["dismissed"], drafted: ["dismissed"] }
 
-/** Dismisses a gap, or puts it back on the list. Null when there is no such gap in this business, or not in that status. */
+/** Dismisses a gap, or puts it back on the list as it was. Null when there is no such gap in this business, or not in that status. */
 export async function setStudyGapStatus(
   businessId: string,
   id: string,

@@ -112,6 +112,7 @@ it("counts the open gaps of its business, and reads no rows for it", async () =>
 it.each([
   ["dismissed", ["open", "drafted"]],
   ["open", ["dismissed"]],
+  ["drafted", ["dismissed"]],
 ] as const)("makes a gap of its business %s only from %j, and changes nothing else of it", async (status, from) => {
   reply = { data: { id: "g1" }, error: null }
   expect(await setStudyGapStatus(BIZ, "g1", status)).toEqual({ id: "g1" })
