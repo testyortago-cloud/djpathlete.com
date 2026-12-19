@@ -122,7 +122,7 @@ describe("the box", () => {
     show()
     expect(box().getAttribute("aria-describedby")).toBe("question-about")
     expect(document.getElementById("question-about")!.textContent).toBe(
-      `The answer comes only from your courses. A question usually costs 1 to 3 cents, and a very long one ${costLabel(QUESTION_USD)}.`,
+      `The answer comes only from your courses. A question usually costs 1 to 3 cents, and ${costLabel(QUESTION_USD)} when there is a lot to read.`,
     )
   })
 

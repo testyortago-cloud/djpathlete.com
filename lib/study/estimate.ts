@@ -62,10 +62,14 @@ export const MOST_QUESTION_PASSAGES = 24
 export const MOST_ANSWER_LINES = 8
 
 /**
- * The most one question costs, in dollars. Sonnet reads the passages with its instructions and the question, for which
- * 2,000 tokens are allowed, and writes 3,000 with its thinking: worked out from their cost, the real ones (18 and 19
- * December 2026) wrote at most 1,500. Then every line is checked, each counted as citing two courses at the longest
- * passage: once with both, and once for each course by itself. A second try is not in it: see checkCost.
+ * What a question with a lot to read costs, in dollars. Sonnet reads the passages with its instructions and the
+ * question, for which 2,000 tokens are allowed, and writes 3,000 with its thinking: worked out from their cost, the real
+ * ones (18 and 19 December 2026) wrote at most 1,500. Then every line is checked, each counted as citing two courses at
+ * the longest passage: once with both, and once for each course by itself. A second try is not in it: see checkCost.
+ *
+ * Two courses a line is only what is counted. Nothing holds the writer to it: 8 lines of 8 different pairs, from 16
+ * courses, would cost $0.195, and 8 lines of three courses each $0.247. The real ones cost at most $0.025, and the label
+ * says "about".
  */
 export const questionCost = (passages: number, lines: number) => {
   const { input, output } = PRICES_PER_MILLION.sonnet

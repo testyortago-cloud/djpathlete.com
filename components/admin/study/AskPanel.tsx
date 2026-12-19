@@ -199,8 +199,8 @@ export function AskPanel({
             </p>
           )}
           <p id="question-about" className="text-sm text-muted-foreground">
-            The answer comes only from your courses. A question usually costs 1 to 3 cents, and a very long one{" "}
-            {costLabel(QUESTION_USD)}.
+            The answer comes only from your courses. A question usually costs 1 to 3 cents, and{" "}
+            {costLabel(QUESTION_USD)} when there is a lot to read.
           </p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
