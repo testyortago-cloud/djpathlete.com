@@ -1,4 +1,5 @@
 // components/admin/study/CourseReport.tsx — the finished report on the Report tab: what is in it, then the document.
+import Link from "next/link"
 import { Printer } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ReportBody } from "@/components/admin/study/ReportBody"
@@ -17,12 +18,13 @@ export function CourseReport({ courseId, modules }: { courseId: string; modules:
           <ul role="list" className="space-y-1">
             {modules.map((m) => (
               <li key={m.id}>
-                <a
+                {/* Not <a>: Next does not know the address that makes, and the way back to it shows the page he came from. */}
+                <Link
                   href={`#${anchor(m.id)}`}
                   className="inline-flex min-h-11 items-center underline underline-offset-2 hover:text-primary md:min-h-0"
                 >
                   {m.title}
-                </a>
+                </Link>
               </li>
             ))}
           </ul>

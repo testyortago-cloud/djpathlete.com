@@ -14,6 +14,7 @@ import { GENERAL, topicAreaLabel, toTopicViews } from "@/lib/study/topic-view"
 import { createServiceRoleClient } from "@/lib/supabase"
 import { AreaCards } from "@/components/admin/study/AreaCards"
 import { LINK, UNDER } from "@/components/admin/study/AreaPage"
+import { GoToPlace } from "@/components/admin/study/GoToPlace"
 import { HomeSearch } from "@/components/admin/study/SearchBox"
 import { StudySwitch } from "@/components/admin/study/StudySwitch"
 import { StudyUploader } from "@/components/admin/study/StudyUploader"
@@ -66,6 +67,7 @@ export default async function AdminStudyPage() {
 
   return (
     <div className="space-y-6">
+      <GoToPlace />
       <StudySwitch open="Courses" openGaps={gaps.filter((g) => g.gap_status === "open").length}>
         Your courses in one place, summed up and easy to find.
       </StudySwitch>

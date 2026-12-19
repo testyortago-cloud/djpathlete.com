@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import type { ComponentProps } from "react"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 const toastError = vi.fn()
@@ -7,6 +8,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: (...a: unknown[]) =
 const refresh = vi.fn()
 const router = { refresh }
 vi.mock("next/navigation", () => ({ useRouter: () => router }))
+vi.mock("next/link", () => ({ default: (props: ComponentProps<"a">) => <a data-by-next="" {...props} /> }))
 
 import { CourseOverview } from "@/components/admin/study/CourseOverview"
 import type { AudioView } from "@/lib/study/audio-view"
@@ -530,6 +532,8 @@ describe("the Report tab", () => {
     for (const a of contents) {
       const target = document.getElementById(a.getAttribute("href")!.slice(1))
       expect(target!.textContent).toBe(a.textContent)
+      // Else Next does not know the address, and the way back to it shows the page he came from.
+      expect(a.hasAttribute("data-by-next")).toBe(true)
     }
     expect(screen.getAllByRole("heading").map((h) => `${h.tagName} ${h.textContent}`)).toEqual([
       "H2 Study this course",

@@ -1,6 +1,8 @@
-// @vitest-environment node
-// The course page hands the areas of its own passages to the body-area buttons. The rest of the page has its own tests.
+// @vitest-environment jsdom
+// The course page hands the areas of its own passages to the body-area buttons, and goes to the module a link names. The
+// rest of the page has its own tests.
 import { it, expect, vi, beforeEach } from "vitest"
+import { render } from "@testing-library/react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 const BIZ = "22222222-2222-2222-2222-222222222222"
@@ -19,7 +21,7 @@ vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => "the client" }
 vi.mock("@/lib/db/study-courses", () => ({
   getStudyCourse: async () => ({ id: COURSE, title: "Upper body", source: null, notes: null, body_areas: ["knee"] }),
 }))
-vi.mock("@/lib/db/study-modules", () => ({ listStudyModules: async () => [] }))
+vi.mock("@/lib/db/study-modules", () => ({ listStudyModules: async () => [{ id: "w1", title: "Week 1" }] }))
 vi.mock("@/lib/db/study-lessons", () => ({ listStudyLessonsForCourse: async () => [] }))
 vi.mock("@/lib/db/study-files", () => ({ listStudyFiles: async () => [] }))
 vi.mock("@/lib/db/study-chunks", () => ({
@@ -57,4 +59,19 @@ it("says nothing when its files are about no area, or have not been read", async
   expect(await show()).not.toContain("Found in its files")
   passageAreas.mockResolvedValue([])
   expect(await show()).not.toContain("Found in its files")
+})
+
+it("goes to the module that the link names, once: when he comes back, he is where he was", async () => {
+  passageAreas.mockResolvedValue([])
+  const went: string[] = []
+  Element.prototype.scrollIntoView = function () {
+    went.push(this.id)
+  }
+  history.replaceState(null, "", `/admin/study/courses/${COURSE}#module-w1`)
+  const open = async () => render(await Page({ params: Promise.resolve({ id: COURSE }) }))
+  const first = await open()
+  expect(went).toEqual(["module-w1"])
+  first.unmount()
+  await open()
+  expect(went).toEqual(["module-w1"])
 })

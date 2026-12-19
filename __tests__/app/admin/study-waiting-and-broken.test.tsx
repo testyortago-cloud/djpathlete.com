@@ -27,9 +27,11 @@ beforeEach(() => {
 })
 
 describe("on the way", () => {
-  it("says that it is loading, and is as high as the screen: else the new page opens where the old one was", () => {
+  // The browser scrolls back only as far as there is a page, and it does so while this one is there.
+  it("says that it is loading, and is higher than any page: else a reload loses the place where he was", () => {
     render(<StudyLoading />)
-    expect(screen.getByRole("status", { name: "Loading" }).className).toMatch(/\bmin-h-screen\b/)
+    const high = /\bmin-h-\[(\d+)px\]/.exec(screen.getByRole("status", { name: "Loading" }).className)
+    expect(Number(high?.[1])).toBeGreaterThanOrEqual(100_000)
   })
 
   it("is the same from a course to a file, and from the topics to one", () => {

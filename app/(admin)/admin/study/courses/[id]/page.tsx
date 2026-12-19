@@ -14,6 +14,7 @@ import { CourseHeader } from "@/components/admin/study/CourseHeader"
 import { CourseOverview } from "@/components/admin/study/CourseOverview"
 import { CourseStructure } from "@/components/admin/study/CourseStructure"
 import { CourseTopics } from "@/components/admin/study/CourseTopics"
+import { GoToPlace } from "@/components/admin/study/GoToPlace"
 import { StudyUploader } from "@/components/admin/study/StudyUploader"
 import { foundAreas } from "@/lib/study/areas"
 import { toStudyFileView } from "@/lib/study/file-view"
@@ -62,6 +63,7 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
 
   return (
     <div className="space-y-6">
+      <GoToPlace />
       <CourseHeader
         course={course}
         fileCount={files.length}

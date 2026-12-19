@@ -372,4 +372,16 @@ describe("the page of one area", () => {
     expect(screen.getByText(/^There is nothing about this body area yet\./)).toBeTruthy()
     expect(screen.getByRole("link", { name: "Add a course" }).getAttribute("href")).toBe("/admin/study#add-a-course")
   })
+
+  it("the link to add a course arrives there, with the loading page before it", async () => {
+    const went: string[] = []
+    Element.prototype.scrollIntoView = function () {
+      went.push(this.id)
+    }
+    await openArea("shoulder")
+    history.replaceState(null, "", screen.getByRole("link", { name: "Add a course" }).getAttribute("href"))
+    cleanup()
+    await openStudy()
+    expect(went).toEqual(["add-a-course"])
+  })
 })
