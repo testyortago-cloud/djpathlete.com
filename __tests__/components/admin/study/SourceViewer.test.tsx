@@ -133,6 +133,8 @@ describe("SourceViewer", () => {
     expect(play).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole("link", { name: /Loom/ })).toBeNull()
     expect(screen.queryByText(/No pictures/)).toBeNull()
+    // A line that the keyboard goes to stops below the video.
+    expect(document.querySelector("style")!.textContent).toContain("scroll-padding-top: calc(45vh + 6rem)")
   })
 
   it("?t= opens a video at that second and scrolls to its line", () => {

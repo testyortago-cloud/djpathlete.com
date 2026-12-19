@@ -78,6 +78,7 @@ export function InlineText({
   if (editing) {
     const common = {
       autoFocus: !refused,
+      "aria-invalid": refused, // the red edge, until it is saved
       "aria-label": label,
       value: draft,
       placeholder,

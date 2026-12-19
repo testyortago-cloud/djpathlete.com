@@ -336,9 +336,12 @@ describe("CourseHeader", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Notes/ }))
     const box = () => screen.getByLabelText<HTMLTextAreaElement>("Notes")
     fireEvent.change(box(), { target: { value: "Watch week 3 again" } })
+    expect(box().getAttribute("aria-invalid")).not.toBe("true")
     fireEvent.blur(box())
     await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/^No answer came back/)))
     expect(box().value).toBe("Watch week 3 again")
+    // The red edge, until it is saved.
+    expect(box().getAttribute("aria-invalid")).toBe("true")
     // He has gone on to something else by now, which may be another box.
     expect(document.activeElement).toBe(document.body)
 
@@ -346,6 +349,8 @@ describe("CourseHeader", () => {
     fireEvent.blur(box())
     await screen.findByRole("button", { name: /^Notes: Watch week 3 again/ })
     expect(calls).toEqual([expect.objectContaining({ method: "PATCH", body: { notes: "Watch week 3 again" } })])
+    fireEvent.click(screen.getByRole("button", { name: /^Notes/ }))
+    expect(box().getAttribute("aria-invalid")).not.toBe("true")
   })
 
   it("Escape in a box that could not be saved puts the old words back", async () => {

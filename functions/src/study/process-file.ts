@@ -61,6 +61,9 @@ export const MIN_READABLE_WORDS = 50
 export const MIN_READABLE_IMAGE_WORDS = 5
 export const NO_READER = "This kind of file can't be read yet."
 export const NO_TEXT = "We couldn't find enough text to read in this file. Add a copy that is easier to read."
+/** A Loom has no copy to add: its button is "Paste again". */
+export const NO_WORDS =
+  "We couldn't find enough words in this transcript. Copy all of it from Loom, then press Paste again."
 
 export type StudyOutcome = "ready" | "unreadable" | "failed" | "skipped"
 
@@ -120,7 +123,7 @@ export async function processStudyFile(
       ;[outcome, reason] = result.unreadableReason
         ? ["unreadable", result.unreadableReason]
         : result.words < min
-          ? ["unreadable", NO_TEXT]
+          ? ["unreadable", file.kind === "loom" ? NO_WORDS : NO_TEXT]
           : ["ready", null]
     } catch (err) {
       console.error(`[study] reading file ${fileId} failed`, err)

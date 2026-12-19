@@ -78,6 +78,10 @@ describe("CourseAudio", () => {
   it("on a phone the player, Back and Forward stay in view, also beside the words", () => {
     show()
     const stays = el().closest(".sticky")!
+    // What the keyboard goes to stops below them, and only while this tab is the open one.
+    expect(document.querySelector("style")!.textContent).toMatch(
+      /:not\(\[hidden\]\) audio\) \{ scroll-padding-top: 12rem/,
+    )
     expect(stays).not.toBeNull()
     for (const name of ["Back 15 s", "Forward 15 s"]) {
       expect(stays.contains(screen.getByRole("button", { name }))).toBe(true)

@@ -79,11 +79,11 @@ describe("reading a Loom", () => {
     expect(indexMock).not.toHaveBeenCalled()
   })
 
-  it("under 50 words: unreadable, like every other kind", async () => {
+  it("under 50 words: unreadable, and what to do fits the button beside it, 'Paste again'", async () => {
     const { outcome, final } = await run({ [`${DIR}/transcript.txt`]: Buffer.from("0:00 Too short to keep.") })
     expect(outcome).toBe("unreadable")
     expect(final.status_reason).toBe(
-      "We couldn't find enough text to read in this file. Add a copy that is easier to read.",
+      "We couldn't find enough words in this transcript. Copy all of it from Loom, then press Paste again.",
     )
   })
 
