@@ -2,7 +2,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
-type Options = { action: { label: string; onClick: () => void }; classNames: { actionButton: string } }
+type Options = {
+  action: { label: string; onClick: () => void }
+  cancel?: { label: string }
+  classNames: { actionButton: string; cancelButton?: string; toast?: string }
+  duration?: number
+}
 const toast = vi.hoisted(() => ({
   success: vi.fn<(message: string, options?: Options) => void>(),
   info: vi.fn(),
@@ -15,6 +20,7 @@ const router = { refresh, push }
 vi.mock("next/navigation", () => ({ useRouter: () => router }))
 
 import { GapsPanel } from "@/components/admin/study/GapsPanel"
+import { keptOutline } from "@/lib/study/outline-handover"
 import type { GapView } from "@/lib/study/question-view"
 
 const gap = (id: string, status: GapView["status"], timesAsked = 1): GapView => ({
@@ -48,10 +54,14 @@ const press = (name: string) => fireEvent.click(screen.getByRole("button", { nam
 
 beforeEach(() => {
   vi.clearAllMocks()
+  sessionStorage.clear()
   sent = []
   stubFetch(done)
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 describe("the list", () => {
   it("starts with what is left to study, in the order given, and can show the dismissed ones", () => {
@@ -218,7 +228,8 @@ describe("dismiss and put back", () => {
 describe("draft a post", () => {
   const PROMPT = "Wall slides & walls\n\nCover these points:\n- What they train"
   const COST = "Each outline costs less than $0.01."
-  const outline = () => new Response(JSON.stringify({ prompt: PROMPT }))
+  const BLOG_WRITER = "/admin/blog/new?outline=study"
+  const outline = (prompt = PROMPT) => new Response(JSON.stringify({ prompt }))
   const draft = (id: string) => screen.getByRole("button", { name: `Draft a post about Question ${id}?` })
   /** Answers when told to, so that a test can look in between. */
   const held = () => {
@@ -227,15 +238,15 @@ describe("draft a post", () => {
     return (answer: Response) => act(async () => arrives(answer))
   }
 
-  it.each([OPEN, DRAFTED])("asks for an outline, and opens the blog writer with it: %j", async ({ id }) => {
-    stubFetch(outline)
+  it.each([OPEN, DRAFTED])("asks for an outline, keeps it, and opens the blog writer: %j", async ({ id }) => {
+    stubFetch(() => outline())
     show([OPEN, DRAFTED])
     fireEvent.click(draft(id))
     await waitFor(() => expect(push).toHaveBeenCalledTimes(1))
     expect(sent).toEqual([{ method: "POST", url: `/api/admin/study/gaps/${id}/outline`, body: undefined }])
-    const opened = new URL(push.mock.calls[0][0], "http://x")
-    expect(opened.pathname).toBe("/admin/blog/new")
-    expect([...opened.searchParams]).toEqual([["prompt", PROMPT]])
+    // Only a mark: what is in an address goes to Google.
+    expect(push.mock.calls).toEqual([[BLOG_WRITER]])
+    expect(keptOutline()).toBe(PROMPT)
     // So that "Post started" is there when he comes back.
     expect(refresh).toHaveBeenCalledTimes(1)
     expect(push.mock.invocationCallOrder[0]).toBeLessThan(refresh.mock.invocationCallOrder[0])
@@ -278,14 +289,84 @@ describe("draft a post", () => {
     expect(draft("a").textContent).toBe("Draft a post")
   })
 
-  it("does not take him away from another page that he has opened in the meantime", async () => {
-    const answer = held()
-    const page = show([OPEN])
+  it("that was dismissed in another tab shows the new list, as Dismiss does", async () => {
+    stubFetch(() => new Response(JSON.stringify({ error: "Not found" }), { status: 404 }))
+    show([OPEN])
     fireEvent.click(draft("a"))
-    page.unmount()
-    await answer(outline())
-    expect(push).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(toast.info).toHaveBeenCalledExactlyOnceWith("This list has changed. Here is the new one."),
+    )
     expect(refresh).toHaveBeenCalledTimes(1)
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it("says so when the browser does not keep the outline, and opens no empty blog writer", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("no", "QuotaExceededError")
+    })
+    stubFetch(() => outline())
+    show([OPEN])
+    fireEvent.click(draft("a"))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        "Your browser did not keep the outline, so it cannot be opened. Let this site store data, then press Draft a post again.",
+      ),
+    )
+    expect(push).not.toHaveBeenCalled()
+    expect(draft("a")).toHaveProperty("disabled", false)
+    // The gap says "Post started" by now.
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  describe("when he has gone to another page in the meantime", () => {
+    const assign = vi.fn()
+    beforeEach(() => vi.stubGlobal("location", { assign }))
+    const leaveAndGet = async (prompt: string) => {
+      const answer = held()
+      const page = show([OPEN])
+      fireEvent.click(draft("a"))
+      page.unmount()
+      await answer(outline(prompt))
+      return toast.success.mock.lastCall!
+    }
+
+    it("leaves him there, and says that the outline is ready until he presses something", async () => {
+      const [words, options] = await leaveAndGet(PROMPT)
+      expect(toast.success).toHaveBeenCalledTimes(1)
+      expect(words).toBe("Your outline is ready.")
+      expect(options).toMatchObject({ duration: Infinity, action: { label: "Open" }, cancel: { label: "Close" } })
+      for (const button of [options!.classNames.actionButton, options!.classNames.cancelButton]) {
+        expect(button).toContain("max-md:h-11!")
+      }
+      // An open dialog takes the mouse away from everything else, and this message waits on any page.
+      expect(options!.classNames.toast).toBe("pointer-events-auto")
+      expect(push).not.toHaveBeenCalled()
+      expect(assign).not.toHaveBeenCalled()
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(keptOutline()).toBe(PROMPT)
+    })
+
+    it("each message opens its own outline, also after another one was written", async () => {
+      const [, first] = await leaveAndGet("The first")
+      await leaveAndGet("The second")
+      expect(keptOutline()).toBe("The second")
+      first!.action.onClick()
+      expect(keptOutline()).toBe("The first")
+      expect(assign.mock.calls).toEqual([[BLOG_WRITER]])
+    })
+  })
+
+  it("tells a screen reader that the outline is being written, in a line that is always there", async () => {
+    const answer = held()
+    show([OPEN])
+    const status = screen.getByRole("status")
+    expect(status.textContent).toBe("")
+    fireEvent.click(draft("a"))
+    expect(status.textContent).toBe("Writing the outline")
+    await answer(new Response("{}", { status: 502 }))
+    expect(status.textContent).toBe("")
+    expect(screen.getByRole("status")).toBe(status)
   })
 
   it("is the main button of the two, with its cost said once above the list", () => {

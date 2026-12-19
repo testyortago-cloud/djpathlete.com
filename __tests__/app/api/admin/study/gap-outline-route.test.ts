@@ -140,11 +140,10 @@ describe("POST /gaps/[id]/outline", () => {
 
 describe("what stops it before anything is paid for", () => {
   // What the data layer answers for another business's gap, a dismissed one and a question that is no gap.
-  it("404s a gap that the data layer does not find, in words that say what to do", async () => {
+  it("404s a gap that the data layer does not find", async () => {
     readMock.mockResolvedValue(null)
     const res = await draft()
     expect(res.status).toBe(404)
-    expect(await errorOf(res)).toBe("This question is not on your list any more. Refresh the page.")
     spentNothing()
   })
 
@@ -210,7 +209,7 @@ describe("without passages", () => {
 
 describe("a failure", () => {
   const FAILED = "Something went wrong writing the outline. Press Draft a post again."
-  const EMPTY = "The AI balance is empty. Top it up, then press Try again."
+  const EMPTY = "The AI balance is empty. Top it up, then press Draft a post again."
 
   it("in the embedding because the balance is empty stops it: the model would not answer either", async () => {
     embedMock.mockImplementation(fails(402))

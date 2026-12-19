@@ -21,6 +21,8 @@ const FEWEST_POINTS = 3
 const MOST_POINTS = 5
 /** So many words in a row that are in a passage too are the course's, and the courses are not his to publish. */
 const COPIED_WORDS = 8
+/** A question with fewer words is little more than the subject, which the post may name. */
+const SHORTEST_QUESTION = 5
 /** The blog writer takes 2,000 characters, and he adds his own. */
 const PROMPT_MAX = 1_500
 
@@ -57,17 +59,20 @@ const SCHEMA = {
 
 const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
 
+/** Whether the text has this many words in a row that are in the source too. */
+function repeats(text: string, source: string, count: number) {
+  const words = wordsOf(text)
+  const within = ` ${wordsOf(source).join(" ")} `
+  return words.some((_, i) => i + count <= words.length && within.includes(` ${words.slice(i, i + count).join(" ")} `))
+}
+
 /** The title and the points that can stand. The model is told all of this too, but its word is not enough. */
 function readOutline(content: string, question: string, passages: { text: string }[]): PostOutline | null {
   const answer = parseJsonObject(content)
-  const given = passages.map((p) => ` ${wordsOf(p.text).join(" ")} `)
-  const copied = (text: string) => {
-    const words = wordsOf(text)
-    return words.some((_, i) => {
-      const run = words.slice(i, i + COPIED_WORDS)
-      return run.length === COPIED_WORDS && given.some((passage) => passage.includes(` ${run.join(" ")} `))
-    })
-  }
+  // His question may name somebody. Of a short one, all of it.
+  const asked = Math.min(COPIED_WORDS, Math.max(SHORTEST_QUESTION, wordsOf(question).length))
+  const copied = (text: string) =>
+    repeats(text, question, asked) || passages.some((p) => repeats(text, p.text, COPIED_WORDS))
   const standing = (value: unknown, max: number) => {
     const text = typeof value === "string" ? cleanTitle(value) : ""
     return text && text.length <= max && !saysNewNumberOrSide(text, [question]) && !copied(text) ? [text] : []

@@ -10,16 +10,17 @@ import { canAccessPath } from "@/lib/permissions/registry"
 import { rateLimit } from "@/lib/shop/rate-limit"
 import { findPassages, pickPassages } from "@/lib/study/ask"
 import { costOfError } from "@/lib/study/ask-model"
-import { AI_BALANCE_EMPTY, isPaymentRequired } from "@/lib/study/failure-reason"
+import { isPaymentRequired } from "@/lib/study/failure-reason"
 import { OUTLINE_LIMIT_MS, outlinePrompt, SEARCH_LIMIT_MS, writeOutline } from "@/lib/study/post-outline"
 import { idTarget, notFound, studyGate } from "@/lib/study/route-guard"
 
 /** SEARCH_LIMIT_MS, OUTLINE_LIMIT_MS and 5 s to read and save; a test holds them together. */
 export const maxDuration = 60
 
-const GONE = "This question is not on your list any more. Refresh the page."
 const TOO_MANY = "That is a lot of outlines at once. Wait 10 minutes, then try again."
 const TOO_SLOW = "This took too long. Press Draft a post again."
+/** Not AI_BALANCE_EMPTY, which names a button that this page does not have. */
+const EMPTY = "The AI balance is empty. Top it up, then press Draft a post again."
 const FAILED = "Something went wrong writing the outline. Press Draft a post again."
 
 const MAX_OUTLINES = 20
@@ -58,7 +59,7 @@ export const POST = withAudit(
     const { id } = await ctx.params
     if (!z.guid().safeParse(id).success) return notFound()
     const question = await getStudyGapQuestion(businessId, id)
-    if (question === null) return NextResponse.json({ error: GONE }, { status: 404 })
+    if (question === null) return notFound()
 
     let passages: Awaited<ReturnType<typeof searchPassages>> = []
     const respond = (status: number, json: object, cost_usd: number) =>
@@ -73,7 +74,7 @@ export const POST = withAudit(
       passages = await Promise.race([searchPassages(businessId, question), late])
     } catch (err) {
       logFailure("searching", err)
-      if (isPaymentRequired(err)) return respond(502, { error: AI_BALANCE_EMPTY }, 0)
+      if (isPaymentRequired(err)) return respond(502, { error: EMPTY }, 0)
     }
 
     const signal = AbortSignal.timeout(OUTLINE_LIMIT_MS)
@@ -82,7 +83,7 @@ export const POST = withAudit(
       outline = await writeOutline(question, passages, signal)
     } catch (err) {
       logFailure(signal.aborted ? "writing, out of time" : "writing", err)
-      const error = signal.aborted ? TOO_SLOW : isPaymentRequired(err) ? AI_BALANCE_EMPTY : FAILED
+      const error = signal.aborted ? TOO_SLOW : isPaymentRequired(err) ? EMPTY : FAILED
       return respond(502, { error }, costOfError(err))
     }
     try {

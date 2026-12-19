@@ -22,6 +22,7 @@ import {
 import { GENERIC_ERROR, STUDY_API, messageOf, statusOf, studyApi } from "@/components/admin/study/study-api"
 import { SELECT, TAP } from "@/components/admin/study/WriteUpPanel"
 import { costLabel, MOST_QUESTION_PASSAGES, outlineCost } from "@/lib/study/estimate"
+import { BLOG_WRITER_WITH_OUTLINE, keepOutline } from "@/lib/study/outline-handover"
 import type { GapView } from "@/lib/study/question-view"
 import { cn } from "@/lib/utils"
 
@@ -30,6 +31,12 @@ const STATES: Record<GapView["status"], { says: string; tone: "success" | "info"
   drafted: { says: "Post started", tone: "success" },
   dismissed: { says: "Dismissed", tone: "neutral" },
 }
+
+const LIST_CHANGED = "This list has changed. Here is the new one."
+const NOT_KEPT =
+  "Your browser did not keep the outline, so it cannot be opened. Let this site store data, then press Draft a post again."
+/** Sonner's own buttons are 24 px high. */
+const TOAST_TAP = "max-md:h-11! max-md:px-4!"
 
 /** `gaps` are in the order they are shown. `canDraft`: he may open the blog writer. */
 export function GapsPanel({ gaps, canDraft }: { gaps: GapView[]; canDraft: boolean }) {
@@ -49,18 +56,30 @@ export function GapsPanel({ gaps, canDraft }: { gaps: GapView[]; canDraft: boole
     setDrafting(id)
     try {
       const { prompt } = await studyApi<{ prompt: string }>(`${STUDY_API}/gaps/${id}/outline`, "POST")
-      if (onThisPage.current) router.push(`/admin/blog/new?prompt=${encodeURIComponent(prompt)}`)
+      if (!keepOutline(prompt)) {
+        toast.error(NOT_KEPT)
+        setDrafting(null)
+      } else if (onThisPage.current) router.push(BLOG_WRITER_WITH_OUTLINE)
+      else offerToOpen(prompt)
       // Going back would show this list as it was, without "Post started".
       router.refresh()
     } catch (err) {
+      if (statusOf(err) === 404) {
+        toast.info(LIST_CHANGED)
+        router.refresh()
+      }
       // Without a status there was no whole answer, and the browser's own words for that help nobody.
-      toast.error(statusOf(err) ? messageOf(err) : GENERIC_ERROR)
+      else toast.error(statusOf(err) ? messageOf(err) : GENERIC_ERROR)
       setDrafting(null)
     }
   }
 
   return (
     <DataTableCard>
+      {/* Always on the page: a screen reader only says what changes in it. */}
+      <p role="status" className="sr-only">
+        {drafting && "Writing the outline"}
+      </p>
       <DataTableToolbar className="sm:items-center">
         <select
           aria-label="Which questions to show"
@@ -121,6 +140,25 @@ export function GapsPanel({ gaps, canDraft }: { gaps: GapView[]; canDraft: boole
   )
 }
 
+/** He went to another page while it was being written. It is paid for, so it waits for him. */
+function offerToOpen(outline: string) {
+  toast.success("Your outline is ready.", {
+    duration: Infinity,
+    action: {
+      label: "Open",
+      onClick: () => {
+        // Another one may have been written since.
+        keepOutline(outline)
+        // Not push: with the blog writer open already that would change nothing.
+        location.assign(BLOG_WRITER_WITH_OUTLINE)
+      },
+    },
+    cancel: { label: "Close", onClick: () => {} },
+    // An open dialog takes the mouse away from everything else on the page.
+    classNames: { toast: "pointer-events-auto", actionButton: TOAST_TAP, cancelButton: TOAST_TAP },
+  })
+}
+
 function GapRow({
   gap,
   drafting,
@@ -144,15 +182,14 @@ function GapRow({
       else {
         toast.success("Dismissed", {
           action: { label: "Undo", onClick: () => void change(gap.status) },
-          // Sonner's own is 24 px high.
-          classNames: { actionButton: "max-md:h-11! max-md:px-4!" },
+          classNames: { actionButton: TOAST_TAP },
         })
       }
       startRefresh(() => router.refresh())
     } catch (err) {
       // It was changed in another tab, or the list is old.
       if (statusOf(err) === 404) {
-        toast.info("This list has changed. Here is the new one.")
+        toast.info(LIST_CHANGED)
         startRefresh(() => router.refresh())
       } else toast.error(messageOf(err))
     } finally {

@@ -18,16 +18,16 @@ const signal = new AbortController().signal
 
 const reply = (content: string, cost = 0.001) => ({ choices: [{ message: { content } }], usage: { cost } })
 const answers = (title: unknown, points: unknown, cost?: number) => reply(JSON.stringify({ title, points }), cost)
-const write = (passages: string[] = []) =>
+const write = (passages: string[] = [], question = QUESTION) =>
   writeOutline(
-    QUESTION,
+    question,
     passages.map((text) => ({ text })),
     signal,
   )
 /** What is left of these points, next to three that can stand. */
-const left = async (points: unknown[], passages?: string[]) => {
+const left = async (points: unknown[], passages?: string[], question?: string) => {
   createMock.mockResolvedValueOnce(answers(TITLE, [...points, ...POINTS]))
-  return (await write(passages)).points.filter((p) => !POINTS.includes(p))
+  return (await write(passages, question)).points.filter((p) => !POINTS.includes(p))
 }
 const sent = (call = 0) => createMock.mock.calls[call][0] as { model: string; messages: { content: string }[] }
 const promptOf = (call = 0) =>
@@ -86,6 +86,21 @@ describe("what is thrown away, whatever the model says", () => {
     expect(await left([eight, seven], ["Something else.", PASSAGE])).toEqual([seven])
   })
 
+  it.each([
+    ["8 words in a row of a longer question", "How long until Marcus Bell can throw again after his operation?"],
+    ["all 7 words of the question", "How long until Marcus can throw again?"],
+    ["all 5 words of the question", "Can Marcus Bell throw again?"],
+  ])("a point with %s, whatever its capitals and marks, and not one with a word less", async (_what, question) => {
+    const words = question.replace("?", "").split(" ").slice(0, 8)
+    const one = `What about "${words.join(" ").toUpperCase()}", then`
+    const less = `What about ${words.slice(0, -1).join(" ")}, then`
+    expect(await left([one, less], [PASSAGE], question)).toEqual([less])
+  })
+
+  it("but a question of 4 words may be in a point: it is little more than the subject", async () => {
+    expect(await left(["What are wall slides for"], [], "What are wall slides?")).toEqual(["What are wall slides for"])
+  })
+
   it("everything after the fifth point that can stand", async () => {
     const more = ["One more", "And 99 of them", "Two more", "Too many"]
     createMock.mockResolvedValue(answers(TITLE, [...POINTS, ...more]))
@@ -141,8 +156,15 @@ Cover these points:
     )
   })
 
-  it("does not have the question in it", async () => {
-    expect(outlinePrompt(await write([PASSAGE]))).not.toContain(QUESTION)
+  it("does not have the question in it, also when the model answers with it: it may name somebody", async () => {
+    const question = "How long until Marcus Bell can throw again after his operation?"
+    createMock
+      .mockResolvedValueOnce(answers(question, POINTS))
+      .mockResolvedValueOnce(answers(TITLE, [question, ...POINTS]))
+    const text = outlinePrompt(await write([PASSAGE], question))
+    expect(createMock).toHaveBeenCalledTimes(2)
+    expect(text).toContain(TITLE)
+    expect(text).not.toContain("Marcus")
   })
 
   it("is never over 1,500 characters: the last points are left out, and none is cut", () => {

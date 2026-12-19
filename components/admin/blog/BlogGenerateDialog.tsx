@@ -492,7 +492,8 @@ export function BlogGenerateDialog({ open, onOpenChange, onGenerated, hasExistin
                   setConfirmed(false)
                 }}
                 placeholder="e.g., Recovery strategies for youth athletes after competition season"
-                rows={3}
+                // A title and five points can be read without scrolling.
+                rows={initialPrompt ? 14 : 3}
                 className="w-full px-3 py-2.5 rounded-lg border border-border bg-white text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary placeholder:text-muted-foreground/60"
               />
               <p className="text-xs text-muted-foreground mt-1">{prompt.length}/2000</p>
