@@ -238,8 +238,8 @@ const GIVEN_AS_CHANGE = new RegExp(
   [
     // "Increased by an average of 5 mm", "shorten the rest by 30 s", and the range in brackets right after it.
     String.raw`\b(?:${VERB}|${NOUN})\s+(?:(?!\w*ed\s+by)[^\s.;:,()]+\s+){0,6}by\s+${ABOUT}(?:${N}(?:${UNIT})?\s*\((?:range,?\s*)?)?¤${UNIT}${ENDED}`,
-    // "Increase 50 m per session", "add 5 kg per week".
-    String.raw`\b(?:add(?:s|ed|ing)?|${VERB})[^\S\n]+${ABOUT}¤${UNIT}${EACH_WEEK}`,
+    // "Increase 50 m per session", "add 5 kg per week". Not every VERB: "run slow 20 min per session" is a dose.
+    String.raw`\b(?:add(?:s|ed|ing)?|(?:increas|decreas|reduc)(?:es?|ed|ing))[^\S\n]+${ABOUT}¤${UNIT}${EACH_WEEK}`,
     // "9 days longer than".
     String.raw`¤(?:${UNIT}|[\s-]*(?:days?|weeks?|months?|years?))\s+(?:longer|shorter|more|less|higher|lower|greater|larger|smaller|heavier|lighter|later|earlier)\s+than\b`,
     // "A reduction of 6%", "a 60% reduction in".
@@ -258,9 +258,9 @@ const isAChange = ({ before, after }: { before: string; after: string }) =>
 /** Any word for a change, anywhere in the line, for any of its amounts. Read generously: the model sees what is let through. */
 const SAYS_CHANGE =
   /\b(?:(?:increas|decreas|reduc|improv|declin|worse|short|length|prolong|delay|diminish|lessen|shr[iau]nk|gr[eo]w|climb|gain|regain|exceed|differ|asymmetr|uneven|unequal|mismatch|discrepan|deficit|increment|progress|ramp|boost|bump|drop|chang|narrow|widen|expand|weak|strengthen|lack|lag|surpass|outperform|compromis|trim|remov|advanc|relie[fv]|eas(?:e|ing)|prevent|avoid|protect|wast|swell|swollen|restrict|limit|atroph|halv|doubl|tripl|lower|add|extend|compar|contract|benefit|shav|help|giv)\w*|(?<!\b(?:calf|heel|leg)[\s-])rais(?:e[sd]?|ing)|ris(?:es?|en|ing)|rose|fall(?:s|en|ing)?|fell|cut(?:s|ting)?|los(?:s(?:es)?|es?|t|ing)|var(?:y|ies|ied)|gave|costs?|sav(?:es?|ed|ing)|more|less|fewer|extra|another|plus|than|versus|vs|longer|higher|greater|larger|smaller|bigger|heavier|lighter|faster|slower|quicker|deeper|wider|further|farther|older|younger|stronger|better|thinner|thicker|closer|later|earlier|sooner|within|apart|ahead|behind|beyond|above|below|under|over|on\s+top|off|up|down|back|away|missing|previous|last|steps?|gap|margin|at\s+a\s+time)\b|\+\s*\d|\b(?:each|every|per)\s+¤/i
-/** "The 5 mm slip may mean a 5% to 30% reduction": the noun that is glued to a later amount is not this one's. */
+/** "The 5 mm slip may mean a 5% to 30% reduction": a noun glued to a later amount, in another unit, is not this one's. */
 const LATER_NOUN = new RegExp(
-  String.raw`^(${UNIT}(?:\s+(?!(?:and|or|but|while|is|are|was|were)\b|to\s+\d)[^\s\d.,;:()]+)+\s+)(?:${N}\s*[%°]?\s*(?:[-–—]|to)\s*)?${N}${UNIT}\s+${NOUN}\b`,
+  String.raw`^((${UNIT})(?:\s+(?!(?:and|or|but|while|is|are|was|were)\b|to\s+\d)[^\s\d.,;:()]+)+\s+)(?:${N}\s*[%°]?\s*(?:[-–—]|to)\s*)?${N}(?!\2)${UNIT}\s+${NOUN}\b`,
 )
 
 /** Whether the line gives as the whole amount a number that its passages give only as a change, and says no change. */

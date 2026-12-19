@@ -424,6 +424,11 @@ describe("a change given as the whole amount", () => {
     ["Do 3 sets of rows.", "Add 3 sets of rows per session"],
     ["Do calf raises with 20 kg per set.", "Calf raise 20 kg per set"],
     ["Use 5 kg per set.", "Lower trap raise 5 kg per set"],
+    ["Squat 40 kg per set.", "Slow squats 40 kg per set"],
+    // "Slow" and "climb" are a pace and an exercise here.
+    ["Run at an easy pace for 20 minutes per session.", "Run slow 20 min per session"],
+    ["Walk easily for 10 minutes per session.", "Warm-up: walk slow 10 min per session"],
+    ["Use the stairs for 10 minutes per session.", "Cardio: stair climb 10 min per session"],
     ["Set the brace at 30° in week 2.", "Brace: increase 30° in week 2, 60° in week 4"],
     ["Ice it for 10 minutes.", "Pain is reduced by 10 minutes of ice"],
     ["Cycle for 10 minutes.", "Pain is reduced by 10 min cycling"],
@@ -469,6 +474,13 @@ describe("a change given as the whole amount", () => {
     expect(loses("The slip grew 4 mm, a 5% to 30% reduction in space.", passage)).toBe(false)
     expect(loses("The 4 mm is a 5% to 30% reduction in space.", passage)).toBe(false)
   })
+
+  it.each([
+    "The 12% in the heavy group beat the 6% increase in the light group.",
+    "Heavy loads made 12% against a 6% increase with light loads.",
+  ])("lets the noun of a later amount in the same unit speak for both: %j", (line) =>
+    expect(loses(line, "Strength increased by 12% in the heavy group and by 6% in the light group")).toBe(false),
+  )
 
   it("does not see that any other change word belongs elsewhere: the model's check does", () => {
     expect(loses("Add load after you run 300 m per session.", "Increase 300 m per session.")).toBe(false)
