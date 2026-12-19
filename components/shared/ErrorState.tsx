@@ -78,13 +78,13 @@ export function ErrorState({
       <p className="text-muted-foreground font-body mb-8">{body}</p>
       <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
         {onReset && (
-          <Button onClick={onReset} className="rounded-full px-6">
+          <Button onClick={onReset} className="rounded-full px-6 max-md:h-11">
             <RefreshCw className="size-4 mr-2" />
             Try again
           </Button>
         )}
         {!hideHomeButton && (
-          <Button asChild variant={onReset ? "outline" : "default"} className="rounded-full px-6">
+          <Button asChild variant={onReset ? "outline" : "default"} className="rounded-full px-6 max-md:h-11">
             <Link href={homeHref}>
               <Home className="size-4 mr-2" />
               {cta}
