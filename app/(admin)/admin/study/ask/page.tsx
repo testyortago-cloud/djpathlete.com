@@ -1,0 +1,37 @@
+import { requirePermission } from "@/lib/permissions/guard"
+import { resolveAdminTenant } from "@/lib/tenancy/resolve"
+import { listStudyCourses } from "@/lib/db/study-courses"
+import { listStudyFileSummaries } from "@/lib/db/study-files"
+import { resolveStudySources } from "@/lib/db/study-outputs"
+import { listStudyQuestions } from "@/lib/db/study-questions"
+import { AskPanel } from "@/components/admin/study/AskPanel"
+import { StudySwitch } from "@/components/admin/study/StudySwitch"
+import { toRecentQuestion } from "@/lib/study/question-view"
+
+export const metadata = { title: "Ask | Study | Admin | DJP Athlete" }
+
+export default async function AdminStudyAskPage() {
+  await requirePermission("study")
+  const { businessId } = await resolveAdminTenant()
+  const [courses, files, questions] = await Promise.all([
+    listStudyCourses(businessId),
+    listStudyFileSummaries(businessId),
+    listStudyQuestions(businessId),
+  ])
+  const sources = await resolveStudySources(
+    businessId,
+    questions.flatMap((q) => q.answer.lines.flatMap((l) => l.cites)),
+  )
+  const read = new Set(files.filter((f) => f.status === "ready").map((f) => f.course_id))
+  return (
+    <div className="space-y-6">
+      <StudySwitch open="Ask">
+        Ask a question the way you would say it. Every point of the answer shows where it came from.
+      </StudySwitch>
+      <AskPanel
+        courses={courses.map(({ id, title }) => ({ id, title, read: read.has(id) }))}
+        recent={questions.map((q) => toRecentQuestion(q, courses, sources))}
+      />
+    </div>
+  )
+}

@@ -1,0 +1,358 @@
+"use client"
+
+// components/admin/study/AskPanel.tsx — "Ask your courses": the question box, the answer that has just come back, and
+// the questions asked before. Every question sent costs money, so only one is ever on its way, and opening an old one
+// sends nothing.
+import { useEffect, useId, useRef, useState } from "react"
+import { useRouter } from "next/navigation"
+import { ChevronRight, LoaderCircle, RotateCcw, Send } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import {
+  DataTable,
+  DataTableBadge,
+  DataTableCard,
+  DataTableCell,
+  DataTableEmpty,
+  DataTableHead,
+  DataTableHeader,
+  DataTableRow,
+} from "@/components/ui/data-table"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { PointList } from "@/components/admin/study/Points"
+import { SELECT, TAP } from "@/components/admin/study/WriteUpPanel"
+import { STUDY_API, messageOf, statusOf, studyApi } from "@/components/admin/study/study-api"
+import { leftOutNote } from "@/components/admin/study/write-up-words"
+import { STUDY_BODY_AREAS } from "@/lib/study/body-areas"
+import { costLabel, QUESTION_USD } from "@/lib/study/estimate"
+import { PART_NOT_CHECKED, QUESTION_MAX, type QuestionView, type RecentQuestion } from "@/lib/study/question-view"
+import { cn } from "@/lib/utils"
+
+/** What is in the box. "" is all of them. */
+type Asked = { question: string; area: string; course: string }
+type Reply = { answer: QuestionView; problem: string | null }
+
+const WAITING = "Reading your courses. This can take up to a minute."
+/** The server goes on without us, and what it was paid for is kept: asking again at once would be paid for twice. */
+const CONNECTION_LOST =
+  "The connection was lost, but your question may still be answered. Wait a minute, open this page again, and look in your recent questions before you ask again."
+const NEARLY_FULL = 50
+/** Where it stops when it is scrolled to: below the bar at the top, and above the Messages button. */
+const IN_VIEW = "scroll-mt-20 scroll-mb-32 outline-none"
+
+const unreadNote = (files: number) =>
+  files === 1
+    ? "1 of your files had not been read when this was asked, so it was not looked at."
+    : `${files} of your files had not been read when this was asked, so they were not looked at.`
+
+export function AskPanel({
+  courses,
+  recent,
+}: {
+  /** `read`: at least one of its files has been. */
+  courses: { id: string; title: string; read: boolean }[]
+  /** The last asked first. */
+  recent: RecentQuestion[]
+}) {
+  const router = useRouter()
+  const box = useRef<HTMLTextAreaElement>(null)
+  const status = useRef<HTMLParagraphElement>(null)
+  /** The answer, or the problem. */
+  const outcome = useRef<HTMLDivElement>(null)
+  // Not `busy`: that is not set yet when a second press comes right after the first.
+  const onItsWay = useRef(false)
+  const [asked, setAsked] = useState<Asked>({ question: "", area: "", course: "" })
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [latest, setLatest] = useState<Reply | null>(null)
+
+  const anyRead = courses.some((c) => c.read)
+  const off = busy || !anyRead
+  const cannotAsk = off || !asked.question.trim()
+  const left = QUESTION_MAX - asked.question.length
+
+  // On a phone, what comes would be under the edge of the screen, or under the Messages button, which lies over the page.
+  useEffect(() => {
+    if (busy) status.current?.scrollIntoView({ block: "center" })
+    // Unless he is somewhere else on the page by now.
+    else if (outcome.current && document.activeElement === document.body) {
+      outcome.current.focus({ preventScroll: true })
+      outcome.current.scrollIntoView({ block: "nearest" })
+    }
+  }, [busy, latest, problem])
+
+  async function ask({ question, area, course }: Asked) {
+    if (onItsWay.current || !question.trim()) return
+    onItsWay.current = true
+    setAsked({ question, area, course })
+    setBusy(true)
+    setProblem(null)
+    setLatest(null)
+    // Puts a phone's keyboard away, which would cover the answer.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    try {
+      const body = { question, body_areas: area ? [area] : [], course_ids: course ? [course] : [] }
+      const reply = await studyApi<Reply | null>(`${STUDY_API}/ask`, "POST", body)
+      // It broke off half way, which studyApi gives as nothing.
+      if (!reply) throw new Error(CONNECTION_LOST)
+      setLatest(reply)
+      setAsked({ question: "", area, course })
+    } catch (err) {
+      setProblem(statusOf(err) ? messageOf(err) : CONNECTION_LOST)
+    } finally {
+      onItsWay.current = false
+      setBusy(false)
+      // Also when he has left this page: what it looked like is kept for half a minute, without this question.
+      router.refresh()
+    }
+  }
+
+  function askAgain({ question, area, courseId }: RecentQuestion) {
+    setAsked({ question, area: area ?? "", course: courseId ?? "" })
+    setProblem(null)
+    box.current?.focus()
+  }
+
+  return (
+    <div className="space-y-6">
+      <form
+        className="space-y-4 rounded-xl border border-border bg-white px-4 py-4 shadow-sm sm:px-6"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void ask(asked)
+        }}
+      >
+        <div className="space-y-2">
+          <Label htmlFor="question" className="text-base font-semibold text-primary">
+            Ask your courses
+          </Label>
+          <Textarea
+            ref={box}
+            id="question"
+            rows={3}
+            enterKeyHint="send"
+            placeholder="Type your question"
+            aria-describedby={anyRead ? "question-about" : "nothing-read question-about"}
+            className="min-h-24 scroll-mt-32 text-base wrap-anywhere read-only:opacity-60 md:text-base"
+            maxLength={QUESTION_MAX}
+            disabled={!anyRead}
+            readOnly={busy}
+            value={asked.question}
+            onChange={(e) => setAsked({ ...asked, question: e.target.value })}
+            onKeyDown={(e) => {
+              // Enter also ends a word in some languages, and that one is not for us.
+              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return
+              e.preventDefault()
+              void ask(asked)
+            }}
+          />
+          {left <= NEARLY_FULL && (
+            <p className="text-sm">
+              {left} {left === 1 ? "character" : "characters"} left
+            </p>
+          )}
+          {!anyRead && (
+            <p id="nothing-read" className="text-sm">
+              Answers come from your files, and none have been read yet. Open a course and press Read files.
+            </p>
+          )}
+          <p id="question-about" className="text-sm text-muted-foreground">
+            The answer comes only from your courses. One question costs {costLabel(QUESTION_USD)}.
+          </p>
+        </div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="min-w-0 space-y-2 sm:w-56">
+            <Label htmlFor="question-area">Body area</Label>
+            <select
+              id="question-area"
+              className={cn(SELECT, "w-full truncate")}
+              disabled={off}
+              value={asked.area}
+              onChange={(e) => setAsked({ ...asked, area: e.target.value })}
+            >
+              <option value="">All body areas</option>
+              {STUDY_BODY_AREAS.map((a) => (
+                <option key={a.code} value={a.code}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="min-w-0 space-y-2 sm:w-72">
+            <Label htmlFor="question-course">Course</Label>
+            <select
+              id="question-course"
+              className={cn(SELECT, "w-full truncate")}
+              disabled={off}
+              value={asked.course}
+              onChange={(e) => setAsked({ ...asked, course: e.target.value })}
+            >
+              <option value="">All courses</option>
+              {courses.map((c) => (
+                <option key={c.id} value={c.id} disabled={!c.read}>
+                  {c.read ? c.title : `${c.title} (not read yet)`}
+                </option>
+              ))}
+            </select>
+          </div>
+          <Button type="submit" className={cn(TAP, "sm:ml-auto sm:px-6")} disabled={cannotAsk}>
+            <Send /> Ask
+          </Button>
+        </div>
+      </form>
+
+      {/* Always on the page: a screen reader only says what changes in it. */}
+      <p
+        ref={status}
+        role="status"
+        className={cn(
+          busy
+            ? "flex items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm shadow-sm ring-1 ring-border"
+            : "sr-only",
+        )}
+      >
+        {busy && <LoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden="true" />}
+        {busy ? WAITING : latest && "The answer is ready."}
+      </p>
+
+      {problem && (
+        <div
+          ref={outcome}
+          tabIndex={-1}
+          className={cn(
+            IN_VIEW,
+            "flex flex-wrap items-center justify-between gap-3 rounded-lg bg-error/10 px-4 py-3 text-sm",
+          )}
+        >
+          <p role="alert">{problem}</p>
+          <Button variant="outline" className={TAP} disabled={cannotAsk} onClick={() => void ask(asked)}>
+            <RotateCcw /> Try again
+          </Button>
+        </div>
+      )}
+
+      {latest && (
+        <section
+          ref={outcome}
+          tabIndex={-1}
+          aria-labelledby="answer-to"
+          className={cn(
+            IN_VIEW,
+            "space-y-4 rounded-xl border border-border bg-white px-4 py-4 text-sm shadow-sm sm:px-6",
+          )}
+        >
+          <h2 id="answer-to" className="text-base font-semibold text-primary wrap-anywhere">
+            {latest.answer.question}
+          </h2>
+          <Answer answer={latest.answer} problem={latest.problem} />
+          {!latest.answer.covered && latest.answer.filtered && (
+            <Button
+              className={TAP}
+              onClick={() => void ask({ question: latest.answer.question, area: "", course: "" })}
+            >
+              Ask all my courses
+            </Button>
+          )}
+        </section>
+      )}
+
+      <section aria-labelledby="recent-questions" className="space-y-3">
+        <h2 id="recent-questions" className="text-base font-semibold text-primary">
+          Recent questions
+        </h2>
+        <DataTableCard>
+          <DataTable>
+            <DataTableHeader>
+              <DataTableHead>Question</DataTableHead>
+              <DataTableHead className="hidden md:table-cell">Asked on</DataTableHead>
+              <DataTableHead className="hidden md:table-cell">Answer</DataTableHead>
+            </DataTableHeader>
+            <tbody>
+              {recent.map((q) => (
+                <RecentRow key={q.id} asked={q} off={off} onAskAgain={() => askAgain(q)} />
+              ))}
+              {recent.length === 0 && (
+                <DataTableEmpty colSpan={3}>
+                  No questions yet. Each one you ask is kept here with its answer.
+                </DataTableEmpty>
+              )}
+            </tbody>
+          </DataTable>
+        </DataTableCard>
+      </section>
+    </div>
+  )
+}
+
+/** Everything but the question. `problem` is the route's, with a new answer: it says all that went wrong with it. */
+function Answer({ answer, problem = null }: { answer: QuestionView; problem?: string | null }) {
+  const { covered, filtered, points, leftOut, notChecked, unreadFiles } = answer
+  const trouble = problem ?? (notChecked > 0 ? PART_NOT_CHECKED : null)
+  return (
+    <>
+      {covered ? (
+        <PointList points={points} />
+      ) : (
+        <p className="text-base">
+          {filtered ? "Nothing in the part you chose covers this." : "Your courses don't cover this."} Nothing was
+          guessed.
+        </p>
+      )}
+      {trouble && <p>{trouble}</p>}
+      {unreadFiles > 0 && <p>{unreadNote(unreadFiles)}</p>}
+      {leftOut > 0 && <p className="text-xs text-muted-foreground">{leftOutNote(leftOut)}</p>}
+    </>
+  )
+}
+
+/** One question asked before. It opens to the answer that was kept. */
+function RecentRow({ asked, off, onAskAgain }: { asked: RecentQuestion; off: boolean; onAskAgain: () => void }) {
+  const [open, setOpen] = useState(false)
+  const details = useId()
+  const badge = (
+    <DataTableBadge tone={asked.covered ? "success" : "neutral"}>
+      {asked.covered ? "Answered" : "Not covered"}
+    </DataTableBadge>
+  )
+  return (
+    <>
+      <DataTableRow className={cn(open && "border-b-0")}>
+        <DataTableCell className="wrap-anywhere">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={open ? details : undefined}
+            onClick={() => setOpen(!open)}
+            className="flex min-h-11 w-full items-center gap-2 rounded-md text-left font-medium text-primary hover:underline md:min-h-0"
+          >
+            <ChevronRight
+              className={cn("size-4 shrink-0 transition-transform", open && "rotate-90")}
+              aria-hidden="true"
+            />
+            <span className={cn(!open && "line-clamp-2")}>{asked.question}</span>
+          </button>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-xs text-muted-foreground">
+            {asked.askedOf.length > 0 && <p>Only in: {asked.askedOf.join(", ")}</p>}
+            {asked.timesAsked > 1 && <p>Asked {asked.timesAsked} times</p>}
+            <p className="md:hidden">{asked.askedOn}</p>
+            <div className="md:hidden">{badge}</div>
+          </div>
+        </DataTableCell>
+        <DataTableCell muted className="hidden whitespace-nowrap md:table-cell">
+          {asked.askedOn}
+        </DataTableCell>
+        <DataTableCell className="hidden whitespace-nowrap md:table-cell">{badge}</DataTableCell>
+      </DataTableRow>
+      {open && (
+        <DataTableRow id={details} className="hover:bg-transparent">
+          <DataTableCell colSpan={3} className="space-y-4 pt-1 pb-5 md:pl-10">
+            <Answer answer={asked} />
+            <Button variant="outline" className={TAP} disabled={off} onClick={onAskAgain}>
+              <RotateCcw /> Ask again
+            </Button>
+          </DataTableCell>
+        </DataTableRow>
+      )}
+    </>
+  )
+}

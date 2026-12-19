@@ -56,6 +56,13 @@ export function costLabel(usd: number): string {
   return `up to about $${(Math.ceil(usd * 100 - 1e-9) / 100).toFixed(2)}`
 }
 
+/**
+ * What one question is said to cost, before it is asked, so it is set high. Real ones cost up to $0.022 (19 December 2026:
+ * 13 to 16 short passages, up to 6 lines). 24 passages of prose and 8 lines, as many as lib/study/ask.ts allows, come to
+ * about this.
+ */
+export const QUESTION_USD = 0.05
+
 export const COST_CHANGED = "The cost has changed. Please check it again."
 
 /** A cent dearer, or more, than the cost that was shown and accepted: the run must not start. */

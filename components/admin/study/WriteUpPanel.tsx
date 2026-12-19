@@ -9,7 +9,7 @@ import { toast } from "sonner"
 import { RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { CostDialog } from "@/components/admin/study/CostDialog"
-import { unreadNote } from "@/components/admin/study/write-up-words"
+import { leftOutNote, unreadNote } from "@/components/admin/study/write-up-words"
 import { STUDY_API } from "@/components/admin/study/study-api"
 import type { WriteUpKind } from "@/lib/db/study-outputs"
 import type { OverviewChange } from "@/lib/study/overview-changes"
@@ -30,6 +30,7 @@ export function useRefreshWhile(writing: boolean) {
 
 /** At least 44px on a phone. */
 export const TAP = "h-11 md:h-9"
+export const SELECT = `${TAP} rounded-md border border-border bg-white px-3 text-sm text-foreground shadow-sm`
 
 export function WriteUpPanel<F extends Made>({
   id,
@@ -130,8 +131,7 @@ function MadeNote({ made: { madeOn, droppedLines, unreadFiles } }: { made: Made 
   return (
     <p className="border-t border-border pt-4 text-xs text-muted-foreground">
       Made on {madeOn}.
-      {droppedLines > 0 &&
-        ` ${droppedLines} ${droppedLines === 1 ? "line was" : "lines were"} left out because your files did not back ${droppedLines === 1 ? "it" : "them"} up.`}
+      {droppedLines > 0 && ` ${leftOutNote(droppedLines)}`}
       {unreadFiles > 0 && ` ${unreadNote(unreadFiles)}`}
     </p>
   )

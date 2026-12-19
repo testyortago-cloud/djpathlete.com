@@ -1,11 +1,12 @@
-// components/admin/study/StudySwitch.tsx — the top of both Study pages: its name, and the switch between them.
+// components/admin/study/StudySwitch.tsx — the top of the three Study pages: its name, and the switch between them.
 import Link from "next/link"
-import { Library, ListChecks } from "lucide-react"
+import { Library, ListChecks, MessageCircleQuestionMark } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const PAGES = [
   { name: "Courses", href: "/admin/study", icon: Library },
   { name: "Topics", href: "/admin/study/topics", icon: ListChecks },
+  { name: "Ask", href: "/admin/study/ask", icon: MessageCircleQuestionMark },
 ] as const
 
 export function StudySwitch({ open, children }: { open: (typeof PAGES)[number]["name"]; children: string }) {
@@ -25,7 +26,7 @@ export function StudySwitch({ open, children }: { open: (typeof PAGES)[number]["
             href={href}
             aria-current={name === open ? "page" : undefined}
             className={cn(
-              "inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-md px-4 text-sm font-semibold transition-colors sm:h-10 sm:flex-none",
+              "inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-md px-2 text-sm font-semibold transition-colors sm:h-10 sm:flex-none sm:px-4",
               name === open
                 ? "bg-primary text-white shadow-sm hover:bg-primary hover:text-white"
                 : "text-muted-foreground hover:bg-primary/10 hover:text-primary",

@@ -95,9 +95,11 @@ it("a question asked before is the same, with how often, the names of what it wa
     area: null,
     courseId: null,
   })
-  expect(
-    toRecentQuestion({ ...row, body_areas: ["elbow"], course_ids: ["c2"] }, courses, sources),
-  ).toMatchObject({ askedOf: ["Elbow, wrist and hand", "Neck"], area: "elbow", courseId: "c2" })
+  expect(toRecentQuestion({ ...row, body_areas: ["elbow"], course_ids: ["c2"] }, courses, sources)).toMatchObject({
+    askedOf: ["Elbow, wrist and hand", "Neck"],
+    area: "elbow",
+    courseId: "c2",
+  })
 })
 
 it("a course removed since is named as removed, and cannot be chosen again", () => {

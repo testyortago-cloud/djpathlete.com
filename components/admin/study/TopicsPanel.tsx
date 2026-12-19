@@ -32,14 +32,13 @@ import { Label } from "@/components/ui/label"
 import { CostDialog } from "@/components/admin/study/CostDialog"
 import { ConfirmDelete } from "@/components/admin/study/inline-controls"
 import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
-import { TAP, useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
+import { SELECT, TAP, useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
 import { STUDY_BODY_AREAS } from "@/lib/study/body-areas"
 import { TOPIC_AREAS, coursesLine, topicAreaLabel, type TopicPageState, type TopicView } from "@/lib/study/topic-view"
 import { TOPIC_TITLE_MAX } from "@/lib/study/topics"
 import { cn } from "@/lib/utils"
 
 const TOPICS_API = `${STUDY_API}/topics`
-const SELECT = "h-11 rounded-md border border-border bg-white px-3 text-sm text-foreground shadow-sm md:h-9"
 const GENERAL = "general"
 const PAGE_STATES: Record<TopicPageState, { says: string; tone: "success" | "info" | "danger" | "neutral" }> = {
   ready: { says: "Page ready", tone: "success" },
