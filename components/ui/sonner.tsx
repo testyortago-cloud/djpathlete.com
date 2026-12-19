@@ -24,6 +24,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--normal-text": "var(--popover-foreground)",
           "--normal-border": "var(--border)",
           "--border-radius": "var(--radius)",
+          // An open dialog takes the mouse away from all else on the page. A press on a message would go through it,
+          // to the dark part behind, and close the dialog.
+          pointerEvents: "auto",
         } as React.CSSProperties
       }
       {...props}

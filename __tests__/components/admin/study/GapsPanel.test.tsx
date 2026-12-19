@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 type Options = {
   action: { label: string; onClick: () => void }
   cancel?: { label: string }
-  classNames: { actionButton: string; cancelButton?: string; toast?: string }
+  classNames: { actionButton: string; cancelButton?: string }
   duration?: number
 }
 const toast = vi.hoisted(() => ({
@@ -339,8 +339,6 @@ describe("draft a post", () => {
       for (const button of [options!.classNames.actionButton, options!.classNames.cancelButton]) {
         expect(button).toContain("max-md:h-11!")
       }
-      // An open dialog takes the mouse away from everything else, and this message waits on any page.
-      expect(options!.classNames.toast).toBe("pointer-events-auto")
       expect(push).not.toHaveBeenCalled()
       expect(assign).not.toHaveBeenCalled()
       expect(refresh).toHaveBeenCalledTimes(1)

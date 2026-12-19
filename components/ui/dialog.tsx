@@ -34,11 +34,17 @@ function DialogOverlay({ className, ...props }: React.ComponentProps<typeof Dial
   )
 }
 
+/** A message (a toast) lies over whatever is open. A press on it, or the focus going to it, is not one beside that. */
+function isOnMessage(target: EventTarget | null) {
+  return target instanceof Element && target.closest("[data-sonner-toaster]") !== null
+}
+
 function DialogContent({
   className,
   children,
   showCloseButton = true,
   ref,
+  onInteractOutside,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
@@ -54,6 +60,11 @@ function DialogContent({
           "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 outline-none sm:max-w-lg",
           className,
         )}
+        // Radix asks this last, for a press and for the focus.
+        onInteractOutside={(event) => {
+          onInteractOutside?.(event)
+          if (isOnMessage(event.target)) event.preventDefault()
+        }}
         {...props}
       >
         {children}
@@ -136,4 +147,5 @@ export {
   DialogPortal,
   DialogTitle,
   DialogTrigger,
+  isOnMessage,
 }

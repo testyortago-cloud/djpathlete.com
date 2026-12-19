@@ -148,8 +148,7 @@ function offerToOpen(outline: string) {
       },
     },
     cancel: { label: "Close", onClick: () => {} },
-    // An open dialog takes the mouse away from everything else on the page.
-    classNames: { toast: "pointer-events-auto", actionButton: TOAST_TAP, cancelButton: TOAST_TAP },
+    classNames: { actionButton: TOAST_TAP, cancelButton: TOAST_TAP },
   })
 }
 
