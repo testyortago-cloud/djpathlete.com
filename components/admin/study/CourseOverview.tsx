@@ -33,7 +33,7 @@ const TABS = [
 const SWITCH =
   "grid w-full grid-cols-2 gap-1 rounded-lg bg-white p-1 shadow-sm ring-1 ring-border group-data-[orientation=horizontal]/tabs:h-auto sm:inline-flex sm:w-fit"
 const TAB =
-  "h-10 gap-2 px-4 font-semibold text-muted-foreground hover:bg-primary/10 hover:text-primary data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-sm data-[state=active]:hover:bg-primary data-[state=active]:hover:text-white"
+  "h-11 gap-2 md:h-10 px-4 font-semibold text-muted-foreground hover:bg-primary/10 hover:text-primary data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-sm data-[state=active]:hover:bg-primary data-[state=active]:hover:text-white"
 
 export function CourseOverview({
   courseId,
@@ -64,7 +64,7 @@ export function CourseOverview({
   return (
     <section aria-labelledby="study-ways" className="rounded-xl border border-border bg-white shadow-sm">
       <Tabs value={tab} onValueChange={setTab} className="gap-0">
-        <div className="space-y-3 border-b border-border px-6 py-4">
+        <div className="space-y-3 border-b border-border px-4 py-4 sm:px-6">
           <h2 id="study-ways" className="flex items-center gap-2 text-base font-semibold text-primary">
             <GraduationCap className="size-5 text-muted-foreground" aria-hidden="true" />
             Study this course
@@ -86,7 +86,7 @@ export function CourseOverview({
           </TabsList>
         </div>
 
-        <TabsContent value="overview" className="space-y-6 px-6 py-4 text-sm">
+        <TabsContent value="overview" className="space-y-6 px-4 py-4 text-sm sm:px-6">
           <WriteUpPanel
             id={courseId}
             kind="overview"
@@ -98,7 +98,7 @@ export function CourseOverview({
             {(finished) => <FinishedOverview overview={finished} />}
           </WriteUpPanel>
         </TabsContent>
-        <TabsContent value="report" className="space-y-6 px-6 py-4 text-sm">
+        <TabsContent value="report" className="space-y-6 px-4 py-4 text-sm sm:px-6">
           <WriteUpPanel
             id={courseId}
             kind="report"
@@ -115,12 +115,12 @@ export function CourseOverview({
           value="listen"
           forceMount={audio?.finished ? true : undefined}
           hidden={tab !== "listen"}
-          className="space-y-6 px-6 py-4 text-sm"
+          className="space-y-6 px-4 py-4 text-sm sm:px-6"
         >
           {!audio && !report?.finished ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-muted-foreground">{REPORT_FIRST}</p>
-              <Button size="sm" onClick={() => reportTab.current?.focus()}>
+              <Button size="sm" className="max-md:h-11" onClick={() => reportTab.current?.focus()}>
                 Open the report
               </Button>
             </div>
@@ -137,7 +137,7 @@ export function CourseOverview({
             </WriteUpPanel>
           )}
         </TabsContent>
-        <TabsContent value="slides" className="space-y-4 px-6 py-4 text-sm">
+        <TabsContent value="slides" className="space-y-4 px-4 py-4 text-sm sm:px-6">
           {overview && isOutOfDate(overview, changes.length > 0) && (
             <FilesChanged changes={changes}>
               <p>To bring the slides up to date, make the overview again on the Overview tab.</p>

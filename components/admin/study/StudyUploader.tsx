@@ -20,9 +20,11 @@ import {
   refreshPage,
   statusOf,
 } from "@/components/admin/study/study-api"
+import { TAP } from "@/components/admin/study/WriteUpPanel"
 import { classifyStudyFile } from "@/lib/study/file-kinds"
 import { readVideoSeconds, retryWhileDown, uploadResumable } from "@/lib/study/video-upload"
 import { isLoomUrl, parseWebloc, planStudyUpload, type PlannedItem } from "@/lib/study/folder-map"
+import { cn } from "@/lib/utils"
 
 const AT_A_TIME = 3
 const NOT_CONFIRMED = "Your file is uploaded, but we couldn't finish adding it. Press Try again."
@@ -377,7 +379,13 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
                   {row.status === "failed" && `Failed — ${row.error}`}
                 </span>
                 {row.status === "failed" && (
-                  <Button size="sm" variant="outline" disabled={running} onClick={() => void retry(t.key)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="max-md:h-11"
+                    disabled={running}
+                    onClick={() => void retry(t.key)}
+                  >
                     Try again
                   </Button>
                 )}
@@ -386,7 +394,7 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
           })}
         </ul>
         {!running && (
-          <Button className="mt-4" variant="outline" onClick={startOver}>
+          <Button className={cn(TAP, "mt-4")} variant="outline" onClick={startOver}>
             {courseId ? "Add more files" : "Add another course"}
           </Button>
         )}
@@ -415,10 +423,10 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
         <p className="mt-2 text-base font-semibold text-primary">Drop a course folder or files here</p>
         <p className="mt-1 text-sm text-muted-foreground">PDFs, documents, pictures, videos and Loom links.</p>
         <div className="mt-4 flex flex-wrap justify-center gap-2">
-          <Button variant="outline" onClick={() => filesInput.current?.click()}>
+          <Button variant="outline" className={TAP} onClick={() => filesInput.current?.click()}>
             Choose files
           </Button>
-          <Button variant="outline" onClick={() => folderInput.current?.click()}>
+          <Button variant="outline" className={TAP} onClick={() => folderInput.current?.click()}>
             Choose a folder
           </Button>
         </div>
@@ -446,12 +454,13 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
         <div className="mt-1.5 flex gap-2">
           <Input
             id="study-loom"
+            className={TAP}
             value={loomText}
             placeholder="https://www.loom.com/share/..."
             onChange={(e) => setLoomText(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && addLoom()}
           />
-          <Button variant="outline" onClick={addLoom}>
+          <Button variant="outline" className={TAP} onClick={addLoom}>
             <Plus /> Add
           </Button>
         </div>
@@ -470,7 +479,7 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
           {plan.courses.map((c) => {
             const count = c.modules.reduce((n, m) => n + m.items.length, 0) + c.loose.length
             return (
-              <div key={c.title} className="rounded-lg border border-border p-4">
+              <div key={c.title} className="rounded-lg border border-border p-4 wrap-anywhere">
                 {courseId ? (
                   c.title && <p className="font-semibold text-primary">From folder {c.title}</p>
                 ) : c.title === "" ? (
@@ -478,7 +487,7 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
                     <Label htmlFor="study-course-name">Course name</Label>
                     <Input
                       id="study-course-name"
-                      className="mt-1.5"
+                      className={cn(TAP, "mt-1.5")}
                       value={courseName}
                       placeholder="What is this course called?"
                       onChange={(e) => setCourseName(e.target.value)}
@@ -493,14 +502,14 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
                 <ul className="mt-2 space-y-1 text-sm">
                   {c.modules.map((m) => (
                     <li key={m.title} className="flex justify-between gap-3">
-                      <span className="truncate">{m.title}</span>
-                      <span className="text-muted-foreground">{plural(m.items.length, "file")}</span>
+                      <span className="truncate max-sm:whitespace-normal">{m.title}</span>
+                      <span className="shrink-0 text-muted-foreground">{plural(m.items.length, "file")}</span>
                     </li>
                   ))}
                   {c.loose.length > 0 && (
                     <li className="flex justify-between gap-3">
                       <span>Not in a module</span>
-                      <span className="text-muted-foreground">{plural(c.loose.length, "file")}</span>
+                      <span className="shrink-0 text-muted-foreground">{plural(c.loose.length, "file")}</span>
                     </li>
                   )}
                 </ul>
@@ -518,7 +527,7 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
           </p>
           <ul className="mt-2 space-y-1 text-sm">
             {plan.refused.map((r) => (
-              <li key={r.path}>
+              <li key={r.path} className="wrap-anywhere">
                 <span className="font-medium">{baseName(r.path)}</span>
                 <span className="text-muted-foreground"> — {r.reason}</span>
               </li>
@@ -528,11 +537,12 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        {/* The box is in its label, so that the whole line can be pressed. */}
+        <Label htmlFor="study-allowed" className="max-md:min-h-11 max-md:leading-snug">
           <Checkbox id="study-allowed" checked={allowed} onCheckedChange={(v) => setAllowed(v === true)} />
-          <Label htmlFor="study-allowed">I&apos;m allowed to keep a copy of this course</Label>
-        </div>
-        <Button disabled={!canUpload} onClick={() => void start()}>
+          I&apos;m allowed to keep a copy of this course
+        </Label>
+        <Button className={TAP} disabled={!canUpload} onClick={() => void start()}>
           <Upload /> Upload
         </Button>
       </div>

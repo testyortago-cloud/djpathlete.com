@@ -20,6 +20,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { messageOf } from "@/components/admin/study/study-api"
+import { TAP } from "@/components/admin/study/WriteUpPanel"
 import { cn } from "@/lib/utils"
 
 /**
@@ -91,6 +92,7 @@ export function InlineText({
     ) : (
       <Input
         {...common}
+        className={TAP}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur()
           if (e.key === "Escape") cancel()
@@ -110,7 +112,7 @@ export function InlineText({
         setEditing(true)
       }}
       className={cn(
-        "group inline-flex max-w-full items-center gap-1.5 rounded-md px-1 -mx-1 text-left hover:bg-surface",
+        "group inline-flex max-w-full items-center gap-1.5 rounded-md px-1 -mx-1 text-left hover:bg-surface max-md:min-h-11",
         className,
       )}
     >
@@ -147,7 +149,12 @@ export function ConfirmDelete({
     <AlertDialog>
       <AlertDialogTrigger asChild>
         {trigger ?? (
-          <Button variant="ghost" size="icon" aria-label={`Delete ${name}`} className="size-8 text-muted-foreground">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`Delete ${name}`}
+            className="size-8 text-muted-foreground max-md:size-11"
+          >
             <Trash2 className="size-4" />
           </Button>
         )}
@@ -158,9 +165,10 @@ export function ConfirmDelete({
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel className={TAP}>Cancel</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
+            className={TAP}
             disabled={busy}
             onClick={async () => {
               setBusy(true)

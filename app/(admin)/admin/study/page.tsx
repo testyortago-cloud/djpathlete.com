@@ -13,6 +13,7 @@ import { courseStatus } from "@/lib/study/course-status"
 import { GENERAL, topicAreaLabel, toTopicViews } from "@/lib/study/topic-view"
 import { createServiceRoleClient } from "@/lib/supabase"
 import { AreaCards } from "@/components/admin/study/AreaCards"
+import { LINK, UNDER } from "@/components/admin/study/AreaPage"
 import { HomeSearch } from "@/components/admin/study/SearchBox"
 import { StudySwitch } from "@/components/admin/study/StudySwitch"
 import { StudyUploader } from "@/components/admin/study/StudyUploader"
@@ -26,6 +27,9 @@ import {
   DataTableHeader,
   DataTableRow,
 } from "@/components/ui/data-table"
+
+/** On a phone what is in these is under the name. */
+const COLUMN = "hidden md:table-cell"
 
 export const metadata = { title: "Study | Admin | DJP Athlete" }
 
@@ -78,15 +82,19 @@ export default async function AdminStudyPage() {
         <DataTable>
           <DataTableHeader>
             <DataTableHead>Course</DataTableHead>
-            <DataTableHead className="hidden md:table-cell">Body areas</DataTableHead>
-            <DataTableHead align="right">Files</DataTableHead>
-            <DataTableHead>Status</DataTableHead>
-            <DataTableHead>Updated</DataTableHead>
+            <DataTableHead className={COLUMN}>Body areas</DataTableHead>
+            <DataTableHead align="right" className={COLUMN}>
+              Files
+            </DataTableHead>
+            <DataTableHead className={COLUMN}>Status</DataTableHead>
+            <DataTableHead className={COLUMN}>Updated</DataTableHead>
           </DataTableHeader>
           <tbody>
             {courses.map((c) => {
               const files = filesByCourse.get(c.id) ?? []
-              const status = courseStatus(files)
+              const { tone, label } = courseStatus(files)
+              const status = <DataTableBadge tone={tone}>{label}</DataTableBadge>
+              const updated = day.format(new Date(c.updated_at))
               const about = areas.filter((a) => a.courses.some(({ id }) => id === c.id))
               const badges = about.map(({ area }) => (
                 <DataTableBadge key={area ?? GENERAL} className="whitespace-nowrap">
@@ -95,21 +103,31 @@ export default async function AdminStudyPage() {
               ))
               return (
                 <DataTableRow key={c.id}>
-                  <DataTableCell>
-                    <Link href={`/admin/study/courses/${c.id}`} className="font-medium text-primary hover:underline">
+                  <DataTableCell className="max-md:wrap-anywhere">
+                    <Link
+                      href={`/admin/study/courses/${c.id}`}
+                      className={`${LINK} font-medium text-primary hover:underline`}
+                    >
                       {c.title}
                     </Link>
                     {c.source && <p className="text-xs text-muted-foreground">{c.source}</p>}
                     <div className="mt-1 flex flex-wrap gap-1 md:hidden">{badges}</div>
+                    <div className={`${UNDER} mt-2`}>
+                      {files.length} {files.length === 1 ? "file" : "files"}
+                      {status}
+                      {updated}
+                    </div>
                   </DataTableCell>
-                  <DataTableCell className="hidden md:table-cell">
+                  <DataTableCell className={COLUMN}>
                     <div className="flex flex-wrap gap-1">{badges}</div>
                   </DataTableCell>
-                  <DataTableCell align="right">{files.length}</DataTableCell>
-                  <DataTableCell>
-                    <DataTableBadge tone={status.tone}>{status.label}</DataTableBadge>
+                  <DataTableCell align="right" className={COLUMN}>
+                    {files.length}
                   </DataTableCell>
-                  <DataTableCell muted>{day.format(new Date(c.updated_at))}</DataTableCell>
+                  <DataTableCell className={COLUMN}>{status}</DataTableCell>
+                  <DataTableCell muted className={COLUMN}>
+                    {updated}
+                  </DataTableCell>
                 </DataTableRow>
               )
             })}

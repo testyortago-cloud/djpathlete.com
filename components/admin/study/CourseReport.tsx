@@ -3,6 +3,7 @@ import { Printer } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ReportBody } from "@/components/admin/study/ReportBody"
 import { SourceLinks } from "@/components/admin/study/SourceLinks"
+import { TAP } from "@/components/admin/study/WriteUpPanel"
 import type { ReportModuleView } from "@/lib/study/report-view"
 
 const anchor = (id: string) => `study-report-${id}`
@@ -16,14 +17,17 @@ export function CourseReport({ courseId, modules }: { courseId: string; modules:
           <ul role="list" className="space-y-1">
             {modules.map((m) => (
               <li key={m.id}>
-                <a href={`#${anchor(m.id)}`} className="underline underline-offset-2 hover:text-primary">
+                <a
+                  href={`#${anchor(m.id)}`}
+                  className="inline-flex min-h-11 items-center underline underline-offset-2 hover:text-primary md:min-h-0"
+                >
                   {m.title}
                 </a>
               </li>
             ))}
           </ul>
         </nav>
-        <Button asChild variant="outline">
+        <Button asChild variant="outline" className={TAP}>
           <a href={`/admin/study/courses/${courseId}/report/print`} target="_blank" rel="noopener">
             <Printer aria-hidden="true" /> Save as PDF
           </a>

@@ -358,7 +358,7 @@ function Answer({ answer, problem = null }: { answer: QuestionView; problem?: st
       {onGapList && (
         <p>
           It is on your{" "}
-          <Link href="/admin/study/gaps" className="underline underline-offset-2 hover:text-primary">
+          <Link href="/admin/study/gaps" className="underline underline-offset-2 hover:text-primary max-md:py-3">
             gap list
           </Link>
           .

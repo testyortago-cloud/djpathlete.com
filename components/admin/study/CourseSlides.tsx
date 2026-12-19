@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { ArrowLeft, ArrowRight, Maximize, Minimize, Printer } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { SourceLinks } from "@/components/admin/study/SourceLinks"
+import { TAP } from "@/components/admin/study/WriteUpPanel"
 import type { OverviewView } from "@/lib/study/overview-view"
 import { toSlideDeck, type Slide } from "@/lib/study/slide-deck"
 import { cn } from "@/lib/utils"
@@ -30,7 +31,7 @@ export function CourseSlides({
     return (
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-muted-foreground">Make the overview first. The slides are made from it.</p>
-        <Button size="sm" onClick={onOpenOverview}>
+        <Button size="sm" className="max-md:h-11" onClick={onOpenOverview}>
           Open the overview
         </Button>
       </div>
@@ -84,7 +85,7 @@ function Deck({
   }, [])
 
   // aria-disabled, not disabled: a disabled button lets go of the keyboard, and the arrow keys would stop at the last slide.
-  const step = "aria-disabled:cursor-default aria-disabled:opacity-50"
+  const step = cn(TAP, "aria-disabled:cursor-default aria-disabled:opacity-50")
   return (
     <div
       ref={deckRef}
@@ -110,7 +111,7 @@ function Deck({
     >
       {/* Above the slide, so the buttons stay put however long the points are. */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
           <Button variant="outline" aria-disabled={at === 0} className={step} onClick={() => go(-1)}>
             <ArrowLeft aria-hidden="true" /> Previous
           </Button>
@@ -125,6 +126,7 @@ function Deck({
           {document.fullscreenEnabled && (
             <Button
               variant="outline"
+              className={TAP}
               onClick={() => {
                 const change = full ? document.exitFullscreen() : deckRef.current?.requestFullscreen()
                 // Refused: nothing changes, and the slides go on working as they are.
@@ -136,7 +138,7 @@ function Deck({
             </Button>
           )}
           {!full && (
-            <Button asChild variant="outline">
+            <Button asChild variant="outline" className={TAP}>
               <a href={printHref} target="_blank" rel="noopener">
                 <Printer aria-hidden="true" /> Save as PDF
               </a>

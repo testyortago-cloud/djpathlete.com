@@ -17,7 +17,7 @@ export function PrintBar({ ready, waiting, hint }: { ready: boolean; waiting: st
       <p role="status" className="text-sm text-muted-foreground">
         {ready ? `If the print box did not open, press the button. ${hint}` : waiting}
       </p>
-      <Button onClick={() => window.print()}>
+      <Button className="h-11 md:h-9" onClick={() => window.print()}>
         <Printer aria-hidden="true" /> Print or save as PDF
       </Button>
     </div>

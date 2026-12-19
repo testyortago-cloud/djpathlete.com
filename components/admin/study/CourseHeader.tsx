@@ -88,7 +88,7 @@ export function CourseHeader({
     <div className="space-y-4">
       <Link
         href="/admin/study"
-        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary"
+        className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground hover:text-primary md:min-h-0"
       >
         <ArrowLeft className="size-4" aria-hidden="true" />
         All courses
@@ -100,7 +100,7 @@ export function CourseHeader({
         </h1>
         <div className="flex flex-wrap gap-2">
           {readableCount > 0 && (
-            <Button size="sm" disabled={reading} onClick={() => void readFiles()}>
+            <Button size="sm" className="max-md:h-11" disabled={reading} onClick={() => void readFiles()}>
               <BookOpenText /> Read files
             </Button>
           )}
@@ -118,7 +118,7 @@ export function CourseHeader({
               router.push("/admin/study")
             }}
             trigger={
-              <Button variant="outline" size="sm">
+              <Button variant="outline" size="sm" className="max-md:h-11">
                 <Trash2 /> Delete course
               </Button>
             }
@@ -159,7 +159,7 @@ export function CourseHeader({
                   disabled={savingAreas}
                   onClick={() => void toggle(a.code)}
                   className={cn(
-                    "rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-60",
+                    "rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-60 max-md:min-h-11",
                     on
                       ? "border-primary bg-primary text-white"
                       : "border-border bg-white text-primary hover:bg-surface",

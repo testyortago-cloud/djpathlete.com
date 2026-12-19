@@ -20,10 +20,10 @@ import { topicAreaLabel, type TopicView } from "@/lib/study/topic-view"
 const ADD_A_COURSE = { href: "/admin/study#add-a-course", name: "Add a course" }
 const ASK = { href: "/admin/study/ask", name: "Ask a question" }
 /** 44 px high on a phone. */
-const LINK = "inline-flex min-h-11 items-center underline-offset-2 md:min-h-0"
+export const LINK = "inline-flex min-h-11 items-center underline-offset-2 md:min-h-0"
 /** What has a column of its own on a computer is under the name on a phone. */
 const COLUMN = "hidden whitespace-nowrap md:table-cell"
-const UNDER = "flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground md:hidden"
+export const UNDER = "flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground md:hidden"
 
 export function AreaPage({
   own: { area, courses, modules, topics, gaps, toStudy },

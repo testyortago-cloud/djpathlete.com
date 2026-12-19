@@ -57,9 +57,10 @@ import {
 import { ConfirmDelete, InlineText } from "@/components/admin/study/inline-controls"
 import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
 import { FILE_NAME, formatSize } from "@/components/admin/study/StudyUploader"
-import { useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
+import { TAP, useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
 import type { StudyFileStatus } from "@/lib/db/study-files"
 import type { StudyFileView as StudyFile } from "@/lib/study/file-view"
+import { cn } from "@/lib/utils"
 
 type Mod = { id: string; title: string }
 type Lesson = { id: string; module_id: string; title: string }
@@ -251,7 +252,7 @@ export function CourseStructure({
               >
                 {(handle) => (
                   <>
-                    <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+                    <div className="flex items-center gap-2 border-b border-border px-4 py-3 max-md:py-1">
                       {handle}
                       <div className="min-w-0 flex-1 font-semibold text-primary">
                         <InlineText
@@ -280,7 +281,7 @@ export function CourseStructure({
                             <Sortable key={l.id} id={l.id} label={l.title} className="rounded-lg border border-border">
                               {(lessonHandle) => (
                                 <>
-                                  <div className="flex items-center gap-2 px-3 py-2">
+                                  <div className="flex items-center gap-2 px-3 py-2 max-md:py-1">
                                     {lessonHandle}
                                     <div className="min-w-0 flex-1 text-sm font-medium text-primary">
                                       <InlineText
@@ -356,7 +357,7 @@ function Sortable({
         <button
           type="button"
           aria-label={`Drag ${label} to reorder`}
-          className="cursor-grab rounded p-1 text-muted-foreground hover:bg-surface active:cursor-grabbing"
+          className="cursor-grab rounded p-1 text-muted-foreground hover:bg-surface active:cursor-grabbing max-md:-ml-3 max-md:p-3.5"
           {...attributes}
           {...listeners}
         >
@@ -411,7 +412,7 @@ function FileRow({
     <li className="flex items-center gap-3 px-4 py-2 text-sm max-sm:flex-wrap">
       <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       {file.status === "ready" ? (
-        <Link href={href} className={`${FILE_NAME} text-primary underline-offset-2 hover:underline`}>
+        <Link href={href} className={`${FILE_NAME} text-primary underline-offset-2 hover:underline max-md:py-3`}>
           {file.original_name}
         </Link>
       ) : (
@@ -427,7 +428,7 @@ function FileRow({
           href={file.source_url}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary"
+          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary max-md:min-h-11"
         >
           <ExternalLink className="size-3.5" aria-hidden="true" /> Open in Loom
         </a>
@@ -438,6 +439,7 @@ function FileRow({
         <Button
           variant="outline"
           size="sm"
+          className="max-md:h-11"
           aria-label={`Try again: ${file.original_name}`}
           disabled={retrying}
           onClick={async () => {
@@ -452,40 +454,47 @@ function FileRow({
           <RotateCcw className="size-4" /> Try again
         </Button>
       )}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" aria-label={`Move ${file.original_name}`} className="text-muted-foreground">
-            <FolderInput className="size-4" /> Move to…
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
-          {modules.map((m) => (
-            <Fragment key={m.id}>
-              <DropdownMenuItem onSelect={() => onMove(m.id, null)}>{m.title}</DropdownMenuItem>
-              {lessons
-                .filter((l) => l.module_id === m.id)
-                .map((l) => (
-                  <DropdownMenuItem
-                    key={l.id}
-                    className="pl-6"
-                    aria-label={`${l.title} in ${m.title}`}
-                    onSelect={() => onMove(m.id, l.id)}
-                  >
-                    {l.title}
-                  </DropdownMenuItem>
-                ))}
-            </Fragment>
-          ))}
-          {modules.length > 0 && <DropdownMenuSeparator />}
-          <DropdownMenuItem onSelect={() => onMove(null, null)}>Not in a module</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <ConfirmDelete
-        name={file.original_name}
-        title="Delete this file?"
-        description="This deletes the file. This can't be undone."
-        onConfirm={onDelete}
-      />
+      <span className="flex items-center gap-3 max-sm:ml-auto">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`Move ${file.original_name}`}
+              className="text-muted-foreground max-md:h-11"
+            >
+              <FolderInput className="size-4" /> Move to…
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto max-md:[&_[role=menuitem]]:min-h-11">
+            {modules.map((m) => (
+              <Fragment key={m.id}>
+                <DropdownMenuItem onSelect={() => onMove(m.id, null)}>{m.title}</DropdownMenuItem>
+                {lessons
+                  .filter((l) => l.module_id === m.id)
+                  .map((l) => (
+                    <DropdownMenuItem
+                      key={l.id}
+                      className="pl-6"
+                      aria-label={`${l.title} in ${m.title}`}
+                      onSelect={() => onMove(m.id, l.id)}
+                    >
+                      {l.title}
+                    </DropdownMenuItem>
+                  ))}
+              </Fragment>
+            ))}
+            {modules.length > 0 && <DropdownMenuSeparator />}
+            <DropdownMenuItem onSelect={() => onMove(null, null)}>Not in a module</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <ConfirmDelete
+          name={file.original_name}
+          title="Delete this file?"
+          description="This deletes the file. This can't be undone."
+          onConfirm={onDelete}
+        />
+      </span>
     </li>
   )
 }
@@ -522,7 +531,13 @@ function PasteTranscript({
 
   return (
     <>
-      <Button variant="outline" size="sm" aria-label={`${label}: ${name}`} onClick={() => setOpen(true)}>
+      <Button
+        variant="outline"
+        size="sm"
+        className="max-md:h-11"
+        aria-label={`${label}: ${name}`}
+        onClick={() => setOpen(true)}
+      >
         <ClipboardPaste className="size-4" /> {label}
       </Button>
       <Dialog open={open} onOpenChange={(o) => !saving && setOpen(o)}>
@@ -540,10 +555,10 @@ function PasteTranscript({
             className="field-sizing-fixed h-[50vh] max-h-[50vh] min-h-0 resize-none overflow-y-auto font-mono text-xs"
           />
           <DialogFooter>
-            <Button variant="outline" disabled={saving} onClick={() => setOpen(false)}>
+            <Button variant="outline" className={TAP} disabled={saving} onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button disabled={saving || !text.trim()} onClick={() => void save()}>
+            <Button className={TAP} disabled={saving || !text.trim()} onClick={() => void save()}>
               Save and read
             </Button>
           </DialogFooter>
@@ -576,14 +591,14 @@ function AddByName({ label, onAdd }: { label: string; onAdd: (title: string) => 
 
   if (!open) {
     return (
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+      <Button variant="outline" size="sm" className="max-md:h-11" onClick={() => setOpen(true)}>
         <Plus /> {label}
       </Button>
     )
   }
   return (
     <form
-      className="flex max-w-md gap-2"
+      className="flex max-w-md gap-2 max-sm:flex-wrap"
       onSubmit={(e) => {
         e.preventDefault()
         void submit()
@@ -591,15 +606,16 @@ function AddByName({ label, onAdd }: { label: string; onAdd: (title: string) => 
     >
       <Input
         autoFocus
+        className={cn(TAP, "max-sm:basis-full")}
         aria-label={`${label}: name`}
         placeholder="Name"
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
-      <Button type="submit" size="sm" disabled={busy || !name.trim()}>
+      <Button type="submit" size="sm" className="max-md:h-11" disabled={busy || !name.trim()}>
         {label}
       </Button>
-      <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>
+      <Button type="button" variant="ghost" size="sm" className="max-md:h-11" onClick={() => setOpen(false)}>
         Cancel
       </Button>
     </form>
