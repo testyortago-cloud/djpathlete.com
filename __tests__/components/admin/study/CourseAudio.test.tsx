@@ -74,6 +74,20 @@ describe("CourseAudio", () => {
     }
   })
 
+  // Something stays in view only as far as the box it is in goes. A box with the chapters ends before the words do.
+  it("on a phone the player, Back and Forward stay in view, also beside the words", () => {
+    show()
+    const stays = el().closest(".sticky")!
+    expect(stays).not.toBeNull()
+    for (const name of ["Back 15 s", "Forward 15 s"]) {
+      expect(stays.contains(screen.getByRole("button", { name }))).toBe(true)
+    }
+    expect(stays.contains(chapters()[0])).toBe(false)
+    let box = stays.parentElement!
+    while (box.classList.contains("contents")) box = box.parentElement!
+    expect(box.contains(screen.getByRole("heading", { name: "Knee" }))).toBe(true)
+  })
+
   it("marks the chapter being spoken, in the list and in the words", () => {
     show()
     playTo(29.9)

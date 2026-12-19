@@ -26,6 +26,16 @@ const whyFailed = (url: string) =>
   )
 
 const BIG = "h-11 px-4"
+/**
+ * On a phone the player and the two buttons he presses most stay in view under the bar at the top, while he scrolls through
+ * the chapters and the words. Not the rest: with the phone on its side it would fill the screen. To stay that long they are
+ * beside the words and not in a box with the chapters: `contents`. From lg up there is that box, and nothing stays.
+ */
+const BOX = "contents lg:flex lg:max-w-3xl lg:flex-wrap lg:items-center lg:gap-x-3 lg:gap-y-4"
+const STAYS =
+  "sticky top-16 z-10 -mx-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-white px-4 py-2 sm:-mx-6 sm:px-6 lg:contents"
+/** What the keyboard goes to stops below what stays. Only while this tab is open: it is on the page with the others too. */
+const BELOW = "@media (width < 64rem) { html:has([role=tabpanel]:not([hidden]) audio) { scroll-padding-top: 12rem } }"
 
 export function CourseAudio({ courseTitle, audio }: { courseTitle: string; audio: AudioBody }) {
   const { url, seconds, chapters } = audio
@@ -77,39 +87,42 @@ export function CourseAudio({ courseTitle, audio }: { courseTitle: string; audio
 
   return (
     <>
-      <div className="max-w-3xl space-y-4">
-        <audio
-          ref={player}
-          controls
-          preload="none"
-          src={url}
-          aria-label={courseTitle}
-          className="w-full"
-          onLoadedMetadata={(e) => {
-            // Loading again puts the speed back to the default one.
-            e.currentTarget.playbackRate = speed
-            if (waiting.current !== null) e.currentTarget.currentTime = waiting.current
-            waiting.current = null
-          }}
-          onTimeUpdate={(e) => {
-            if (waiting.current === null && (time !== null || !e.currentTarget.paused))
-              setTime(e.currentTarget.currentTime)
-          }}
-          onPlaying={() => setProblem(null)}
-          onError={onError}
-        />
-        {problem && (
-          <p role="alert" className="rounded-lg bg-error/10 px-4 py-3">
-            {problem}
-          </p>
-        )}
-        <div className="flex flex-wrap items-center gap-3">
-          <Button variant="outline" className={BIG} onClick={() => skip(-SKIP_SECONDS)}>
+      <style>{BELOW}</style>
+      <div className={BOX}>
+        <div className={STAYS}>
+          <audio
+            ref={player}
+            controls
+            preload="none"
+            src={url}
+            aria-label={courseTitle}
+            className="min-w-0 basis-full sm:flex-1 lg:basis-full"
+            onLoadedMetadata={(e) => {
+              // Loading again puts the speed back to the default one.
+              e.currentTarget.playbackRate = speed
+              if (waiting.current !== null) e.currentTarget.currentTime = waiting.current
+              waiting.current = null
+            }}
+            onTimeUpdate={(e) => {
+              if (waiting.current === null && (time !== null || !e.currentTarget.paused))
+                setTime(e.currentTarget.currentTime)
+            }}
+            onPlaying={() => setProblem(null)}
+            onError={onError}
+          />
+          {problem && (
+            <p role="alert" className="basis-full rounded-lg bg-error/10 px-4 py-3 max-lg:order-last">
+              {problem}
+            </p>
+          )}
+          <Button variant="outline" className={cn(BIG, "max-sm:flex-1")} onClick={() => skip(-SKIP_SECONDS)}>
             <RotateCcw aria-hidden="true" /> Back 15 s
           </Button>
-          <Button variant="outline" className={BIG} onClick={() => skip(SKIP_SECONDS)}>
+          <Button variant="outline" className={cn(BIG, "max-sm:flex-1")} onClick={() => skip(SKIP_SECONDS)}>
             <RotateCw aria-hidden="true" /> Forward 15 s
           </Button>
+        </div>
+        <div className="mt-4 mb-6 flex flex-wrap items-center gap-3 lg:contents">
           <div
             role="group"
             aria-label="Speed"
@@ -146,7 +159,7 @@ export function CourseAudio({ courseTitle, audio }: { courseTitle: string; audio
           </Button>
         </div>
 
-        <nav aria-label="Chapters" className="space-y-2">
+        <nav aria-label="Chapters" className="space-y-2 max-lg:mb-6 lg:basis-full">
           <p className="font-medium">Chapters</p>
           <ol className="space-y-1">
             {chapters.map((c, i) => (
