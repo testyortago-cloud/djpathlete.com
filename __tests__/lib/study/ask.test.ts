@@ -119,7 +119,7 @@ describe("what the writer is told", () => {
     await writeAnswer("When should a runner stop?", passages, new AbortController().signal)
     const told = modelMock.mock.calls[0][0].messages[0].content
     expect(told).toContain(
-      `name the muscle, test, exercise or problem in every line, in the words of the passages it cites. What they do not name stays out of the line, also when the question is about it: a person, a group, a sport or a body part. But when a passage speaks of one group of people, such as patients with one problem or athletes of one sport, every line from it names that group.`,
+      `name the muscle, test, exercise or problem in every line, in the words of the passages it cites. What they do not name stays out of the line, also when the question is about it: a person, a group, a sport or a body part. But when a passage speaks of one group of people, such as patients with one problem or athletes of one sport, every line from it names that group in full. When a passage compares two things, every line about that names both.`,
     )
     expect(told).toContain(
       `A passage that speaks in general, or of a wider group that they belong to, still answers a question about one person or group: when the question is about runners and the passage says "Stop a lunge when it hurts.", the line is "Stop a lunge when it hurts." But when the question asks what is different or special for them, such as whether it is safe, another dose, a limit or an age, only a passage that speaks of them answers it.`,
