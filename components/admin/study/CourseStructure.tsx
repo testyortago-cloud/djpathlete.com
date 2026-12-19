@@ -359,7 +359,7 @@ function Sortable({
         <button
           type="button"
           aria-label={`Drag ${label} to reorder`}
-          className="cursor-grab rounded p-1 text-muted-foreground hover:bg-surface active:cursor-grabbing max-md:-ml-3 max-md:p-3.5"
+          className="cursor-grab touch-none rounded p-1 text-muted-foreground hover:bg-surface active:cursor-grabbing max-md:-ml-3 max-md:p-3.5"
           {...attributes}
           {...listeners}
         >

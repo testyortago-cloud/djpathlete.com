@@ -215,6 +215,13 @@ describe("CourseStructure", () => {
     expect(refresh).toHaveBeenCalled()
   })
 
+  it("a finger on a handle drags the row: without this the phone scrolls the page instead", () => {
+    render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)
+    const handles = screen.getAllByRole("button", { name: /^Drag / })
+    expect(handles).toHaveLength(modules.length + lessons.length)
+    for (const handle of handles) expect(handle.className).toContain("touch-none")
+  })
+
   it("deleting a module says its files move to 'Not in a module', and does it", async () => {
     const calls = stubFetch(() => new Response(null, { status: 204 }))
     render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)
