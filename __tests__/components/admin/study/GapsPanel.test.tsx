@@ -20,7 +20,7 @@ const router = { refresh, push }
 vi.mock("next/navigation", () => ({ useRouter: () => router }))
 
 import { GapsPanel } from "@/components/admin/study/GapsPanel"
-import { keptOutline } from "@/lib/study/outline-handover"
+import { keepOutline, keptOutline } from "@/lib/study/outline-handover"
 import type { GapView } from "@/lib/study/question-view"
 import { withKeyboard } from "./keyboard"
 
@@ -399,7 +399,12 @@ describe("draft a post", () => {
 
   describe("when he has gone to another page in the meantime", () => {
     const assign = vi.fn()
-    beforeEach(() => vi.stubGlobal("location", { assign }))
+    const confirm = vi.fn()
+    const isOn = (pathname: string) => vi.stubGlobal("location", { assign, pathname })
+    beforeEach(() => {
+      isOn("/admin/study/topics")
+      vi.stubGlobal("confirm", confirm.mockReset())
+    })
     const leaveAndGet = async (prompt: string) => {
       const answer = held()
       const page = show([OPEN])
@@ -445,6 +450,51 @@ describe("draft a post", () => {
       first!.action.onClick()
       expect(keptOutline()).toBe("The first")
       expect(assign.mock.calls).toEqual([[BLOG_WRITER]])
+    })
+
+    describe("to the blog writer, where opening it takes away what he is working on", () => {
+      const POSTS = ["/admin/blog/new", "/admin/blog/p1/edit"]
+      const QUESTION = "This closes the post you have open, and what you did not save is lost. Open the new outline?"
+
+      it.each(POSTS)("asks first, and opens it on yes: %s", async (pathname) => {
+        const [, options] = await leaveAndGet("The first")
+        keepOutline("The second")
+        isOn(pathname)
+        confirm.mockReturnValue(true)
+        options!.action.onClick()
+        expect(confirm.mock.calls).toEqual([[QUESTION]])
+        expect(keptOutline()).toBe("The first")
+        expect(assign.mock.calls).toEqual([[BLOG_WRITER]])
+      })
+
+      it.each(POSTS)("on no everything stays, also the message with its outline: %s", async (pathname) => {
+        const [, options] = await leaveAndGet("The first")
+        keepOutline("The second")
+        isOn(pathname)
+        confirm.mockReturnValue(false)
+        const preventDefault = vi.fn()
+        options!.action.onClick({ preventDefault })
+        expect(confirm).toHaveBeenCalledTimes(1)
+        expect(keptOutline()).toBe("The second")
+        expect(assign).not.toHaveBeenCalled()
+        expect(toast.error).not.toHaveBeenCalled()
+        // Else Sonner takes the message away, and the outline with it.
+        expect(preventDefault).toHaveBeenCalledTimes(1)
+
+        confirm.mockReturnValue(true)
+        options!.action.onClick()
+        expect(keptOutline()).toBe("The first")
+        expect(assign.mock.calls).toEqual([[BLOG_WRITER]])
+      })
+
+      it.each(["/admin/study/gaps", "/admin/blog"])("asks nothing on another page: %s", async (pathname) => {
+        const [, options] = await leaveAndGet(PROMPT)
+        isOn(pathname)
+        options!.action.onClick()
+        expect(confirm).not.toHaveBeenCalled()
+        expect(keptOutline()).toBe(PROMPT)
+        expect(assign.mock.calls).toEqual([[BLOG_WRITER]])
+      })
     })
 
     it("says so when the browser does not keep it, opens no empty blog writer, and lets him press Open again", async () => {

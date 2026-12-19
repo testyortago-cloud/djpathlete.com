@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils"
 const LIST_CHANGED = "This list has changed. Here is the new one."
 const NOT_KEPT =
   "Your browser did not keep the outline, so it cannot be opened. Let this site store data, then press Draft a post again."
+const CLOSES_POST = "This closes the post you have open, and what you did not save is lost. Open the new outline?"
 /** Sonner's own buttons are 24 px high. */
 const TOAST_TAP = "max-md:h-11! max-md:px-4!"
 
@@ -153,11 +154,14 @@ function offerToOpen(outline: string) {
     action: {
       label: "Open",
       onClick: (event) => {
-        // Not push: with the blog writer open already that would change nothing.
-        if (keepOutline(outline)) return location.assign(BLOG_WRITER_WITH_OUTLINE)
+        // In the blog writer there may be a post or another outline that he is working on.
+        if (!location.pathname.startsWith("/admin/blog/") || window.confirm(CLOSES_POST)) {
+          // Not push: with the blog writer open already that would change nothing.
+          if (keepOutline(outline)) return location.assign(BLOG_WRITER_WITH_OUTLINE)
+          toast.error(NOT_KEPT)
+        }
         // The message stays, and the outline with it.
         event.preventDefault()
-        toast.error(NOT_KEPT)
       },
     },
     cancel: { label: "Close", onClick: () => {} },
