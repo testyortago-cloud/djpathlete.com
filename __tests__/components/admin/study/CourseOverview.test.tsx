@@ -13,6 +13,7 @@ import type { AudioView } from "@/lib/study/audio-view"
 import type { OverviewChange } from "@/lib/study/overview-changes"
 import type { OverviewView } from "@/lib/study/overview-view"
 import type { ReportView } from "@/lib/study/report-view"
+import { THERE, cutConnection } from "./connection"
 
 const URL = "/api/admin/study/courses/c1/generate"
 const line = (text: string, label = "a.pdf, page 4", href: string | null = "/files/f1?page=4") => ({
@@ -45,6 +46,7 @@ function stubFetch(cost: object, postReply: Response = new Response("{}")) {
   const calls: { method: string; url: string; body: unknown }[] = []
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET"
+    if (method === "OPTIONS") return THERE()
     calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined })
     return method === "GET" ? new Response(JSON.stringify(cost)) : postReply.clone()
   })
@@ -117,8 +119,23 @@ describe("CourseOverview", () => {
     await screen.findByText("This will cost up to about $0.08.")
     press("Make overview", within(screen.getByRole("dialog")))
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("Already being written."))
-    expect(refresh).toHaveBeenCalled()
+    await waitFor(() => expect(refresh).toHaveBeenCalled())
     expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  // A refresh that cannot reach the server takes the whole page away, and the browser's error page comes instead.
+  it("when nothing arrives it says so and leaves the page", async () => {
+    stubFetch(COST)
+    show(null)
+    press("Make overview")
+    await screen.findByText("This will cost up to about $0.08.")
+    const looked = cutConnection()
+    press("Make overview", within(screen.getByRole("dialog")))
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    expect(refresh).not.toHaveBeenCalled()
+    await looked()
+    expect(refresh).not.toHaveBeenCalled()
+    expect(screen.getByRole("button", { name: "Make overview" })).toBeTruthy()
   })
 
   it("a cost that went up stays in the dialog, shown afresh, and needs another press", async () => {
@@ -141,15 +158,16 @@ describe("CourseOverview", () => {
     expect(calls[2].body).toMatchObject({ shownUsd: 0.2 })
   })
 
-  it("while writing: says so and refreshes every 5 s, then stops", () => {
+  it("while writing: says so and refreshes every 5 s, then stops", async () => {
     vi.useFakeTimers()
+    stubFetch(COST)
     const { rerender } = show(view({ state: "writing", finished: null }))
     expect(screen.getByRole("status").textContent).toBe("Writing the overview. This takes a few minutes.")
     expect(screen.queryByRole("button")).toBeNull()
-    act(() => void vi.advanceTimersByTime(10_000))
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
     expect(refresh).toHaveBeenCalledTimes(2)
     rerender(<CourseOverview {...BASE} overview={view()} changes={[]} report={null} reportChanges={[]} />)
-    act(() => void vi.advanceTimersByTime(10_000))
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
     expect(refresh).toHaveBeenCalledTimes(2)
   })
 
@@ -364,11 +382,12 @@ describe("the switch", () => {
     expect(screen.queryByRole("alert")).toBeNull()
   })
 
-  it("keeps refreshing while it is being written, whichever tab is open", () => {
+  it("keeps refreshing while it is being written, whichever tab is open", async () => {
     vi.useFakeTimers()
+    stubFetch(COST)
     show(view({ state: "writing", finished: null }))
     open("Slides")
-    act(() => void vi.advanceTimersByTime(5_000))
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 })
@@ -481,11 +500,12 @@ describe("the Report tab", () => {
     ])
   })
 
-  it("while writing: says so, and the page refreshes", () => {
+  it("while writing: says so, and the page refreshes", async () => {
     vi.useFakeTimers()
+    stubFetch(COST)
     showReport(reportView({ state: "writing", finished: null }))
     expect(screen.getByRole("status").textContent).toMatch(/^Writing the report\./)
-    act(() => void vi.advanceTimersByTime(5_000))
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 
@@ -568,14 +588,15 @@ describe("the Listen tab", () => {
     ])
   })
 
-  it("while it is made: says so, the page refreshes, and the old one still plays", () => {
+  it("while it is made: says so, the page refreshes, and the old one still plays", async () => {
     vi.useFakeTimers()
+    stubFetch(COST)
     render(page(audio({ state: "writing" }, true)))
     open("Listen")
     expect(screen.getByRole("status").textContent).toMatch(/^Making the audio\./)
     expect(document.querySelector("audio")).toBeTruthy()
     expect(screen.queryByText(NOTICE)).toBeNull()
-    act(() => void vi.advanceTimersByTime(5_000))
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 

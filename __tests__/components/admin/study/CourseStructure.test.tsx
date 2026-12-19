@@ -30,6 +30,7 @@ import { CourseHeader } from "@/components/admin/study/CourseHeader"
 import type { StudyFile } from "@/lib/db/study-files"
 import type { StudyCourse } from "@/lib/db/study-courses"
 import type { StudyBodyArea } from "@/lib/study/body-areas"
+import { THERE, cutConnection } from "./connection"
 
 const C = "00000000-0000-0000-0000-0000000000c1"
 const M1 = "00000000-0000-0000-0000-0000000000a1"
@@ -86,6 +87,7 @@ function stubFetch(handler: (method: string, url: string, body: unknown) => Resp
     vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET"
       const body = init?.body ? JSON.parse(String(init.body)) : undefined
+      if (method === "OPTIONS") return THERE()
       calls.push({ method, url, body })
       return handler(method, url, body) ?? new Response(JSON.stringify({}), { status: 200 })
     }),
@@ -542,9 +544,9 @@ describe("Reading files", () => {
     const reading = [f("a", "a.pdf", null, null, { status: "processing" })]
     const { rerender } = render(<CourseStructure courseId={C} modules={[]} lessons={[]} files={reading} />)
     expect(refresh).not.toHaveBeenCalled()
-    act(() => vi.advanceTimersByTime(5000))
+    await act(() => vi.advanceTimersByTimeAsync(5000))
     expect(refresh).toHaveBeenCalledTimes(1)
-    act(() => vi.advanceTimersByTime(5000))
+    await act(() => vi.advanceTimersByTimeAsync(5000))
     expect(refresh).toHaveBeenCalledTimes(2)
     rerender(
       <CourseStructure
@@ -554,14 +556,25 @@ describe("Reading files", () => {
         files={[f("a", "a.pdf", null, null, { status: "ready" })]}
       />,
     )
-    act(() => vi.advanceTimersByTime(20000))
+    await act(() => vi.advanceTimersByTimeAsync(20000))
     expect(refresh).toHaveBeenCalledTimes(2)
   })
 
-  it("does not refresh when nothing is being read", () => {
+  // A refresh that cannot reach the server takes the whole page away, and the browser's error page comes instead.
+  it("without a connection it does not, so that what he types stays", async () => {
+    vi.useFakeTimers()
+    cutConnection()
+    const reading = [f("a", "a.pdf", null, null, { status: "processing" })]
+    render(<CourseStructure courseId={C} modules={[]} lessons={[]} files={reading} />)
+    await act(() => vi.advanceTimersByTimeAsync(20000))
+    expect(fetch).toHaveBeenCalledTimes(4)
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it("does not refresh when nothing is being read", async () => {
     vi.useFakeTimers()
     render(<CourseStructure courseId={C} modules={[]} lessons={[]} files={[f("a", "a.pdf", null, null)]} />)
-    act(() => vi.advanceTimersByTime(20000))
+    await act(() => vi.advanceTimersByTimeAsync(20000))
     expect(refresh).not.toHaveBeenCalled()
   })
 })

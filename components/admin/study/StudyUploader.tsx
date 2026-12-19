@@ -13,7 +13,13 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { uploadToSignedUrl } from "@/lib/firebase-client-upload"
-import { STUDY_API as BASE, studyApi as api, messageOf, statusOf } from "@/components/admin/study/study-api"
+import {
+  STUDY_API as BASE,
+  studyApi as api,
+  messageOf,
+  refreshPage,
+  statusOf,
+} from "@/components/admin/study/study-api"
 import { classifyStudyFile } from "@/lib/study/file-kinds"
 import { readVideoSeconds, retryWhileDown, uploadResumable } from "@/lib/study/video-upload"
 import { isLoomUrl, parseWebloc, planStudyUpload, type PlannedItem } from "@/lib/study/folder-map"
@@ -328,7 +334,7 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
     )
     for (const [ci, n] of done) toast.success(`${plural(n, "file")} added to ${courseTitles.current[ci]}`)
     setRunning(false)
-    router.refresh()
+    void refreshPage(router)
   }
 
   async function retry(key: string) {
@@ -336,7 +342,7 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
     setRunning(true)
     if (await runTask(t)) toast.success(`1 file added to ${courseTitles.current[t.course]}`)
     setRunning(false)
-    router.refresh()
+    void refreshPage(router)
   }
 
   function startOver() {

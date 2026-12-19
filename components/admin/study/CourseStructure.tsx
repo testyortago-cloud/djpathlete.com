@@ -2,7 +2,7 @@
 
 // components/admin/study/CourseStructure.tsx — a course's modules, their lessons and files, and the files that sit
 // outside any module. Drag (or keyboard) to reorder modules and lessons; rename in place; move or delete a file.
-import { Fragment, useEffect, useState, type ReactNode } from "react"
+import { Fragment, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -57,6 +57,7 @@ import {
 import { ConfirmDelete, InlineText } from "@/components/admin/study/inline-controls"
 import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
 import { formatSize } from "@/components/admin/study/StudyUploader"
+import { useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
 import type { StudyFileStatus } from "@/lib/db/study-files"
 import type { StudyFileView as StudyFile } from "@/lib/study/file-view"
 
@@ -103,12 +104,7 @@ export function CourseStructure({
   }
 
   // While anything is being read, pull fresh statuses every 5 s; stop as soon as nothing is.
-  const anyReading = files.some((f) => f.status === "processing")
-  useEffect(() => {
-    if (!anyReading) return
-    const timer = setInterval(() => router.refresh(), 5000)
-    return () => clearInterval(timer)
-  }, [anyReading, router])
+  useRefreshWhile(files.some((f) => f.status === "processing"))
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),

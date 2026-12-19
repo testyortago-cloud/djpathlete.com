@@ -19,6 +19,7 @@ const refresh = vi.fn()
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }))
 
 import { StudyUploader } from "@/components/admin/study/StudyUploader"
+import { THERE, cutConnection } from "./connection"
 
 function file(path: string, bytes = 10) {
   const f = new File([new Uint8Array(bytes)], path.split("/").pop()!, { type: "application/pdf" })
@@ -35,6 +36,7 @@ function stubFetch(opts: { failUploadUrlFor?: string; confirmStatus?: number; re
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET"
+      if (method === "OPTIONS") return THERE()
       calls.push(`${method} ${url}`)
       const body = init?.body ? JSON.parse(String(init.body)) : {}
       bodies.push({ url, ...body })
@@ -131,7 +133,7 @@ describe("StudyUploader", () => {
     expect(sent.module_id).toMatch(/^m\d+$/)
     expect(sent).not.toHaveProperty("lesson_id")
     expect(uploadToSignedUrl).toHaveBeenCalledTimes(1)
-    expect(refresh).toHaveBeenCalled()
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
   })
 
   it("a failing file does not stop the others, and can be retried alone", async () => {
@@ -151,6 +153,31 @@ describe("StudyUploader", () => {
     await waitFor(() => expect(calls.length).toBeGreaterThan(before))
     // Only that one file is redone: no new course or module.
     expect(calls.slice(before).every((c) => c.includes("/files/"))).toBe(true)
+  })
+
+  // A refresh that cannot reach the server takes the whole page away, and the browser's error page comes instead.
+  it("without a connection the failed files stay on the page, each with Try again, until it is back", async () => {
+    render(<StudyUploader />)
+    pick([file("Course/Week 1/a.pdf"), file("Course/Week 1/b.pdf")])
+    await screen.findByText("Week 1")
+    tick()
+    const looked = cutConnection()
+    fireEvent.click(uploadButton())
+    await waitFor(() => expect(screen.getAllByText(/^Failed/)).toHaveLength(2))
+    await screen.findByRole("button", { name: "Add another course" })
+    expect(refresh).not.toHaveBeenCalled()
+    await looked()
+    const again = () => screen.getAllByRole("button", { name: "Try again" })
+    fireEvent.click(again()[0])
+    await looked(2)
+    expect(refresh).not.toHaveBeenCalled()
+    expect(again()).toHaveLength(2)
+
+    stubFetch()
+    fireEvent.click(again()[0])
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("1 file added to Course"))
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+    expect(again()).toHaveLength(1)
   })
 
   it("deletes the half-made file when the confirm fails, so a retry leaves no stuck row", async () => {

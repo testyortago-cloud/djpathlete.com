@@ -1,0 +1,127 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import { act, renderHook } from "@testing-library/react"
+
+const refresh = vi.fn()
+const router = { refresh }
+vi.mock("next/navigation", () => ({ useRouter: () => router }))
+
+import { refreshPage } from "@/components/admin/study/study-api"
+import { useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
+import { THERE } from "./connection"
+
+// A refresh that cannot reach the server takes the whole page away, and the browser's error page comes instead.
+const GONE: [string, () => Response][] = [
+  [
+    "no answer",
+    () => {
+      throw new TypeError("Failed to fetch")
+    },
+  ],
+  ["an answer that the server is not there", () => new Response(null, { status: 502 })],
+]
+/** The looks that wait for their answer, when the server takes its time. */
+let waiting: (() => void)[]
+let looks: { url: string; method?: string }[]
+const server = (says: () => Response, slow = false) =>
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    looks.push({ url, method: init?.method })
+    if (slow) await new Promise<void>((r) => waiting.push(r))
+    return says()
+  })
+
+beforeEach(() => {
+  refresh.mockReset()
+  looks = []
+  waiting = []
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe("refreshPage", () => {
+  it.each(GONE)("with %s it leaves the page as it is", async (_what, says) => {
+    server(says)
+    await refreshPage(router)
+    expect(looks).toEqual([{ url: "/api/admin/study/ask", method: "OPTIONS" }])
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it("draws the page again once the server has answered, not before", async () => {
+    server(THERE, true)
+    const done = refreshPage(router)
+    expect(looks).toHaveLength(1)
+    expect(refresh).not.toHaveBeenCalled()
+    waiting.forEach((answer) => answer())
+    await done
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("useRefreshWhile: every 5 s while something is being written or read", () => {
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  const start = (writing = true) =>
+    renderHook((props: { writing: boolean }) => useRefreshWhile(props.writing), { initialProps: { writing } })
+  beforeEach(() => void vi.useFakeTimers())
+
+  it("refreshes, and stops when it has been written", async () => {
+    server(THERE)
+    const page = start()
+    await pass(4_999)
+    expect(refresh).not.toHaveBeenCalled()
+    await pass(1)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    await pass(5_000)
+    expect(refresh).toHaveBeenCalledTimes(2)
+    page.rerender({ writing: false })
+    await pass(20_000)
+    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(looks).toHaveLength(2)
+  })
+
+  it("asks nothing when nothing is being written", async () => {
+    server(THERE)
+    start(false)
+    await pass(20_000)
+    expect(looks).toEqual([])
+  })
+
+  it.each(GONE)("with %s it leaves the page, keeps looking, and goes on when the server is back", async (_w, says) => {
+    server(says)
+    start()
+    await pass(15_000)
+    expect(looks).toHaveLength(3)
+    expect(refresh).not.toHaveBeenCalled()
+    server(THERE)
+    await pass(5_000)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not look again while a look is on its way", async () => {
+    server(THERE, true)
+    start()
+    await pass(17_000)
+    expect(looks).toHaveLength(1)
+    waiting[0]()
+    await pass(0)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    await pass(3_000)
+    expect(looks).toHaveLength(2)
+  })
+
+  it.each([
+    ["he has left the page", (page: ReturnType<typeof start>) => page.unmount()],
+    ["it has been written", (page: ReturnType<typeof start>) => page.rerender({ writing: false })],
+  ])("draws nothing when the answer comes after %s", async (_when, ends) => {
+    server(THERE, true)
+    const page = start()
+    await pass(5_000)
+    expect(looks).toHaveLength(1)
+    ends(page)
+    waiting[0]()
+    await pass(20_000)
+    expect(refresh).not.toHaveBeenCalled()
+    expect(looks).toHaveLength(1)
+  })
+})

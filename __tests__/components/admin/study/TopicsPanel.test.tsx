@@ -15,6 +15,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }))
 
 import { TopicsPanel } from "@/components/admin/study/TopicsPanel"
 import type { TopicView } from "@/lib/study/topic-view"
+import { THERE, cutConnection } from "./connection"
 
 const API = "/api/admin/study/topics"
 const base = { typed: false, courses: ["Shoulder rehab"], page: "none" as const, outOfDate: false }
@@ -26,6 +27,7 @@ function stubFetch(replies: Record<string, () => Response>) {
   const calls: { method: string; url: string; body: unknown }[] = []
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET"
+    if (method === "OPTIONS") return THERE()
     calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined })
     return (replies[method] ?? (() => new Response("{}")))()
   })
@@ -106,10 +108,11 @@ describe("how each page stands", () => {
     expect(screen.getByRole("link", { name: "ACL tear" }).getAttribute("href")).toBe("/admin/study/topics/t1")
   })
 
-  it("refreshes while one is being written", () => {
+  it("refreshes while one is being written", async () => {
     vi.useFakeTimers()
+    stubFetch({})
     show([{ ...KEPT, page: "writing" }])
-    act(() => void vi.advanceTimersByTime(5000))
+    await act(() => vi.advanceTimersByTimeAsync(5000))
     expect(refresh).toHaveBeenCalledTimes(1)
     vi.useRealTimers()
   })
@@ -208,7 +211,22 @@ describe("suggesting", () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("1 new topic suggested"))
     expect(calls[1]).toEqual({ method: "POST", url: `${API}/suggest`, body: { confirm: true, shownUsd: 0.02 } })
     expect(screen.queryByRole("dialog")).toBeNull()
-    expect(refresh).toHaveBeenCalled()
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+  })
+
+  // A refresh that cannot reach the server takes the whole page away, and the browser's error page comes instead.
+  it("when nothing arrives it says so and leaves the page", async () => {
+    stubFetch({ GET: cost })
+    show([SUGGESTED])
+    press("Suggest topics")
+    const box = within(screen.getByRole("dialog"))
+    await box.findByText("This will cost up to about $0.02.")
+    const looked = cutConnection()
+    press("Suggest topics", box)
+    expect(await screen.findByRole("alert")).toBeTruthy()
+    expect(refresh).not.toHaveBeenCalled()
+    await looked()
+    expect(refresh).not.toHaveBeenCalled()
   })
 
   it.each([

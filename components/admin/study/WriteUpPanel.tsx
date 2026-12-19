@@ -10,7 +10,7 @@ import { RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { CostDialog } from "@/components/admin/study/CostDialog"
 import { leftOutNote, unreadNote } from "@/components/admin/study/write-up-words"
-import { STUDY_API } from "@/components/admin/study/study-api"
+import { STUDY_API, refreshPage } from "@/components/admin/study/study-api"
 import type { WriteUpKind } from "@/lib/db/study-outputs"
 import type { OverviewChange } from "@/lib/study/overview-changes"
 import type { Made, WriteUpView } from "@/lib/study/overview-view"
@@ -18,13 +18,23 @@ import type { Made, WriteUpView } from "@/lib/study/overview-view"
 export const isOutOfDate = (view: WriteUpView<Made>, changed: boolean) =>
   view.finished !== null && view.state !== "writing" && changed
 
-/** The same refresh as file reading: every 5 s while one is being written, then it stops. */
+/** Every 5 s while one is being written, or a file is being read, then it stops. */
 export function useRefreshWhile(writing: boolean) {
   const router = useRouter()
   useEffect(() => {
     if (!writing) return
-    const timer = setInterval(() => router.refresh(), 5000)
-    return () => clearInterval(timer)
+    let looking = false
+    let over = false
+    const timer = setInterval(async () => {
+      if (looking) return
+      looking = true
+      await refreshPage(router, () => !over)
+      looking = false
+    }, 5000)
+    return () => {
+      over = true
+      clearInterval(timer)
+    }
   }, [writing, router])
 }
 
@@ -119,7 +129,7 @@ export function WriteUpPanel<F extends Made>({
             setAsking(false)
             // Refused or not, the page shows how it stands now: already being written, which starts the 5 s refresh, or
             // why it could not start.
-            router.refresh()
+            void refreshPage(router)
           }}
         />
       )}

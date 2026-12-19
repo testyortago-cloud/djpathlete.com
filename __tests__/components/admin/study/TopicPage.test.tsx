@@ -11,6 +11,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }))
 import { CourseTopics } from "@/components/admin/study/CourseTopics"
 import { TopicPage } from "@/components/admin/study/TopicPage"
 import type { TopicCourse, TopicPageView } from "@/lib/study/topic-page"
+import { THERE, cutConnection } from "./connection"
 
 const API = "/api/admin/study/topics/t1"
 const MADE = "2026-12-18T10:05:00+00:00"
@@ -62,6 +63,7 @@ function stubFetch(reply: (method: string) => Response) {
   const calls: { method: string; url: string; body: unknown }[] = []
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET"
+    if (method === "OPTIONS") return THERE()
     calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined })
     return reply(method)
   })
@@ -161,14 +163,15 @@ describe("making the page", () => {
     ])
   })
 
-  it("while it is made again the old page and its check stay, and the page refreshes", () => {
+  it("while it is made again the old page and its check stay, and the page refreshes", async () => {
     vi.useFakeTimers()
+    stubFetch(THERE)
     show(view({ checked: { on: "18 December 2026", by: "you" } }, { state: "writing" }), true)
     expect(screen.getByRole("status").textContent).toContain("Writing this page.")
     expect(screen.getByText("One says.")).toBeTruthy()
     expect(screen.getByText("Checked by you on 18 December 2026")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
-    act(() => void vi.advanceTimersByTime(5000))
+    await act(() => vi.advanceTimersByTimeAsync(5000))
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 
@@ -219,7 +222,22 @@ describe("the check", () => {
     show(view())
     press("Mark as checked")
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("Made again."))
-    expect(refresh).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+  })
+
+  // A refresh that cannot reach the server takes the whole page away, and the browser's error page comes instead.
+  it.each([
+    ["Mark as checked", view()],
+    ["Undo", view({ checked: { on: "18 December 2026", by: "you" } })],
+  ])("when nothing arrives %s says so and leaves the page", async (name, shown) => {
+    const looked = cutConnection()
+    show(shown)
+    press(name)
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    expect(refresh).not.toHaveBeenCalled()
+    await looked()
+    expect(refresh).not.toHaveBeenCalled()
+    expect(screen.getByRole("button", { name })).toHaveProperty("disabled", false)
   })
 })
 

@@ -38,3 +38,11 @@ export async function serverAnswers(): Promise<boolean> {
     return false
   }
 }
+
+/**
+ * The refresh for where no answer may have come before it, or where nobody pressed anything. Without a connection the
+ * page stays as it is. `wanted` is asked once the server has answered.
+ */
+export async function refreshPage(router: { refresh: () => void }, wanted = () => true) {
+  if ((await serverAnswers()) && wanted()) router.refresh()
+}
