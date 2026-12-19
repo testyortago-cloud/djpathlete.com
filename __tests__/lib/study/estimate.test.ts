@@ -7,6 +7,7 @@ import {
   MOST_ANSWER_LINES,
   MOST_PASSAGE_TOKENS,
   MOST_QUESTION_PASSAGES,
+  outlineCost,
   PRICES_PER_MILLION,
   QUESTION_USD,
   questionCost,
@@ -55,6 +56,18 @@ describe("what one question is said to cost", () => {
   it("is above the dearest real one", () => {
     // 19 December 2026.
     expect(QUESTION_USD).toBeGreaterThan(0.024008)
+  })
+})
+
+describe("what the outline of a post is said to cost", () => {
+  it("matches a worked example: the most passages there can be, at their longest, read twice", () => {
+    // One try: 24 passages x 1,100 + 1,200 = 27,600 tokens x $0.1/M, and 1,000 written x $0.5/M = 0.00326
+    expect(outlineCost(24)).toBeCloseTo(0.00652, 10)
+    expect(outlineCost(25)).toBeCloseTo(outlineCost(24) + 0.00022, 10)
+  })
+
+  it("is under a cent, in the words the page shows", () => {
+    expect(costLabel(outlineCost(MOST_QUESTION_PASSAGES))).toBe("less than $0.01")
   })
 })
 

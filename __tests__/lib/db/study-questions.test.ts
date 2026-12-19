@@ -16,8 +16,10 @@ vi.mock("@/lib/supabase", () => ({
 
 import {
   countOpenStudyGaps,
+  getStudyGapQuestion,
   listStudyGaps,
   listStudyQuestions,
+  markStudyGapDrafted,
   recordStudyGap,
   saveStudyQuestion,
   setStudyGapStatus,
@@ -127,6 +129,27 @@ it("answers null when no row fits the change", async () => {
   expect(await setStudyGapStatus(BIZ, "g1", "open")).toBeNull()
 })
 
+it("reads the question of a gap of its business that is left to study or has a post started", async () => {
+  reply = { data: { question: "How long?" }, error: null }
+  expect(await getStudyGapQuestion(BIZ, "g1")).toBe("How long?")
+  expect(queries.map((q) => q.table)).toEqual(["study_questions"])
+  expectAllScoped(queries, BIZ)
+  expect(firstArg(queries[0], "select")).toBe("question")
+  expect(hasOp(queries[0], "eq", "id", "g1")).toBe(true)
+  expect(hasOp(queries[0], "in", "gap_status", ["open", "drafted"])).toBe(true)
+  reply = { data: null, error: null }
+  expect(await getStudyGapQuestion(BIZ, "g1")).toBeNull()
+})
+
+it("marks such a gap as having a post started, also one that has it already, and never a dismissed one", async () => {
+  await markStudyGapDrafted(BIZ, "g1")
+  expect(queries.map((q) => q.table)).toEqual(["study_questions"])
+  expectAllScoped(queries, BIZ)
+  expect(firstArg(queries[0], "update")).toEqual({ gap_status: "drafted" })
+  expect(hasOp(queries[0], "eq", "id", "g1")).toBe(true)
+  expect(hasOp(queries[0], "in", "gap_status", ["open", "drafted"])).toBe(true)
+})
+
 it("throws when one fails", async () => {
   reply = { data: null, error: { code: "23514", message: "nope" } }
   rpc.mockResolvedValue(reply)
@@ -136,4 +159,6 @@ it("throws when one fails", async () => {
   await expect(listStudyGaps(BIZ)).rejects.toThrow("listStudyGaps failed (23514): nope")
   await expect(countOpenStudyGaps(BIZ)).rejects.toThrow("countOpenStudyGaps failed (23514): nope")
   await expect(setStudyGapStatus(BIZ, "g1", "open")).rejects.toThrow("setStudyGapStatus failed (23514): nope")
+  await expect(getStudyGapQuestion(BIZ, "g1")).rejects.toThrow("getStudyGapQuestion failed (23514): nope")
+  await expect(markStudyGapDrafted(BIZ, "g1")).rejects.toThrow("markStudyGapDrafted failed (23514): nope")
 })

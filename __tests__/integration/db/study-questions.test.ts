@@ -10,8 +10,10 @@ import { describe, it, expect, afterEach } from "vitest"
 import { createServiceRoleClient } from "@/lib/supabase"
 import {
   countOpenStudyGaps,
+  getStudyGapQuestion,
   listStudyGaps,
   listStudyQuestions,
+  markStudyGapDrafted,
   recordStudyGap,
   saveStudyQuestion,
   setStudyGapStatus,
@@ -132,6 +134,22 @@ describe("the list of gaps (dev clone)", () => {
     const before = await rowOf(id)
     expect(await setStudyGapStatus(BIZ_A, id, to)).toEqual(may ? { id } : null)
     expect(await rowOf(id)).toEqual({ ...before, gap_status: may ? to : from })
+  })
+
+  it.each([
+    ["open", true],
+    ["drafted", true],
+    ["dismissed", false],
+  ])("an outline can be written for one that is %s: %j, and only in its own business", async (from, may) => {
+    const { id } = await recordStudyGap(BIZ_A, asked("one"), at(0))
+    await setTo(id, from)
+    const before = await rowOf(id)
+    expect(await getStudyGapQuestion(BIZ_B, id)).toBeNull()
+    await markStudyGapDrafted(BIZ_B, id)
+    expect(await rowOf(id)).toEqual(before)
+    expect(await getStudyGapQuestion(BIZ_A, id)).toBe(may ? `${PROBE} one` : null)
+    await markStudyGapDrafted(BIZ_A, id)
+    expect(await rowOf(id)).toEqual({ ...before, gap_status: may ? "drafted" : from })
   })
 
   it("never changes another business's gap, nor a question that is no gap", async () => {

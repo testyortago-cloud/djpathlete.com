@@ -74,6 +74,17 @@ describe("the Gaps page", () => {
     expect(canAccessPath(STAFF_NO_STUDY.user as never, "/admin/study/gaps")).toBe(false)
   })
 
+  it.each([
+    ["the admin", ADMIN, 3],
+    ["staff who may open the blog", { user: { ...STAFF_STUDY.user, permissions: { study: true, blog: true } } }, 3],
+    ["staff who may not", STAFF_STUDY, 0],
+  ])("has the button for a post on every row to study for %s: %#", async (_who, session, buttons) => {
+    answer(auth, session)
+    render(await GapsPage())
+    expect(screen.getAllByText("Dismiss")).toHaveLength(3)
+    expect(screen.queryAllByText("Draft a post")).toHaveLength(buttons)
+  })
+
   it("reads only this business, and says what the page is for", async () => {
     render(await GapsPage())
     expect(listStudyGaps).toHaveBeenCalledExactlyOnceWith(BIZ)

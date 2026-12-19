@@ -1,5 +1,6 @@
 // app/(admin)/admin/study/gaps/page.tsx — the questions the courses do not answer, as a list to study next.
 import { requirePermission } from "@/lib/permissions/guard"
+import { canAccessPath } from "@/lib/permissions/registry"
 import { resolveAdminTenant } from "@/lib/tenancy/resolve"
 import { listStudyGaps } from "@/lib/db/study-questions"
 import { GapsPanel } from "@/components/admin/study/GapsPanel"
@@ -9,7 +10,7 @@ import { toGapView } from "@/lib/study/question-view"
 export const metadata = { title: "Gaps | Study | Admin | DJP Athlete" }
 
 export default async function AdminStudyGapsPage() {
-  await requirePermission("study")
+  const { user } = await requirePermission("study")
   const { businessId } = await resolveAdminTenant()
   const gaps = await listStudyGaps(businessId)
   return (
@@ -18,7 +19,7 @@ export default async function AdminStudyGapsPage() {
       <StudySwitch open="Gaps" openGaps={gaps.filter((g) => g.gap_status === "open").length}>
         Questions your courses don&apos;t answer yet. Study them next, or turn them into a post.
       </StudySwitch>
-      <GapsPanel gaps={gaps.map(toGapView)} />
+      <GapsPanel gaps={gaps.map(toGapView)} canDraft={canAccessPath(user, "/admin/blog/new")} />
     </div>
   )
 }

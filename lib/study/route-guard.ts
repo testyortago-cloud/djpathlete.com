@@ -5,12 +5,15 @@ import { NextResponse } from "next/server"
 import type { ZodType } from "zod"
 import { auth } from "@/lib/auth"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
+import type { PermissionActor } from "@/lib/permissions/registry"
 import { NoAccessibleBusinessError, resolveAdminTenantForRequest } from "@/lib/tenancy/resolve"
 import type { AuditTarget } from "@/lib/audit/types"
 
 export interface StudyGate {
   businessId: string
   userId: string
+  /** For a route that asks for a second permission. */
+  user: PermissionActor
 }
 
 export async function studyGate(request: Request): Promise<StudyGate | NextResponse> {
@@ -21,7 +24,7 @@ export async function studyGate(request: Request): Promise<StudyGate | NextRespo
   }
   try {
     const { businessId } = await resolveAdminTenantForRequest(request)
-    return { businessId, userId: session.user.id as string }
+    return { businessId, userId: session.user.id as string, user: session.user }
   } catch (err) {
     if (err instanceof NoAccessibleBusinessError) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     throw err

@@ -125,8 +125,10 @@ export async function countOpenStudyGaps(businessId: string): Promise<number> {
   return count ?? 0
 }
 
-/** Which status each one may follow. Never null, so a question that shows no gap is not made one. */
+/** Which status each one may follow when he changes it. Never null, so a question that shows no gap is not made one. */
 const FOLLOWS = { dismissed: ["open", "drafted"], open: ["dismissed"], drafted: ["dismissed"] }
+/** The ones that a post can be started from. */
+const ON_THE_LIST = ["open", "drafted"]
 
 /** Dismisses a gap, or puts it back on the list as it was. Null when there is no such gap in this business, or not in that status. */
 export async function setStudyGapStatus(
@@ -144,4 +146,28 @@ export async function setStudyGapStatus(
     .maybeSingle()
   if (error) fail("setStudyGapStatus", error)
   return data as { id: string } | null
+}
+
+/** Null when there is no such gap in this business, or it is dismissed. */
+export async function getStudyGapQuestion(businessId: string, id: string): Promise<string | null> {
+  const { data, error } = await getClient()
+    .from("study_questions")
+    .select("question")
+    .eq("business_id", businessId)
+    .eq("id", id)
+    .in("gap_status", ON_THE_LIST)
+    .maybeSingle()
+  if (error) fail("getStudyGapQuestion", error)
+  return (data as { question: string } | null)?.question ?? null
+}
+
+/** A post has been started from this gap. One that was dismissed in the meantime stays dismissed. */
+export async function markStudyGapDrafted(businessId: string, id: string): Promise<void> {
+  const { error } = await getClient()
+    .from("study_questions")
+    .update({ gap_status: "drafted" })
+    .eq("business_id", businessId)
+    .eq("id", id)
+    .in("gap_status", ON_THE_LIST)
+  if (error) fail("markStudyGapDrafted", error)
 }

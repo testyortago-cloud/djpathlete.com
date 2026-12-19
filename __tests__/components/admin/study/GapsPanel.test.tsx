@@ -10,7 +10,8 @@ const toast = vi.hoisted(() => ({
 }))
 vi.mock("sonner", () => ({ toast }))
 const refresh = vi.fn()
-const router = { refresh }
+const push = vi.fn()
+const router = { refresh, push }
 vi.mock("next/navigation", () => ({ useRouter: () => router }))
 
 import { GapsPanel } from "@/components/admin/study/GapsPanel"
@@ -31,11 +32,11 @@ const DISMISSED = gap("c", "dismissed")
 let sent: { method: string; url: string; body: unknown }[]
 const stubFetch = (answer: () => Response | Promise<Response>) =>
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-    sent.push({ method: init.method!, url, body: JSON.parse(String(init.body)) })
+    sent.push({ method: init.method!, url, body: init.body === undefined ? undefined : JSON.parse(String(init.body)) })
     return answer()
   })
 const done = () => new Response(null, { status: 204 })
-const show = (gaps: GapView[]) => render(<GapsPanel gaps={gaps} />)
+const show = (gaps: GapView[], canDraft = true) => render(<GapsPanel gaps={gaps} canDraft={canDraft} />)
 const choose = (value: "Dismissed" | "To study next") => {
   const select = screen.getByLabelText("Which questions to show") as HTMLSelectElement
   const option = within(select).getByRole("option", { name: value }) as HTMLOptionElement
@@ -61,7 +62,7 @@ describe("the list", () => {
       "First asked",
       "Last asked",
       "Status",
-      "Dismiss or put back",
+      "Actions",
     ])
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["To study next", "Dismissed"])
     expect(questions()).toEqual(["Question a?", "Question b?"])
@@ -77,13 +78,25 @@ describe("the list", () => {
       row(id)
         .getAllByRole("cell")
         .map((c) => c.textContent!.trim())
-    // The first cell has it all for a phone, where the four after it are hidden.
-    const phone = "First asked 17 Dec 2026Last asked 19 Dec 2026"
+    // The first cell has it all for a narrow screen, where the four after it are hidden.
+    const narrow = "First asked 17 Dec 2026Last asked 19 Dec 2026"
     const days = ["17 Dec 2026", "19 Dec 2026"]
-    expect(cells("a")).toEqual([`Question a?To studyAsked 3 times${phone}`, "3", ...days, "To study", "Dismiss"])
-    expect(cells("b")).toEqual([`Question b?Post startedAsked once${phone}`, "1", ...days, "Post started", "Dismiss"])
+    expect(cells("a")).toEqual([
+      `Question a?To studyAsked 3 times${narrow}`,
+      "3",
+      ...days,
+      "To study",
+      "Draft a post Dismiss",
+    ])
+    expect(cells("b")).toEqual([
+      `Question b?Post startedAsked once${narrow}`,
+      "1",
+      ...days,
+      "Post started",
+      "Draft a post Dismiss",
+    ])
     choose("Dismissed")
-    expect(cells("c")).toEqual([`Question c?DismissedAsked once${phone}`, "1", ...days, "Dismissed", "Put back"])
+    expect(cells("c")).toEqual([`Question c?DismissedAsked once${narrow}`, "1", ...days, "Dismissed", "Put back"])
   })
 })
 
@@ -139,7 +152,7 @@ describe("dismiss and put back", () => {
     const page = show([OPEN])
     press("Dismiss Question a?")
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1))
-    page.rerender(<GapsPanel gaps={[{ ...OPEN, status: "dismissed" }]} />)
+    page.rerender(<GapsPanel gaps={[{ ...OPEN, status: "dismissed" }]} canDraft />)
     expect(questions()).toEqual([])
     await act(async () => toast.success.mock.calls[0][1]!.action.onClick())
     expect(sent[1]).toEqual({ method: "PATCH", url: URL_OF("a"), body: { status: "open" } })
@@ -199,5 +212,99 @@ describe("dismiss and put back", () => {
     expect(refresh).not.toHaveBeenCalled()
     expect(questions()).toEqual(["Question a?"])
     expect(screen.getByRole("button", { name: "Dismiss Question a?" })).toHaveProperty("disabled", false)
+  })
+})
+
+describe("draft a post", () => {
+  const PROMPT = "Wall slides & walls\n\nCover these points:\n- What they train"
+  const COST = "Each outline costs less than $0.01."
+  const outline = () => new Response(JSON.stringify({ prompt: PROMPT }))
+  const draft = (id: string) => screen.getByRole("button", { name: `Draft a post about Question ${id}?` })
+  /** Answers when told to, so that a test can look in between. */
+  const held = () => {
+    let arrives = (_: Response) => {}
+    stubFetch(() => new Promise((resolve) => (arrives = resolve)))
+    return (answer: Response) => act(async () => arrives(answer))
+  }
+
+  it.each([OPEN, DRAFTED])("asks for an outline, and opens the blog writer with it: %j", async ({ id }) => {
+    stubFetch(outline)
+    show([OPEN, DRAFTED])
+    fireEvent.click(draft(id))
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1))
+    expect(sent).toEqual([{ method: "POST", url: `/api/admin/study/gaps/${id}/outline`, body: undefined }])
+    const opened = new URL(push.mock.calls[0][0], "http://x")
+    expect(opened.pathname).toBe("/admin/blog/new")
+    expect([...opened.searchParams]).toEqual([["prompt", PROMPT]])
+    // So that "Post started" is there when he comes back.
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(push.mock.invocationCallOrder[0]).toBeLessThan(refresh.mock.invocationCallOrder[0])
+  })
+
+  it("makes one call for any number of presses, on this row or another, until the blog writer is there", async () => {
+    const answer = held()
+    show([OPEN, DRAFTED])
+    const [a, b] = [draft("a"), draft("b")] as HTMLButtonElement[]
+    fireEvent.click(a)
+    expect(a.textContent).toBe("Writing the outline")
+    expect(a.querySelector(".animate-spin")).toBeTruthy()
+    expect(b.textContent).toBe("Draft a post")
+    expect([a.disabled, b.disabled]).toEqual([true, true])
+    expect(screen.getByRole("button", { name: "Dismiss Question a?" })).toHaveProperty("disabled", true)
+    expect(screen.getByRole("button", { name: "Dismiss Question b?" })).toHaveProperty("disabled", false)
+    for (const button of [a, b, a]) fireEvent.click(button)
+    expect(sent).toHaveLength(1)
+    await answer(outline())
+    expect(push).toHaveBeenCalledTimes(1)
+    expect([a.disabled, b.disabled]).toEqual([true, true])
+  })
+
+  it.each([
+    [
+      "with the route's own sentence",
+      () => new Response(JSON.stringify({ error: "It is empty." }), { status: 502 }),
+      "It is empty.",
+    ],
+    ["with no connection", () => Promise.reject(new TypeError("Failed to fetch")), "Something went wrong. Try again."],
+    ["with an answer that broke off half way", () => new Response('{"prom'), "Something went wrong. Try again."],
+  ])("a failure %s is said, and the row stays as it was", async (_what, answer, words) => {
+    stubFetch(answer)
+    show([OPEN])
+    fireEvent.click(draft("a"))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith(words))
+    expect(push).not.toHaveBeenCalled()
+    expect(refresh).not.toHaveBeenCalled()
+    expect(draft("a")).toHaveProperty("disabled", false)
+    expect(draft("a").textContent).toBe("Draft a post")
+  })
+
+  it("does not take him away from another page that he has opened in the meantime", async () => {
+    const answer = held()
+    const page = show([OPEN])
+    fireEvent.click(draft("a"))
+    page.unmount()
+    await answer(outline())
+    expect(push).not.toHaveBeenCalled()
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("is the main button of the two, with its cost said once above the list", () => {
+    show([OPEN, DRAFTED])
+    expect(draft("a").dataset.variant).toBe("default")
+    expect(screen.getByRole("button", { name: "Dismiss Question a?" }).dataset.variant).toBe("outline")
+    expect(screen.getAllByText(COST)).toHaveLength(1)
+  })
+
+  it("is not there for a dismissed one, nor for somebody who may not open the blog, and nor is its cost", () => {
+    const page = show([OPEN, DRAFTED, DISMISSED])
+    choose("Dismissed")
+    expect(screen.getByRole("button", { name: "Put back Question c?" })).toBeTruthy()
+    expect(screen.queryByText("Draft a post")).toBeNull()
+    expect(screen.queryByText(COST)).toBeNull()
+    page.unmount()
+    show([OPEN, DRAFTED], false)
+    expect(screen.getByRole("button", { name: "Dismiss Question a?" })).toBeTruthy()
+    expect(screen.queryByText("Draft a post")).toBeNull()
+    expect(screen.queryByText(COST)).toBeNull()
   })
 })

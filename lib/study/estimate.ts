@@ -84,6 +84,18 @@ export const questionCost = (passages: number, lines: number) => {
 /** Shown before every question, whatever it is. */
 export const QUESTION_USD = questionCost(MOST_QUESTION_PASSAGES, MOST_ANSWER_LINES)
 
+/** The longest answer an outline may have. It is all paid for when the model does not stop by itself. */
+export const OUTLINE_ANSWER_TOKENS = 1_000
+
+/**
+ * The most that the outline of a post can cost, in dollars: two tries, each of which reads every passage at its longest,
+ * with 1,200 tokens allowed for its instructions and the question, and writes as much as it may.
+ */
+export const outlineCost = (passages: number) => {
+  const { input, output } = PRICES_PER_MILLION.haiku
+  return (2 * ((passages * MOST_PASSAGE_TOKENS + 1_200) * input + OUTLINE_ANSWER_TOKENS * output)) / 1_000_000
+}
+
 export const COST_CHANGED = "The cost has changed. Please check it again."
 
 /** A cent dearer, or more, than the cost that was shown and accepted: the run must not start. */
