@@ -5,6 +5,7 @@ import type { StudyFileSummary } from "@/lib/db/study-files"
 import type { StudyAnswer } from "@/lib/db/study-questions"
 import { addCost } from "@/lib/study/ask-model"
 import type { StudyBodyArea } from "@/lib/study/body-areas"
+import type { CitedLine, DropReason } from "@/lib/study/citations"
 import { partsThatStand, type CheckedBatch } from "@/lib/study/support-check"
 import { writeCitedLines, type SectionSpec } from "@/lib/study/write-cited"
 import { createServiceRoleClient } from "@/lib/supabase"
@@ -99,7 +100,10 @@ const SECTIONS: SectionSpec[] = [
   },
 ]
 
-/** With no line, the passages do not answer it. A failed call or a check that cannot be read throws, with its cost. */
+/**
+ * With no line, the passages do not answer it. A failed call throws, with its cost, and so does a check that cannot be
+ * read when it leaves no line. When it leaves some, what it lost is in left_out as "not_checked".
+ */
 export async function writeAnswer(
   question: string,
   passages: StudyChunkMatch[],
@@ -108,10 +112,10 @@ export async function writeAnswer(
   const courseOf = new Map(passages.map((p) => [p.id, p.course_id]))
   const courses = [...new Set(courseOf.values())]
   const coursesOf = (cites: string[]) => [...new Set(cites.map((id) => courseOf.get(id)!))]
-  let allChecked = true
-  const onBatch = ({ lines, verdicts }: CheckedBatch) => {
-    if (verdicts?.size !== lines.length) allChecked = false
-  }
+  /** The lines, or a line's part of one course, that a check said neither yes nor no to. */
+  const notChecked: CitedLine[] = []
+  const onBatch = ({ lines, verdicts }: CheckedBatch) =>
+    void notChecked.push(...lines.filter((_, i) => !verdicts?.has(i + 1)))
 
   const out = await writeCitedLines({
     passages: passages.map((p) => ({ ...p, course: `C${courses.indexOf(p.course_id) + 1}` })),
@@ -123,10 +127,12 @@ export async function writeAnswer(
   })
   let { costUsd } = out
   const written = out.sections[0].lines
-  const answer: Omit<StudyAnswer, "unread_files"> = {
-    lines: [],
-    left_out: out.droppedLines.map(({ line: { text, cites }, reason }) => ({ text, cites, reason })),
+  const answer: Omit<StudyAnswer, "unread_files"> = { lines: [], left_out: [] }
+  const leaveOut = ({ text, cites }: CitedLine, reason: DropReason) => {
+    const unknown = notChecked.some((l) => l.text === text && l.cites.some((id) => cites.includes(id)))
+    answer.left_out.push({ text, cites, reason: unknown ? "not_checked" : reason })
   }
+  for (const { line, reason } of out.droppedLines) leaveOut(line, reason)
   try {
     const stands = await partsThatStand(
       written.filter((l) => coursesOf(l.cites).length > 1),
@@ -140,10 +146,10 @@ export async function writeAnswer(
       const cites = (stands.parts.get(line) ?? [line]).flatMap((part) => part.cites)
       const gone = line.cites.filter((id) => !cites.includes(id))
       if (cites.length) answer.lines.push({ text: line.text, cites, course_ids: coursesOf(cites) })
-      if (gone.length) answer.left_out.push({ text: line.text, cites: gone, reason: "unsupported" })
+      if (gone.length) leaveOut({ text: line.text, cites: gone }, "unsupported")
     }
     // Lines may be missing because the check went wrong, not because the courses do not say them.
-    if (!answer.lines.length && !allChecked) throw new Error("[study] the check of an answer could not be read")
+    if (!answer.lines.length && notChecked.length) throw new Error("[study] the check of an answer could not be read")
   } catch (err) {
     throw addCost(err, costUsd)
   }

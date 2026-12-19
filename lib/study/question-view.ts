@@ -41,7 +41,7 @@ export function toQuestionView(
       ...l,
       courses: lines[i].course_ids.map((id) => titles.get(id) ?? COURSE_REMOVED),
     })),
-    leftOut: left_out.filter((l) => !kept.has(l.text)).length,
+    leftOut: left_out.filter((l) => l.reason !== "not_checked" && !kept.has(l.text)).length,
     unreadFiles: unread_files,
   }
 }

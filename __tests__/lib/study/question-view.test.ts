@@ -26,6 +26,8 @@ const asked = {
       { text: "Made up.", cites: ["invented handle P9"], reason: "unknown_source" as const },
       // Kept above with the other courses' passages: not a point that was lost.
       { text: "Hold for 30 seconds.", cites: ["p3"], reason: "unsupported" as const },
+      // Nobody can say what the courses say of this one.
+      { text: "Hold for 20 seconds.", cites: ["p1"], reason: "not_checked" as const },
     ],
     unread_files: 3,
   },

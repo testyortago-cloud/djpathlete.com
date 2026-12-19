@@ -64,7 +64,7 @@ import { ASK_LIMIT_MS, MIN_SIMILARITY } from "@/lib/study/ask"
 const QUESTION = "How long do I hold the stretch?"
 const COURSE2 = "00000000-0000-0000-0000-0000000000c2"
 const VECTOR = [0.1, 0.2]
-const NOT_SAVED = "This could not be saved, so it is not in your recent questions."
+const NOT_SAVED = "Your question could not be saved, so it is not in your recent questions."
 const NO_ANSWER = { lines: [], left_out: [], unread_files: 0 }
 const ask = (body: unknown = { question: QUESTION }) => POST(req("POST", "/ask", body), params())
 const errorOf = async (res: Response) => (await res.json()).error
@@ -208,6 +208,7 @@ describe("POST /ask", () => {
       passages: 2,
       lines: 1,
       left_out: 0,
+      not_checked: 0,
     })
   })
 
@@ -395,6 +396,49 @@ describe("files that have not been read", () => {
     matchMock.mockResolvedValue([])
     expect((await (await ask()).json()).answer).toMatchObject({ covered: false })
     expect(gapMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("a check that goes wrong for a part of an answer", () => {
+  const PART = "Part of this answer could not be checked, so it was left out."
+  const six = Array.from({ length: 6 }, (_, i) => ({ text: `Neck stretch, point ${"abcdef"[i]}.`, cites: ["P1"] }))
+  const damaged = () => reply({}, 0.003)
+
+  it("gives the rest and says so, and does not count it as what the courses do not say", async () => {
+    writes(...six)
+    // Five lines in the first call, one in the second, which cannot be read.
+    checks((line) => line.includes("point b"))
+    checkerMock.mockImplementationOnce(checkerMock.getMockImplementation()!).mockImplementationOnce(damaged)
+    const res = await ask()
+    expect(res.status).toBe(200)
+    const { answer, problem } = await res.json()
+    expect(answer.points).toHaveLength(4)
+    expect(answer.leftOut).toBe(1)
+    expect(problem).toBe(PART)
+    expect(saveMock.mock.calls[0][1].answer.left_out).toEqual([
+      { text: "Neck stretch, point b.", cites: [ID], reason: "unsupported" },
+      { text: "Neck stretch, point f.", cites: [ID], reason: "not_checked" },
+    ])
+    expect(audited().metadata).toMatchObject({ lines: 4, left_out: 1, not_checked: 1 })
+  })
+
+  it("says so too when it is one course of a line, and the other backs it", async () => {
+    const yes = () => reply({ verdicts: [{ line: 1, supported: true }] }, 0.003)
+    checkerMock.mockImplementationOnce(yes).mockImplementationOnce(yes).mockImplementationOnce(damaged)
+    const { answer, problem } = await (await ask()).json()
+    expect(answer.points).toMatchObject([{ courses: ["Neck basics"] }])
+    expect(answer.leftOut).toBe(0)
+    expect(problem).toBe(PART)
+    expect(saveMock.mock.calls[0][1].answer.left_out).toEqual([
+      { text: "Hold the neck stretch for 30 seconds.", cites: [ID2], reason: "not_checked" },
+    ])
+  })
+
+  it("says both when it could not be saved either", async () => {
+    writes(...six)
+    checkerMock.mockImplementationOnce(checkerMock.getMockImplementation()!).mockImplementationOnce(damaged)
+    saveMock.mockRejectedValue(new Error("secret words"))
+    expect((await (await ask()).json()).problem).toBe(`${PART} ${NOT_SAVED}`)
   })
 })
 

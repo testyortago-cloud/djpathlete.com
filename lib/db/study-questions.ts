@@ -8,8 +8,11 @@ import type { TopicLine } from "@/lib/study/topic-plan"
 export interface StudyAnswer {
   /** What is shown. None: the courses do not cover it. */
   lines: TopicLine[]
-  /** What was written and paid for, and why it is not shown. Never leaves the server; only how many there are does. */
-  left_out: { text: string; cites: string[]; reason: DropReason }[]
+  /**
+   * What was written and paid for, and why it is not shown: "not_checked" when the check of it went wrong. Never leaves
+   * the server; only how many there are does.
+   */
+  left_out: { text: string; cites: string[]; reason: DropReason | "not_checked" }[]
   /** How many of the files it was asked of had not been read. */
   unread_files: number
 }

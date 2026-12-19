@@ -26,7 +26,8 @@ const nothingReadIn = (courses: number) =>
 const TOO_MANY = "That is a lot of questions at once. Wait 10 minutes, then ask again."
 const TOO_SLOW = "This took too long. Press Try again."
 const FAILED = "Something went wrong answering this. Press Try again."
-const NOT_SAVED = "This could not be saved, so it is not in your recent questions."
+const NOT_CHECKED = "Part of this answer could not be checked, so it was left out."
+const NOT_SAVED = "Your question could not be saved, so it is not in your recent questions."
 
 const MAX_QUESTIONS = 20
 const WINDOW_MS = 10 * 60_000
@@ -100,7 +101,8 @@ export const POST = withAudit(
     const { costUsd } = written
     const answer = { ...written.answer, unread_files: askedOf.length - ready.length }
     const asked = { asked_by: userId, question, body_areas, course_ids, answer, cost_usd: costUsd }
-    let problem: string | null = null
+    const notChecked = answer.left_out.filter((l) => l.reason === "not_checked").length
+    const problems = notChecked ? [NOT_CHECKED] : []
     // The answer may be in a file that is being read now. Any other status can last for ever, so it does not hide a gap.
     const beingRead = askedOf.some((f) => f.status === "processing")
     try {
@@ -108,18 +110,19 @@ export const POST = withAudit(
       else await recordStudyGap(businessId, asked, embedding)
     } catch (err) {
       logFailure("saving", err)
-      problem = NOT_SAVED
+      problems.push(NOT_SAVED)
     }
     const view = toQuestionView({ ...asked, last_asked_at: new Date().toISOString() }, courses, sources)
     return respond(
       200,
-      { answer: view, problem },
+      { answer: view, problem: problems.join(" ") || null },
       {
         cost_usd: costUsd,
         covered: view.covered,
         passages: passages.length,
         lines: answer.lines.length,
         left_out: view.leftOut,
+        not_checked: notChecked,
       },
     )
   },
