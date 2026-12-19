@@ -5,9 +5,14 @@ import { beforeEach, describe, it, expect, vi } from "vitest"
 vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => ({}) }))
 const matchMock = vi.fn()
 vi.mock("@/lib/db/study-chunks", () => ({ matchStudyChunks: (_db: unknown, ...a: unknown[]) => matchMock(...a) }))
+const modelMock = vi.fn()
+vi.mock("@/lib/ai/openrouter", async (orig) => ({
+  ...(await orig<typeof import("@/lib/ai/openrouter")>()),
+  getOpenRouterClient: () => ({ chat: { completions: { create: async (body: unknown) => modelMock(body) } } }),
+}))
 
 import type { StudyChunkMatch } from "@/lib/db/study-chunks"
-import { findPassages, MIN_SIMILARITY, pickPassages } from "@/lib/study/ask"
+import { findPassages, MIN_SIMILARITY, pickPassages, writeAnswer } from "@/lib/study/ask"
 import { MOST_QUESTION_PASSAGES } from "@/lib/study/estimate"
 
 /** `n` passages of a course, the best first. Scores are by rank, as the search gives them. */
@@ -101,5 +106,22 @@ describe("findPassages", () => {
     expect(matchMock.mock.calls.map(([, { courseIds }]) => courseIds)).toEqual([["a", "b"], ["a"], ["b"]])
     expect(ids(together)).toEqual(["a-0", "b-0"])
     expect(apart.map(ids)).toEqual([["a-0"], ["b-0"]])
+  })
+})
+
+describe("what the writer is told", () => {
+  // Measured on the real model with exactly these words (P6.6, 19 December 2026). The check of a line never sees the
+  // question, so a word that is only in the question gets a right line thrown away.
+  it("takes a line's words from its passages, and answers for one person only what is said of all or of them", async () => {
+    modelMock.mockResolvedValue({ choices: [{ message: { content: `{"answer":[]}` } }], usage: { cost: 0.01 } })
+    const passages = found("a", 1).map((p) => ({ ...p, text: "Stop when it hurts." }))
+    await writeAnswer("When should a runner stop?", passages, new AbortController().signal)
+    const told = modelMock.mock.calls[0][0].messages[0].content
+    expect(told).toContain(
+      `name the muscle, test, exercise or problem in every line, in the words of the passages it cites. What they do not name stays out of the line, also when the question is about it: a person, a group, a sport or a body part.`,
+    )
+    expect(told).toContain(
+      `A passage that speaks in general still answers a question about one person or group: when the question is about runners and the passage says "Stop when it hurts.", the line is "Stop when it hurts." But when the question asks what is different for them, such as another dose, a limit or an age, only a passage that speaks of them answers it.`,
+    )
   })
 })
