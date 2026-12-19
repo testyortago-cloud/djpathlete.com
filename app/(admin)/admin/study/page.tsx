@@ -132,7 +132,9 @@ export default async function AdminStudyPage() {
               )
             })}
             {courses.length === 0 && (
-              <DataTableEmpty colSpan={5}>No courses yet. Add your first course below.</DataTableEmpty>
+              <DataTableEmpty colSpan={5}>
+                No courses yet. Add your first course below, then open it and press Read files.
+              </DataTableEmpty>
             )}
           </tbody>
         </DataTable>

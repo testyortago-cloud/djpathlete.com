@@ -114,6 +114,15 @@ beforeEach(() => {
 })
 
 describe("CourseStructure", () => {
+  it("with no files says where to add them, and not that every file is in a module", () => {
+    const { unmount } = render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={[]} />)
+    expect(screen.getByText("No files yet. Add them below.")).toBeTruthy()
+    expect(screen.queryByText("Every file is in a module.")).toBeNull()
+    unmount()
+    render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={[files[0]]} />)
+    expect(screen.getByText("Every file is in a module.")).toBeTruthy()
+  })
+
   it("shows modules, then their lessons and files, in order, then 'Not in a module'", () => {
     stubFetch(() => undefined)
     render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)

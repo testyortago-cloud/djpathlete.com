@@ -121,7 +121,8 @@ export function TopicsPanel({
           </div>
           {!anyRead && (
             <p id="nothing-read" className="text-sm text-muted-foreground sm:basis-full sm:text-right">
-              Topics are suggested from your files, and none have been read yet. Open a course and press Read files.
+              Topics are suggested from your files, and none have been read yet. On the Courses tab, add or open a
+              course, then press Read files.
             </p>
           )}
         </DataTableToolbar>

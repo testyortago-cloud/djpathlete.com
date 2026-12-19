@@ -323,7 +323,9 @@ export function CourseStructure({
         {loose.length ? (
           <FileList>{loose.map(fileRow)}</FileList>
         ) : (
-          <p className="px-4 py-3 text-sm text-muted-foreground">Every file is in a module.</p>
+          <p className="px-4 py-3 text-sm text-muted-foreground">
+            {files.length ? "Every file is in a module." : "No files yet. Add them below."}
+          </p>
         )}
       </div>
     </div>

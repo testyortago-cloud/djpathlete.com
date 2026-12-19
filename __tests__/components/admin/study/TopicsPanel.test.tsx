@@ -77,8 +77,9 @@ describe("the list", () => {
     show([], false)
     const button = screen.getByRole("button", { name: "Suggest topics" })
     expect(button).toHaveProperty("disabled", true)
-    expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toMatch(
-      /none have been read/,
+    // He may have no course at all yet.
+    expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toBe(
+      "Topics are suggested from your files, and none have been read yet. On the Courses tab, add or open a course, then press Read files.",
     )
   })
 
