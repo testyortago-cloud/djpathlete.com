@@ -84,11 +84,17 @@ export interface AskResult {
 }
 
 interface ViewBody {
-  answer?: { covered?: boolean; points?: { text: string; courses: string[] }[]; leftOut?: number; notChecked?: number; unreadFiles?: number }
+  answer?: {
+    covered?: boolean
+    points?: { text: string; courses: string[] }[]
+    leftOut?: number
+    notChecked?: number
+    unreadFiles?: number
+  }
   problem?: string | null
   error?: string
 }
-const viewOf = (r: AskResult) => ((r.body ?? {}) as ViewBody)
+const viewOf = (r: AskResult) => (r.body ?? {}) as ViewBody
 
 /** An answer is a 200 with an answer in it ("not covered" is one). Everything else is an error. */
 export const isAnswer = (r: AskResult) =>
@@ -130,7 +136,7 @@ export const startState = (results: AskResult[]): RunState => ({
 export function stopBefore(state: RunState, maxUsd: number): string | null {
   // 1e-9 of slack, so that a sum of floats that is exactly the limit does not stop.
   if (state.spent + state.dearest > maxUsd + 1e-9) {
-    return `the limit: $${state.spent.toFixed(4)} is spent and the dearest question so far cost $${state.dearest.toFixed(4)}, which would pass $${maxUsd}`
+    return `the limit: $${state.spent.toFixed(4)} is spent and the dearest question so far cost $${state.dearest.toFixed(4)}, which would pass $${maxUsd}. Raise max_usd in the set to go on`
   }
   return null
 }
@@ -148,9 +154,20 @@ export function afterAnswer(
     dearest: Math.max(state.dearest, r.usd),
     errorsInARow: answered ? 0 : state.errorsInARow + 1,
   }
-  if (isBalanceEmpty(r.status, r.body)) return { state: next, stop: "the AI balance is empty (402)" }
-  if (r.status === 429) return { state: next, stop: "the route is rate limiting: wait 10 minutes, then run the same command" }
-  if (next.errorsInARow >= 2) return { state: next, stop: "two errors in a row" }
+  if (isBalanceEmpty(r.status, r.body))
+    return { state: next, stop: "the AI balance is empty (402). Top it up, then run the same command again" }
+  if (r.status === 429) {
+    const until = new Date(Date.now() + 10 * 60_000).toTimeString().slice(0, 5)
+    return {
+      state: next,
+      stop: `the route is rate limiting: wait 10 minutes (until about ${until}), then run the same command`,
+    }
+  }
+  if (next.errorsInARow >= 2)
+    return {
+      state: next,
+      stop: "two errors in a row. Read them in the sheet, then run the same command again to ask them again",
+    }
   return { state: next, stop: null }
 }
 
@@ -172,7 +189,11 @@ function citedOf(r: AskResult): Cited[] {
   if (!matches(r)) return []
   return (r.stored?.answer.lines ?? [])
     .flatMap((l) => l.cites)
-    .flatMap((id) => (r.passages[id] ? [{ courseId: r.passages[id].course_id, course: r.passages[id].course, page: r.passages[id].page }] : []))
+    .flatMap((id) =>
+      r.passages[id]
+        ? [{ courseId: r.passages[id].course_id, course: r.passages[id].course, page: r.passages[id].page }]
+        : [],
+    )
 }
 
 /** The stored row holds the points that came back, in the same order. */
@@ -196,7 +217,8 @@ export function summarise(set: EvalSet, results: AskResult[]) {
     asked: asked.length,
     notAskedYet: set.questions.length - asked.length,
     expectedCovered: coveredQs.length,
-    coveredAndAnswered: coveredQs.filter((q) => viewOf(answered(q) ?? ({} as AskResult)).answer?.covered === true).length,
+    coveredAndAnswered: coveredQs.filter((q) => viewOf(answered(q) ?? ({} as AskResult)).answer?.covered === true)
+      .length,
     expectedNotCovered: notQs.length,
     notCoveredAndNotAnswered: notQs.filter((q) => {
       const r = answered(q)
@@ -225,11 +247,16 @@ export function outRefusal(files: string[], repoRoot: string, isIgnored: (file: 
 
 // ---- the sheet
 
-const quote = (s: string) => s.split("\n").map((l) => `> ${l}`).join("\n")
+const quote = (s: string) =>
+  s
+    .split("\n")
+    .map((l) => `> ${l}`)
+    .join("\n")
 const usd = (n: number) => `$${n.toFixed(4)}`
 
 function where(p: Passage) {
-  const at = p.page !== null ? `page ${p.page}` : p.start_seconds !== null ? `at ${Math.floor(p.start_seconds)} s` : "no page"
+  const at =
+    p.page !== null ? `page ${p.page}` : p.start_seconds !== null ? `at ${Math.floor(p.start_seconds)} s` : "no page"
   return `${p.course} | ${p.file} | ${at}`
 }
 function passageBlock(id: string, r: AskResult) {
@@ -249,7 +276,9 @@ function questionBlock(q: EvalQuestion, r: AskResult | undefined): string {
   const body = viewOf(r)
   if (!isAnswer(r)) {
     const said = typeof r.body === "string" ? r.body.slice(0, 300) : (body.error ?? "no answer")
-    out.push(`ERROR, neither pass nor fail: status ${r.status ?? "no connection"}, ${r.seconds.toFixed(1)} s, ${usd(r.cost_usd)}`)
+    out.push(
+      `ERROR, neither pass nor fail: status ${r.status ?? "no connection"}, ${r.seconds.toFixed(1)} s, ${usd(r.cost_usd)}`,
+    )
     out.push(`It said: ${said}`)
     if (r.cost_note) out.push(`Cost: ${r.cost_note}`)
     return [...out, ""].join("\n")
@@ -268,7 +297,8 @@ function questionBlock(q: EvalQuestion, r: AskResult | undefined): string {
   if (!r.stored) out.push("No stored row was found: the passages of its points cannot be shown.")
   const points = a.points ?? []
   const linked = matches(r)
-  if (r.stored && !linked) out.push("The stored row does not match the points that came back: the passages below are not shown.")
+  if (r.stored && !linked)
+    out.push("The stored row does not match the points that came back: the passages below are not shown.")
   points.forEach((p, i) => {
     out.push("", `### Point ${i + 1}`, p.text, `Courses: ${p.courses.join(", ") || "none"}`)
     if (linked) {
@@ -279,7 +309,8 @@ function questionBlock(q: EvalQuestion, r: AskResult | undefined): string {
   const left = r.stored?.answer.left_out ?? []
   if (left.length) {
     out.push("", "### Left out")
-    for (const l of left) out.push("", `- reason: ${l.reason}`, `  ${l.text}`, ...l.cites.map((id) => passageBlock(id, r)))
+    for (const l of left)
+      out.push("", `- reason: ${l.reason}`, `  ${l.text}`, ...l.cites.map((id) => passageBlock(id, r)))
   }
   return [...out, ""].join("\n")
 }

@@ -55,7 +55,8 @@ const db = devCloneDb()
 async function login(businessId: string) {
   const res = await fetch(`${APP}/api/dev/login?callbackUrl=/admin/dashboard`, { redirect: "manual" })
   const cookies = res.headers.getSetCookie().map((c) => c.split(";")[0])
-  if (!cookies.length) throw new Error(`the dev login gave no cookie (status ${res.status}): is the dev server up on ${APP}?`)
+  if (!cookies.length)
+    throw new Error(`the dev login gave no cookie (status ${res.status}): is the dev server up on ${APP}?`)
   return [...cookies, `djp_business=${businessId}`].join("; ")
 }
 
@@ -69,10 +70,20 @@ const firstOf = async <T>(query: PromiseLike<{ data: T[] | null; error: { messag
 async function marksBefore(businessId: string) {
   const [question, audit] = await Promise.all([
     firstOf<{ last_asked_at: string }>(
-      db.from("study_questions").select("last_asked_at").eq("business_id", businessId).order("last_asked_at", { ascending: false }).limit(1),
+      db
+        .from("study_questions")
+        .select("last_asked_at")
+        .eq("business_id", businessId)
+        .order("last_asked_at", { ascending: false })
+        .limit(1),
     ),
     firstOf<{ created_at: string }>(
-      db.from("audit_logs").select("created_at").eq("action", "study.question_asked").order("created_at", { ascending: false }).limit(1),
+      db
+        .from("audit_logs")
+        .select("created_at")
+        .eq("action", "study.question_asked")
+        .order("created_at", { ascending: false })
+        .limit(1),
     ),
   ])
   return { question: question?.last_asked_at ?? null, audit: audit?.created_at ?? null }
@@ -82,7 +93,12 @@ async function marksBefore(businessId: string) {
 async function auditCost(since: string | null): Promise<unknown> {
   for (const wait of AUDIT_WAIT_MS) {
     await new Promise((ok) => setTimeout(ok, wait))
-    let query = db.from("audit_logs").select("metadata").eq("action", "study.question_asked").order("created_at", { ascending: false }).limit(1)
+    let query = db
+      .from("audit_logs")
+      .select("metadata")
+      .eq("action", "study.question_asked")
+      .order("created_at", { ascending: false })
+      .limit(1)
     if (since) query = query.gt("created_at", since)
     const row = await firstOf<{ metadata: { cost_usd?: unknown } | null }>(query)
     if (row) return row.metadata?.cost_usd
@@ -105,7 +121,12 @@ async function storedRow(businessId: string, since: string | null) {
 
 /** The text of every passage an answer cites or left out, with its course and file, as it is now. */
 async function passagesOf(businessId: string, row: StoredRow | null): Promise<Record<string, Passage>> {
-  const ids = [...new Set([...(row?.answer.lines ?? []).flatMap((l) => l.cites), ...(row?.answer.left_out ?? []).flatMap((l) => l.cites)])]
+  const ids = [
+    ...new Set([
+      ...(row?.answer.lines ?? []).flatMap((l) => l.cites),
+      ...(row?.answer.left_out ?? []).flatMap((l) => l.cites),
+    ]),
+  ]
   if (!ids.length) return {}
   const chunks = await db
     .from("study_chunks")
@@ -113,10 +134,25 @@ async function passagesOf(businessId: string, row: StoredRow | null): Promise<Re
     .eq("business_id", businessId)
     .in("id", ids)
   if (chunks.error) throw new Error(chunks.error.message)
-  const rows = chunks.data as { id: string; course_id: string; file_id: string; page_number: number | null; start_seconds: number | null; text: string }[]
+  const rows = chunks.data as {
+    id: string
+    course_id: string
+    file_id: string
+    page_number: number | null
+    start_seconds: number | null
+    text: string
+  }[]
   const [courses, files] = await Promise.all([
-    db.from("study_courses").select("id, title").eq("business_id", businessId).in("id", [...new Set(rows.map((r) => r.course_id))]),
-    db.from("study_files").select("id, original_name").eq("business_id", businessId).in("id", [...new Set(rows.map((r) => r.file_id))]),
+    db
+      .from("study_courses")
+      .select("id, title")
+      .eq("business_id", businessId)
+      .in("id", [...new Set(rows.map((r) => r.course_id))]),
+    db
+      .from("study_files")
+      .select("id, original_name")
+      .eq("business_id", businessId)
+      .in("id", [...new Set(rows.map((r) => r.file_id))]),
   ])
   if (courses.error || files.error) throw new Error((courses.error ?? files.error)!.message)
   const title = new Map((courses.data as { id: string; title: string }[]).map((c) => [c.id, c.title]))
@@ -145,7 +181,9 @@ async function checkPagesNameCourses(set: EvalSet) {
   for (const q of set.questions) {
     q.pages?.forEach((p, i) => {
       if (!known.some((c) => c.id === p.course || c.title.trim().toLowerCase() === p.course.trim().toLowerCase())) {
-        throw new Error(`question ${q.id}: pages[${i}].course is neither the title nor the id of a course of this business`)
+        throw new Error(
+          `question ${q.id}: pages[${i}].course is neither the title nor the id of a course of this business`,
+        )
       }
     })
   }
@@ -215,10 +253,16 @@ async function main() {
   const out = resolve(outOption)
   const [resultsFile, sheetFile] = [join(out, "results.jsonl"), join(out, "sheet.md")]
   const repo = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim()
-  const refusal = outRefusal([resultsFile, sheetFile], repo, (f) => spawnSync("git", ["check-ignore", "-q", f], { cwd: repo }).status === 0)
+  const refusal = outRefusal(
+    [resultsFile, sheetFile],
+    repo,
+    (f) => spawnSync("git", ["check-ignore", "-q", f], { cwd: repo }).status === 0,
+  )
   if (refusal) throw new Error(refusal)
 
-  const only = option("--only")?.split(",").map((s) => s.trim())
+  const only = option("--only")
+    ?.split(",")
+    .map((s) => s.trim())
   const unknown = (only ?? []).filter((id) => !set.questions.some((q) => q.id === id))
   if (unknown.length) throw new Error(`--only names ids that are not in the set: ${unknown.join(", ")}`)
   await checkPagesNameCourses(set)
@@ -232,7 +276,9 @@ async function main() {
       `${before.length ? `, $${state0.spent.toFixed(4)} spent in this folder` : ""}. Limit $${set.max_usd}.`,
   )
   if (!process.argv.includes("--spend")) {
-    console.log(`To ask: ${todo.map((q) => q.id).join(", ") || "(nothing)"}\nThis spends AI credit on the dev clone: add --spend.`)
+    console.log(
+      `To ask: ${todo.map((q) => q.id).join(", ") || "(nothing)"}\nThis spends AI credit on the dev clone: add --spend.`,
+    )
     return
   }
 
@@ -250,7 +296,9 @@ async function main() {
       results.push(result)
       const next = afterAnswer(state, { status: result.status, body: result.body, usd: result.cost_usd })
       state = next.state
-      console.log(`${q.id}: ${result.status ?? "no answer"} in ${result.seconds.toFixed(1)} s, $${result.cost_usd.toFixed(4)}${result.cost_note ? " (guessed)" : ""}, $${state.spent.toFixed(4)} in all`)
+      console.log(
+        `${q.id}: ${result.status ?? "no answer"} in ${result.seconds.toFixed(1)} s, $${result.cost_usd.toFixed(4)}${result.cost_note ? " (guessed)" : ""}, $${state.spent.toFixed(4)} in all`,
+      )
       if (next.stop) {
         stopped = next.stop
         break
@@ -262,7 +310,7 @@ async function main() {
     console.log(`sheet: ${sheetFile}`)
   }
   if (stopped) {
-    console.error(`STOPPED: ${stopped}. Run the same command again to go on with the questions that have no answer.`)
+    console.error(`STOPPED: ${stopped}`)
     process.exit(2)
   }
 }

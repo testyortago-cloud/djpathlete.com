@@ -23,7 +23,9 @@ const raw = (questions: object[] = [q("C1"), q("N1", false)]) => ({ business_id:
 
 describe("parseSet", () => {
   it("reads a good set, with the optional fields", () => {
-    const set = parseSet(raw([q("C1", true, { key_fact: "a fact", pages: [{ course: "A course", page: 3 }], trap: "t" })]))
+    const set = parseSet(
+      raw([q("C1", true, { key_fact: "a fact", pages: [{ course: "A course", page: 3 }], trap: "t" })]),
+    )
     expect(set.questions[0]).toMatchObject({ id: "C1", key_fact: "a fact", pages: [{ course: "A course", page: 3 }] })
     expect(set.max_usd).toBe(1)
   })
@@ -77,7 +79,8 @@ describe("costOf", () => {
     expect(GUESSED_COST_USD).toBe(0.18)
   })
   it("counts nothing for an answer that cannot have spent: it never reached the model", () => {
-    for (const status of [400, 401, 403, 404, 409, 429]) expect(costOf(status, undefined)).toEqual({ usd: 0, note: null })
+    for (const status of [400, 401, 403, 404, 409, 429])
+      expect(costOf(status, undefined)).toEqual({ usd: 0, note: null })
   })
 })
 
@@ -164,17 +167,25 @@ describe("a second run", () => {
 })
 
 describe("pageHit", () => {
-  const cited = [{ courseId: "id-1", course: "Shoulder Basics", page: 12 }]
+  const cited = [{ courseId: "id-1", course: "Course A", page: 12 }]
   it("hits when the course (by name or id) and the page both match", () => {
-    expect(pageHit([{ course: "shoulder basics ", page: 12 }], cited)).toBe(true)
+    expect(pageHit([{ course: "course a ", page: 12 }], cited)).toBe(true)
     expect(pageHit([{ course: "id-1", page: 12 }], cited)).toBe(true)
   })
   it("does not hit on the right course and another page, or another course and the same page", () => {
-    expect(pageHit([{ course: "Shoulder Basics", page: 13 }], cited)).toBe(false)
+    expect(pageHit([{ course: "Course A", page: 13 }], cited)).toBe(false)
     expect(pageHit([{ course: "Other", page: 12 }], cited)).toBe(false)
   })
   it("hits when any of several expected pages is cited", () => {
-    expect(pageHit([{ course: "Other", page: 1 }, { course: "Shoulder Basics", page: 12 }], cited)).toBe(true)
+    expect(
+      pageHit(
+        [
+          { course: "Other", page: 1 },
+          { course: "Course A", page: 12 },
+        ],
+        cited,
+      ),
+    ).toBe(true)
   })
 })
 
@@ -200,7 +211,9 @@ describe("summarise", () => {
   const withPassage = (r: AskResult, page: number): AskResult => ({
     ...r,
     stored: cites(page),
-    passages: { [`p${page}`]: { course_id: "a", course: "Course A", file: "f", page, start_seconds: null, text: "full" } },
+    passages: {
+      [`p${page}`]: { course_id: "a", course: "Course A", file: "f", page, start_seconds: null, text: "full" },
+    },
   })
   const results = [
     withPassage(line("C1", 200, answerBody(true, [POINT]), 0.02), 2), // covered, answered, page hit
@@ -237,7 +250,13 @@ describe("summarise", () => {
     expect(withError.errors).toBe(2)
   })
   it("does not count a page hit when the stored row is not the points that came back", () => {
-    const other = { ...results[0], stored: { ...results[0].stored!, answer: { ...results[0].stored!.answer, lines: [{ text: "other", cites: ["p2"], course_ids: ["a"] }] } } }
+    const other = {
+      ...results[0],
+      stored: {
+        ...results[0].stored!,
+        answer: { ...results[0].stored!.answer, lines: [{ text: "other", cites: ["p2"], course_ids: ["a"] }] },
+      },
+    }
     expect(summarise(set, [other, ...results.slice(1)]).pageHits).toBe(0)
   })
   it("says how many were not asked yet", () => {
@@ -267,19 +286,33 @@ describe("outRefusal", () => {
 })
 
 describe("renderSheet", () => {
-  const set = parseSet(raw([q("C1", true, { key_fact: "kf", pages: [{ course: "Course A", page: 4 }], trap: "tr" }), q("N1", false)]))
-  const passage = { course_id: "a", course: "Course A", file: "file.pdf", page: 4, start_seconds: null, text: "FULL PASSAGE\nsecond line" }
+  const set = parseSet(
+    raw([q("C1", true, { key_fact: "kf", pages: [{ course: "Course A", page: 4 }], trap: "tr" }), q("N1", false)]),
+  )
+  const passage = {
+    course_id: "a",
+    course: "Course A",
+    file: "file.pdf",
+    page: 4,
+    start_seconds: null,
+    text: "FULL PASSAGE\nsecond line",
+  }
   const covered: AskResult = {
-    ...line("C1", 200, {
-      answer: {
-        covered: true,
-        points: [{ text: "A point", courses: ["Course A"], sources: [] }],
-        leftOut: 1,
-        notChecked: 0,
-        unreadFiles: 2,
+    ...line(
+      "C1",
+      200,
+      {
+        answer: {
+          covered: true,
+          points: [{ text: "A point", courses: ["Course A"], sources: [] }],
+          leftOut: 1,
+          notChecked: 0,
+          unreadFiles: 2,
+        },
+        problem: null,
       },
-      problem: null,
-    }, 0.0123),
+      0.0123,
+    ),
     stored: {
       id: "row",
       question: "question C1",
@@ -296,7 +329,20 @@ describe("renderSheet", () => {
   }
   it("shows the expectation, what came back, every point with its full passage, and what was left out", () => {
     const sheet = renderSheet(set, [covered, line("N1", 502, { error: "Something went wrong" }, 0)])
-    for (const part of ["C1", "kf", "tr", "A point", "FULL PASSAGE", "second line", "Course A", "file.pdf", "Dropped point", "no_support", "OTHER PASSAGE", "$0.0123"]) {
+    for (const part of [
+      "C1",
+      "kf",
+      "tr",
+      "A point",
+      "FULL PASSAGE",
+      "second line",
+      "Course A",
+      "file.pdf",
+      "Dropped point",
+      "no_support",
+      "OTHER PASSAGE",
+      "$0.0123",
+    ]) {
       expect(sheet).toContain(part)
     }
     expect(sheet).toMatch(/error/i)
@@ -313,7 +359,13 @@ describe("renderSheet", () => {
     expect(renderSheet(set, [{ ...covered, stored: null }])).toMatch(/no stored/i)
   })
   it("does not show a stored row's passages under points that are not the ones that came back", () => {
-    const other = { ...covered, stored: { ...covered.stored!, answer: { ...covered.stored!.answer, lines: [{ text: "Another", cites: ["p1"], course_ids: ["a"] }] } } }
+    const other = {
+      ...covered,
+      stored: {
+        ...covered.stored!,
+        answer: { ...covered.stored!.answer, lines: [{ text: "Another", cites: ["p1"], course_ids: ["a"] }] },
+      },
+    }
     expect(renderSheet(set, [other])).toMatch(/does not match/i)
   })
 })
