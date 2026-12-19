@@ -203,6 +203,30 @@ describe("the words of a result", () => {
     expect(read(text, words)).toBe(said)
   })
 
+  it.each([
+    "Visible text:",
+    "Visible text in reading order:",
+    "Visible text,\nin reading order:",
+    "Visible text in the image, in reading order:",
+    "Visible text (reading order, as labeled in the illustration):",
+    "Transcription of visible text, in reading order:",
+    "The only visible text in reading order:",
+  ])("leave out what the reader of a picture says itself: %j", (label) => {
+    expect(read(`Rib ${label}\nthe wing: 1st. Description: a photo.`, "wing")).toBe(
+      "Rib the [wing]: 1st. Description: a photo.",
+    )
+    // Not even when he looks for it, and then it takes no room either.
+    expect(read(`${label} ${filler(60)}`, "visible text order")).toMatch(/^filler0 .* filler\d+…$/)
+  })
+
+  it.each([
+    "There is no visible text in the picture. Description: a photo.",
+    "The invisible text: a wing.",
+    "Read the text: a wing.",
+  ])("leave every other sentence as it is: %j", (text) => {
+    expect(read(text, "elbow")).toBe(text)
+  })
+
   it("leave what looks like a page's code as the words it is", () => {
     expect(excerpt("<b>wing</b> <script>", "wing")).toEqual([
       { text: "<b>", marked: false },

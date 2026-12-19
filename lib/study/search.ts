@@ -105,9 +105,12 @@ export function pickResults({ together, apart }: FoundPassages, words: string): 
     .sort((a, b) => rank(a) - rank(b) || nearest(b) - nearest(a))
 }
 
+/** What the reader of a picture puts above the words it read, in nearly all of its wordings. The slide does not say it. */
+const READERS_LABEL = /(?:the only |transcription of )?\bvisible text\b[^:.]{0,80}:/gi
+
 /** A passage on one line, with his words marked. Of a long one the part where most of his different words are. */
 export function excerpt(passage: string, words: string): MarkedText {
-  const text = passage.replace(/\s+/g, " ").trim()
+  const text = passage.replace(READERS_LABEL, " ").replace(/\s+/g, " ").trim()
   const hits = finder(words)(text)
   let best: { count: number; from: number; to: number } = { count: 0, from: 0, to: ABOUT }
   for (const [i, { from }] of hits.entries()) {

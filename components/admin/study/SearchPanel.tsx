@@ -23,7 +23,8 @@ const linkId = (result: string) => `result-${result}`
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
 
 function foundLine({ courses }: SearchAnswer): string {
-  if (!courses.length) return "Nothing in your courses matches this. Try another word, or ask it as a question."
+  if (!courses.length)
+    return "Nothing in your courses matches this. Check the spelling, try another word, or ask it as a question."
   const places = courses.reduce((n, c) => n + c.results.length, 0)
   return `${count(places, "place")} in ${count(courses.length, "course")}`
 }

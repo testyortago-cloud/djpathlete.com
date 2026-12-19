@@ -203,7 +203,9 @@ describe("the search page", () => {
   it("that found nothing says what he can do", async () => {
     arrive()
     await answer([])
-    expect(status()).toBe("Nothing in your courses matches this. Try another word, or ask it as a question.")
+    expect(status()).toBe(
+      "Nothing in your courses matches this. Check the spelling, try another word, or ask it as a question.",
+    )
     expect(link("Ask a question").getAttribute("href")).toBe("/admin/study/ask")
     expect(screen.queryByText(/place/)).toBeNull()
     expect(box().value).toBe("winging")
