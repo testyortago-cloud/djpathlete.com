@@ -89,7 +89,11 @@ async function marksBefore(businessId: string) {
   return { question: question?.last_asked_at ?? null, audit: audit?.created_at ?? null }
 }
 
-/** The cost on the audit row of the request. The row is written after the response, so wait for it a few seconds. */
+/**
+ * The cost on the audit row of the request: the newest one since the mark that has a cost on it (a request that never
+ * reached the model leaves a row without one, and a late one of those must not be taken for this). The row is written
+ * after the response, so wait for it a few seconds.
+ */
 async function auditCost(since: string | null): Promise<unknown> {
   for (const wait of AUDIT_WAIT_MS) {
     await new Promise((ok) => setTimeout(ok, wait))
@@ -98,10 +102,13 @@ async function auditCost(since: string | null): Promise<unknown> {
       .select("metadata")
       .eq("action", "study.question_asked")
       .order("created_at", { ascending: false })
-      .limit(1)
+      .limit(5)
     if (since) query = query.gt("created_at", since)
-    const row = await firstOf<{ metadata: { cost_usd?: unknown } | null }>(query)
-    if (row) return row.metadata?.cost_usd
+    const { data, error } = await query
+    if (error) throw new Error(error.message)
+    const costs = (data as { metadata: { cost_usd?: unknown } | null }[]).map((r) => r.metadata?.cost_usd)
+    const found = costs.find((c) => typeof c === "number")
+    if (found !== undefined) return found
   }
   return undefined
 }

@@ -32,7 +32,7 @@ describe("parseSet", () => {
 
   it.each([
     ["a missing business", { ...raw(), business_id: undefined }],
-    ["a business that is not an id", { ...raw(), business_id: "trailhead" }],
+    ["a business that is not an id", { ...raw(), business_id: "not-an-id" }],
     ["a missing limit", { ...raw(), max_usd: undefined }],
     ["a limit of nothing", { ...raw(), max_usd: 0 }],
     ["no questions", raw([])],
