@@ -348,6 +348,23 @@ describe("a change given as the whole amount", () => {
     ["A tilt of 5° is abnormal.", "A 5° difference b/t sides is abnormal"],
     ["The space was 50% to 60%.", "It can reduce the space by 50% to 60%."],
     ["Bend the knee 15°.", "15° more flexion than before"],
+    // Sessions, jumps and the like, and a step of every few weeks.
+    ["Do 1 session per week.", "They did 1 more session per week"],
+    ["Train 2 sessions per week.", "Frequency\n+2 sessions per week"],
+    ["Do 1 set.", "Add 1 set every 2 weeks"],
+    ["Do 20 jumps per session.", "Add 20 jumps per session every second week"],
+    ["Throw 6 balls per session.", "Add 6 balls every third session"],
+    ["Hold it for 10 s.", "20 s → 30 s → 40 s (increments of 10 s every 2 weeks)"],
+    // "3/10" is no place that gives 10 seconds.
+    ["Hold it for 10 s.", "Hold it 10 s longer each week. Keep pain at 3/10 or less."],
+    ["Bend the knee to 15°.", "Bend a further 15° of flexion each week"],
+    ["Take 2 s on the way down.", "Slow the way down by 2 s"],
+    ["The reach was 4 cm.", "4 cm greater reach than the other group"],
+    ["The reach was 10°.", "Reach: +10° vs the other group"],
+    // In the line, "lower" is what to do, and "raise" an exercise.
+    ["Lower for 2 s.", "Go down 2 s slower than before"],
+    ["Calf-raise endurance is 7 repetitions.", "They did 7 more repetitions than before"],
+    ["Leg raise strength is 5 kg.", "They lifted 5 kg more than before"],
   ])("leaves out %j from %j", (line, passage) => expect(loses(line, passage)).toBe(true))
 
   it.each([
@@ -389,6 +406,47 @@ describe("a change given as the whole amount", () => {
     ["Being tired raised the slip 4 mm.", "The slip increased by 4 mm"],
     ["The slip rose 4 mm. The range was 2 to 7 mm.", "The slip increased by 4 mm (range, 2-7 mm)"],
   ])("lets through %j from %j: other words for the change", (line, passage) => expect(loses(line, passage)).toBe(false))
+
+  // Two changes in the passage: what the line says of the one must not speak for the other.
+  const TWO =
+    "The slip increased by 4 mm. The tilt increased by 2 mm. Space is reduced by 6% to 40%. Cut the reps by 3."
+  it.each([
+    "The average 4 mm slip may mean a 6% to 40% reduction in space.",
+    "A slip of 4 mm gives a 6% to 40% loss of space.",
+    "Let it slip 4 mm and cut the reps by 3.",
+    "Cut the reps by 3 and use a 4 mm slip.",
+    "The slip is 4 mm and the tilt grows by 2 mm.",
+    "The slip is 4 mm, but the tilt was 2 mm more.",
+    "The tilt rose 2 mm and the slip was 4 mm.",
+    "After a reduction of 6% in space, the slip was 4 mm.",
+    "The slip of 4 mm makes the tilt grow by 2 mm and is a 6% loss of space.",
+  ])("leaves out %j: its change belongs to another number", (line) => expect(loses(line, TWO)).toBe(true))
+
+  it.each([
+    "There was a 4 mm and a 2 mm increase.",
+    "They rose by 4 mm and by 2 mm.",
+    "They rose by 4 and 2 mm.",
+    "The slip rose by 4 mm and the tilt by 2 mm.",
+    "The slip rose by 4 mm in the first test and was 2 mm more in the second.",
+    "An increase of 4 mm was seen in the slip, and of 2 mm in the tilt.",
+    "The increase was 4 mm in the slip and was 2 mm in the tilt.",
+    "The slip and tilt increased: 4 mm and 2 mm.",
+    "Cut the reps by 3 and let it slip 4 mm more.",
+    "4 mm more slip is a 6% to 40% reduction in space.",
+    "The 4 mm is a 6% to 40% reduction in space.",
+    "For every 4 mm, space may fall by 6%.",
+    "Per 4 mm, space may fall by 6%.",
+    "The tilt rises 2 mm in the squat and in the press 4 mm.",
+    "The tilt rises 2 mm when the slip is high, but if it is low 4 mm.",
+    "The slip rose by 2 mm (range, 2 to 4 mm).",
+    "4 mm is added 3 times.",
+    "A 2 mm rise in tilt is half the slip's 4 mm.",
+    "The tilt's rise of 2 mm is as clear as the slip's 4 mm.",
+    "At 4 mm up, cut the reps by 3.",
+    "The slip is 4 mm up and the tilt rose 2 mm.",
+    "The slip lags by 4 mm.",
+    "It added 2 mm of tilt and took 4 mm off the slip.",
+  ])("lets through %j: its change speaks for every amount", (line) => expect(loses(line, TWO)).toBe(false))
 
   it.each([
     // Whole amounts, with a change beside them.
@@ -435,6 +493,21 @@ describe("a change given as the whole amount", () => {
     ["Squat to 60°.", "Squat 60° lower pain"],
     ["Do 2 sessions a week.", "Strength is improved by 2 weekly sessions"],
     ["60% of people had less pain.", "Reduction in pain in 60% of people"],
+    ["Do 2 sessions per week.", "Add 2 sessions per week"],
+    ["Do 2 sessions per week.", "Strength work + 2 sessions per week of running"],
+    ["Do 20 jumps per session.", "Add 20 jumps per session"],
+    ["The frontal plane angle is 5°.", "Frontal plane: +5°"],
+    ["Sprint 10 m.", "10 m faster sprint than before"],
+    ["Test it at 60°.", "60° greater torque than the other side"],
+    ["Sprint 10 m.", "Sprint 5/10 m. Go 10 m further each week."],
+    ["Keep pain at 3/10 or less.", "Hold it 10 s longer each week. Keep pain at 3/10 or less."],
+    ["Keep pain at 3 on a 10-point scale.", "Hold it 10 s longer each week. Keep pain at 3/10 or less."],
+    ["Stretch for 10 minutes.", "An additional 10 minutes of stretching"],
+    ["Raise the heel 2 cm.", "Raise the heel by 2 cm"],
+    ["Do calf raises with 20 kg per set.", "Calf raise 20 kg per set"],
+    ["Squat 40 kg per set.", "Slow squats 40 kg per set"],
+    ["Use 5 kg per set.", "Lower trap raise 5 kg per set"],
+    ["Let the hip go down 5 cm.", "Drop the hip by 5 cm"],
   ])("lets through %j from %j", (line, passage) => expect(loses(line, passage)).toBe(false))
 
   it("looks in every passage the line cites, and stays silent when none has the number", () => {
@@ -453,7 +526,7 @@ describe("a change given as the whole amount", () => {
     expect(loses("The slide names three tests.", "Add 3 sets each week.")).toBe(false)
   })
 
-  it("does not see a change word that belongs to another number: the model's check does", () => {
+  it("does not see that a change word without a number belongs elsewhere: the model's check does", () => {
     expect(loses("Add load after you run 300 m per session.", "Increase 300 m per session.")).toBe(false)
   })
 })
