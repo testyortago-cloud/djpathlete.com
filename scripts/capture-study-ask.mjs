@@ -1,13 +1,17 @@
 // Captures "Ask your courses" in Study (P6.2) on the REAL dev app: the waiting state, an answer, "not covered", the
 // recent questions with one opened, and a phone.
 //
-//   npm run dev                                  # port 3050, from the study worktree
-//   node scripts/capture-study-ask.mjs --pay     # asks 3 real questions: at most about $0.15 of the live AI balance
-//   node scripts/capture-study-ask.mjs           # asks nothing: only the recent questions
+//   npm run dev                                                # port 3050, from the study worktree
+//   node scripts/capture-study-ask.mjs <words.json>            # asks nothing: the list, a phone, a lost connection
+//   REPLIES=<folder> node scripts/capture-study-ask.mjs <…>    # asks nothing: plays back reply-1.json to reply-3.json
+//   node scripts/capture-study-ask.mjs <words.json> --pay      # asks 3 real questions, for real money (lib/study/estimate.ts)
 //
 // LIGHT ONLY (admin). DEV CLONE ONLY. With --pay it leaves 3 questions in "Trailhead Strength & Conditioning". Each is
 // sent by one press and never pressed again, whatever goes wrong: a second press is a second bill.
-// The pictures without notes, and where the notes go, are kept in RAW (a temporary folder unless it is set).
+// <words.json> holds the words of the courses, which do not belong in this repository:
+//   { "answered": a question, "notCovered": a question, "onePart": { "question", "area": its code, "course": its id },
+//     "lost": a question that is not in the list yet }
+// The pictures without notes, where the notes go, and the replies are kept in RAW (a temporary folder unless it is set).
 
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -22,10 +26,9 @@ const RAW = process.env.RAW ?? mkdtempSync(join(tmpdir(), "study-ask-"))
 const DSF = 2
 const BUSINESS = "82d5b238-1653-4a04-9d2d-2f65e5a8c225" // Trailhead Strength & Conditioning
 const PAY = process.argv.includes("--pay")
-
-const ANSWERED = "What does the levator scapulae do, and where does it attach?"
-const NOT_COVERED = "How long should a runner rest with a stress fracture in the shin?"
-const ONE_PART = "Is the empty can or the full can better when the shoulder is sore?"
+const REPLIES = process.env.REPLIES
+if (PAY && REPLIES) throw new Error("either --pay or REPLIES")
+const { answered, notCovered, onePart, lost } = JSON.parse(readFileSync(process.argv[2], "utf8"))
 
 const env = {}
 for (const line of readFileSync(".env.local", "utf8").split("\n")) {
@@ -111,6 +114,14 @@ try {
     writeFileSync(join(RAW, `reply-${sent}.json`), await r.text())
   })
 
+  if (REPLIES) {
+    await page.route("**/api/admin/study/ask", async (route) => {
+      await new Promise((ok) => setTimeout(ok, 1500))
+      const body = readFileSync(join(REPLIES, `reply-${sent}.json`), "utf8")
+      await route.fulfill({ status: 200, contentType: "application/json", body })
+    })
+  }
+
   const open = async () => {
     await page.goto(`${APP}/admin/study/ask`, { waitUntil: "networkidle" })
     await page.addStyleTag({ content: `nextjs-portal, [data-nextjs-toast] { display: none !important; }` })
@@ -135,10 +146,10 @@ try {
   }
 
   await open()
-  if (PAY) {
+  if (PAY || REPLIES) {
     // By keyboard.
     await box.focus()
-    await page.keyboard.type(ANSWERED)
+    await page.keyboard.type(answered)
     await page.keyboard.press("Enter")
     await status.waitFor()
     await page.waitForTimeout(300) // the button fades out
@@ -147,7 +158,7 @@ try {
       subtitle: "The question is sent once. Pressing again does nothing until the answer is there.",
       markers: [
         [box, "Your question stays here until it is answered."],
-        [status, "What is happening, and how long it can take.", "before"],
+        [status, "What is happening, and that you need not wait here.", "before"],
       ],
     })
     await outcome()
@@ -162,26 +173,12 @@ try {
         [answer.getByRole("button", { name: /^Enlarge/ }).first(), "Press a picture to see it large.", "before"],
         [courses.getByRole("listitem").last(), "The courses that say it.", "after"],
         [courses.locator("xpath=..").getByRole("link").last(), "Opens the file at that page.", "after"],
-        [page.locator("#question-about"), "What one question can cost.", "before"],
+        [page.locator("#question-about"), "What a question costs.", "before"],
       ],
     })
-
-    await page.setViewportSize({ width: 390, height: 1100 })
-    await answer.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + scrollY - 80))
-    await page.waitForTimeout(500)
-    await shoot(page, "05-phone-answer.png", {
-      scale: 1.5,
-      title: "The answer on a phone",
-      subtitle: "The page goes to the answer when it comes.",
-      markers: [
-        [answer.getByRole("button", { name: /^Enlarge/ }).first(), "The picture is above its words.", "after"],
-        [answer.getByRole("link").first(), "Large enough to tap.", "after"],
-      ],
-    })
-    await page.setViewportSize({ width: 1440, height: 1000 })
 
     // With the mouse.
-    await box.fill(NOT_COVERED)
+    await box.fill(notCovered)
     await ask.click()
     await status.waitFor()
     await outcome()
@@ -200,24 +197,32 @@ try {
       ],
     })
 
-    // Asked of one part, and he leaves before the answer is there.
-    await page.getByLabel("Body area").selectOption({ label: "Shoulder" })
-    await page.getByLabel("Course", { exact: true }).selectOption({ label: "Simplifying Shoulder Health" })
-    await box.fill(ONE_PART)
-    const answered = page.waitForResponse(isAsk, { timeout: 180_000 })
+    // Asked of one part, on a phone.
+    await page.setViewportSize({ width: 390, height: 1100 })
+    await page.getByLabel("Body area").selectOption(onePart.area)
+    await page.getByLabel("Course", { exact: true }).selectOption(onePart.course)
+    await box.fill(onePart.question)
     await ask.click()
     await status.waitFor()
-    const pages = page.getByRole("navigation", { name: "Study" })
-    await pages.getByRole("link", { name: "Courses" }).click()
-    await page.getByRole("heading", { name: "Add a course" }).waitFor()
-    console.log(`  left the page; the answer came with ${(await answered).status()}`)
-    await page.waitForTimeout(3000)
-    await pages.getByRole("link", { name: "Ask" }).click()
-    await recent.getByRole("button", { name: ONE_PART }).waitFor({ timeout: 30_000 })
-    console.log("  back on the page: the question is in the list")
+    await outcome()
+    await pictures(answer)
+    await answer.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + scrollY - 80))
+    await page.waitForTimeout(500)
+    await shoot(page, "05-phone-answer.png", {
+      scale: 1.5,
+      title: "The answer on a phone",
+      subtitle: "Everything is in one column, the picture above its words.",
+      markers: [
+        [answer.getByText(/^Only in:/), "It was asked of this part only.", "after"],
+        [answer.getByRole("button", { name: /^Enlarge/ }).first(), "Tap a picture to see it large.", "after"],
+        [answer.getByRole("link").first(), "Opens the file at that page.", "after"],
+      ],
+    })
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await open()
   }
 
-  const row = recent.getByRole("button", { name: ONE_PART })
+  const row = recent.getByRole("button", { name: onePart.question })
   const notes = {
     title: "What you asked before",
     subtitle: "Press a question to read its answer again. That costs nothing.",
@@ -260,7 +265,28 @@ try {
       [recent.getByRole("heading"), "What you asked before.", "after"],
     ],
   })
-  console.log(`questions sent: ${sent}`)
+
+  // Stopped in the browser, so nothing is asked.
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await open()
+  await page.unrouteAll()
+  await page.route("**/api/admin/study/ask", (route) => route.abort())
+  await box.fill(lost)
+  await ask.click()
+  const problem = page.locator("main").getByRole("alert")
+  await problem.waitFor()
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.waitForTimeout(500)
+  await shoot(page, "07-connection-lost.png", {
+    title: "When the connection is lost",
+    subtitle: "The question may still be answered and paid for, so it is not asked a second time.",
+    markers: [
+      [problem, "What happened, and what to do.", "before"],
+      [page.getByRole("button", { name: "Look again" }), "Reads the list below again. It asks nothing.", "after"],
+      [box, "Your question is still here."],
+    ],
+  })
+  console.log(`questions ${REPLIES ? "played back" : "sent"}: ${sent - 1}`)
 } finally {
   await browser.close()
 }
