@@ -10,7 +10,7 @@ import { RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { CostDialog } from "@/components/admin/study/CostDialog"
 import { leftOutNote, unreadNote } from "@/components/admin/study/write-up-words"
-import { STUDY_API, refreshPage } from "@/components/admin/study/study-api"
+import { STUDY_API, refreshAfter, refreshPage } from "@/components/admin/study/study-api"
 import type { WriteUpKind } from "@/lib/db/study-outputs"
 import type { OverviewChange } from "@/lib/study/overview-changes"
 import type { Made, WriteUpView } from "@/lib/study/overview-view"
@@ -125,11 +125,12 @@ export function WriteUpPanel<F extends Made>({
           body={({ resumes }) => ({ ...ofCourse, mode: resumes ? "resume" : "new" })}
           onClose={() => setAsking(false)}
           onDone={(_, problem) => {
-            if (problem) toast.error(problem)
+            // Long enough to read the longest one.
+            if (problem) toast.error(problem, { duration: 10_000 })
             setAsking(false)
             // Refused or not, the page shows how it stands now: already being written, which starts the 5 s refresh, or
             // why it could not start.
-            void refreshPage(router)
+            void refreshAfter(router)
           }}
         />
       )}

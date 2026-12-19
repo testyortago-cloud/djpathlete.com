@@ -6,7 +6,7 @@ const refresh = vi.fn()
 const router = { refresh }
 vi.mock("next/navigation", () => ({ useRouter: () => router }))
 
-import { refreshPage } from "@/components/admin/study/study-api"
+import { refreshAfter, refreshPage } from "@/components/admin/study/study-api"
 import { useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
 import { THERE } from "./connection"
 
@@ -55,6 +55,82 @@ describe("refreshPage", () => {
     expect(refresh).not.toHaveBeenCalled()
     waiting.forEach((answer) => answer())
     await done
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("refreshAfter: what he did has to come on the page, also when the connection was just gone", () => {
+  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+  const down = GONE[0][1]
+  beforeEach(() => {
+    vi.useFakeTimers()
+    window.history.replaceState(null, "", "/admin/study/topics/t1")
+  })
+
+  it("refreshes once, and looks no more, when the server answers", async () => {
+    server(THERE)
+    void refreshAfter(router)
+    await pass(60_000)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(looks).toHaveLength(1)
+  })
+
+  it.each(GONE)("with %s it looks again every 5 s, and refreshes when the server is back", async (_what, says) => {
+    server(says)
+    void refreshAfter(router)
+    await pass(15_000)
+    expect(looks).toHaveLength(4)
+    expect(refresh).not.toHaveBeenCalled()
+    server(THERE)
+    await pass(5_000)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    await pass(60_000)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("gives up after 2 minutes", async () => {
+    server(down)
+    void refreshAfter(router)
+    await pass(600_000)
+    expect(looks).toHaveLength(24)
+    server(THERE)
+    await pass(60_000)
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it("stops when he goes to another page, also when the answer is on its way", async () => {
+    server(down)
+    void refreshAfter(router)
+    await pass(5_000)
+    server(THERE, true)
+    await pass(5_000)
+    expect(waiting).toHaveLength(1)
+    window.history.replaceState(null, "", "/admin/study")
+    waiting[0]()
+    await pass(60_000)
+    expect(refresh).not.toHaveBeenCalled()
+    expect(looks).toHaveLength(3)
+  })
+
+  // What a page looked like is kept for half a minute, and he may be back by then.
+  it("the first time it refreshes where he is by then", async () => {
+    server(THERE, true)
+    void refreshAfter(router)
+    window.history.replaceState(null, "", "/admin/study")
+    waiting[0]()
+    await pass(0)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("after a second thing he did, only that one goes on looking", async () => {
+    server(down)
+    void refreshAfter(router)
+    await pass(1_000)
+    void refreshAfter(router)
+    await pass(9_000)
+    expect(looks).toHaveLength(3)
+    server(THERE)
+    await pass(60_000)
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 })

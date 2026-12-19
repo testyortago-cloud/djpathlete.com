@@ -12,7 +12,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { messageOf, studyApi } from "@/components/admin/study/study-api"
+import { messageOf, statusOf, studyApi } from "@/components/admin/study/study-api"
+
+/** Without an answer it may have started all the same, and a second one is paid for too. */
+const lost = (slow: boolean) =>
+  slow
+    ? "The connection was lost, so we can't say if it worked. Wait a few minutes, refresh this page and look before you press it again."
+    : "The connection was lost, so we can't say if it started. Once you are back online, refresh this page and look before you press it again."
 
 type Cost = { estimate: { usd: number; label: string }; unreadFiles?: number; resumes?: boolean }
 
@@ -71,7 +77,7 @@ export function CostDialog<Answer>({
         setSending(false)
         return
       }
-      onDone(null, messageOf(err))
+      onDone(null, statusOf(err) ? messageOf(err) : lost(!!waiting))
     }
   }
 

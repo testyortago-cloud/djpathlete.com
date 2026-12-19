@@ -2,13 +2,19 @@
 // route's own `error` text, so a toast can show it as is, with the answer's `status` and whole body (`data`) on it.
 export const STUDY_API = "/api/admin/study"
 export const GENERIC_ERROR = "Something went wrong. Try again."
+const NO_ANSWER = "No answer came back. Check your connection, then try again."
+
+/** There was no connection, or the answer broke off half way. A TypeError, as fetch itself gives: see retryWhileDown. */
+function noAnswer(): never {
+  throw new TypeError(NO_ANSWER)
+}
 
 export async function studyApi<T = unknown>(url: string, method: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
-  })
+  }).catch(noAnswer)
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     throw Object.assign(new Error((data as { error?: string } | null)?.error ?? GENERIC_ERROR), {
@@ -16,6 +22,7 @@ export async function studyApi<T = unknown>(url: string, method: string, body?: 
       data,
     })
   }
+  if (data === null && res.status !== 204) noAnswer()
   return data as T
 }
 
@@ -39,10 +46,34 @@ export async function serverAnswers(): Promise<boolean> {
   }
 }
 
+type Router = { refresh: () => void }
+
 /**
  * The refresh for where no answer may have come before it, or where nobody pressed anything. Without a connection the
- * page stays as it is. `wanted` is asked once the server has answered.
+ * page stays as it is. `wanted` is asked once the server has answered. Gives whether it did.
  */
-export async function refreshPage(router: { refresh: () => void }, wanted = () => true) {
-  if ((await serverAnswers()) && wanted()) router.refresh()
+export async function refreshPage(router: Router, wanted = () => true) {
+  const answered = await serverAnswers()
+  if (answered && wanted()) router.refresh()
+  return answered
+}
+
+const LOOKS = 24
+const BETWEEN_LOOKS_MS = 5_000
+let latest = 0
+
+/**
+ * The refresh after something he did. Left out, the page would stay old without a word, and he could do it once more. So
+ * without a connection it looks again, for 2 minutes, until he goes to another page. The first time it refreshes there
+ * too: Next keeps what a page looked like for half a minute.
+ */
+export async function refreshAfter(router: Router) {
+  const mine = ++latest
+  const page = window.location.pathname
+  if (await refreshPage(router)) return
+  const wanted = () => mine === latest && window.location.pathname === page
+  for (let look = 1; look < LOOKS; look++) {
+    await new Promise((r) => setTimeout(r, BETWEEN_LOOKS_MS))
+    if (!wanted() || (await refreshPage(router, wanted))) return
+  }
 }

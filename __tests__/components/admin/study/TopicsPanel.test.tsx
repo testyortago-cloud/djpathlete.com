@@ -15,7 +15,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }))
 
 import { TopicsPanel } from "@/components/admin/study/TopicsPanel"
 import type { TopicView } from "@/lib/study/topic-view"
-import { THERE, cutConnection } from "./connection"
+import { OWN_CLOCK, THERE, connectionBack, cutConnection } from "./connection"
 import { withKeyboard } from "./keyboard"
 
 const API = "/api/admin/study/topics"
@@ -220,7 +220,8 @@ describe("suggesting", () => {
   })
 
   // A refresh that cannot reach the server takes the whole page away, and the browser's error page comes instead.
-  it("when nothing arrives it says so and leaves the page", async () => {
+  it("when nothing arrives it says so, leaves the page, and shows the list once the connection is back", async () => {
+    vi.useFakeTimers(OWN_CLOCK)
     stubFetch({ GET: cost })
     show([SUGGESTED])
     press("Suggest topics")
@@ -228,10 +229,15 @@ describe("suggesting", () => {
     await box.findByText("This will cost up to about $0.02.")
     const looked = cutConnection()
     press("Suggest topics", box)
-    expect(await screen.findByRole("alert")).toBeTruthy()
+    // The server goes on without us, for a minute or two.
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The connection was lost, so we can't say if it worked. Wait a few minutes, refresh this page and look before you press it again.",
+    )
     expect(refresh).not.toHaveBeenCalled()
     await looked()
     expect(refresh).not.toHaveBeenCalled()
+    await connectionBack()
+    expect(refresh).toHaveBeenCalledTimes(1)
   })
 
   it.each([

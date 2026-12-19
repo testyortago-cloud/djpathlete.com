@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { DataTableCard } from "@/components/ui/data-table"
 import { PointPicture } from "@/components/admin/study/Points"
 import { SearchBox } from "@/components/admin/study/SearchBox"
-import { GENERIC_ERROR, STUDY_API, messageOf, statusOf, studyApi } from "@/components/admin/study/study-api"
+import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
 import { TAP } from "@/components/admin/study/WriteUpPanel"
 import { SEARCH_MIN, type SearchAnswer, type SearchResult } from "@/lib/study/search"
 import { keepSearch, keptSearch } from "@/lib/study/search-handover"
@@ -55,13 +55,9 @@ export function SearchPanel() {
     // Puts a phone's keyboard away, which would cover the results.
     box.current?.blur()
     try {
-      const answer = await studyApi<SearchAnswer | null>(`${STUDY_API}/search`, "POST", { words })
-      // It broke off half way, which studyApi gives as nothing.
-      if (!answer) throw new Error(GENERIC_ERROR)
-      setFound(answer)
+      setFound(await studyApi<SearchAnswer>(`${STUDY_API}/search`, "POST", { words }))
     } catch (err) {
-      // Without a status there was no whole answer, and the browser's own words for that help nobody.
-      setProblem(statusOf(err) ? messageOf(err) : GENERIC_ERROR)
+      setProblem(messageOf(err))
     } finally {
       onItsWay.current = false
       setBusy(false)

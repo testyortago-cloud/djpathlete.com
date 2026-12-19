@@ -118,10 +118,7 @@ export function AskPanel({
     let connected = true
     try {
       const body = { question, body_areas: area ? [area] : [], course_ids: course ? [course] : [] }
-      const reply = await studyApi<Reply | null>(`${STUDY_API}/ask`, "POST", body)
-      // It broke off half way, which studyApi gives as nothing.
-      if (!reply) throw new Error(CONNECTION_LOST)
-      setLatest(reply)
+      setLatest(await studyApi<Reply>(`${STUDY_API}/ask`, "POST", body))
       setAsked({ question: "", area, course })
     } catch (err) {
       connected = !!statusOf(err)

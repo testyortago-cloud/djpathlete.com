@@ -19,7 +19,7 @@ const refresh = vi.fn()
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }))
 
 import { StudyUploader } from "@/components/admin/study/StudyUploader"
-import { THERE, cutConnection } from "./connection"
+import { OWN_CLOCK, THERE, connectionBack, cutConnection } from "./connection"
 
 function file(path: string, bytes = 10) {
   const f = new File([new Uint8Array(bytes)], path.split("/").pop()!, { type: "application/pdf" })
@@ -163,7 +163,8 @@ describe("StudyUploader", () => {
     tick()
     const looked = cutConnection()
     fireEvent.click(uploadButton())
-    await waitFor(() => expect(screen.getAllByText(/^Failed/)).toHaveLength(2))
+    const failed = "Failed — No answer came back. Check your connection, then try again."
+    await waitFor(() => expect(screen.getAllByText(failed)).toHaveLength(2))
     await screen.findByRole("button", { name: "Add another course" })
     expect(refresh).not.toHaveBeenCalled()
     await looked()
@@ -178,6 +179,25 @@ describe("StudyUploader", () => {
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("1 file added to Course"))
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
     expect(again()).toHaveLength(1)
+  })
+
+  it("a course that was added shows on the page, also when the connection was gone just then", async () => {
+    vi.useFakeTimers(OWN_CLOCK)
+    stubFetch()
+    const answered = fetch
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method === "OPTIONS") throw new TypeError("Failed to fetch")
+      return answered(url, init)
+    })
+    render(<StudyUploader />)
+    pick([file("Course/Week 1/a.pdf")])
+    await screen.findByText("Week 1")
+    tick()
+    fireEvent.click(uploadButton())
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("1 file added to Course"))
+    expect(refresh).not.toHaveBeenCalled()
+    await connectionBack()
+    expect(refresh).toHaveBeenCalledTimes(1)
   })
 
   // jsdom lays nothing out: that the name is really there at 360 px was looked at in the browser.

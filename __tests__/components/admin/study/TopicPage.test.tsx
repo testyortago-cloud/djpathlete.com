@@ -11,7 +11,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }))
 import { CourseTopics } from "@/components/admin/study/CourseTopics"
 import { TopicPage } from "@/components/admin/study/TopicPage"
 import type { TopicCourse, TopicPageView } from "@/lib/study/topic-page"
-import { THERE, cutConnection } from "./connection"
+import { OWN_CLOCK, THERE, connectionBack, cutConnection } from "./connection"
 
 const API = "/api/admin/study/topics/t1"
 const MADE = "2026-12-18T10:05:00+00:00"
@@ -229,15 +229,19 @@ describe("the check", () => {
   it.each([
     ["Mark as checked", view()],
     ["Undo", view({ checked: { on: "18 December 2026", by: "you" } })],
-  ])("when nothing arrives %s says so and leaves the page", async (name, shown) => {
+  ])("when nothing arrives %s says so, leaves the page, and shows how it is afterwards", async (name, shown) => {
+    vi.useFakeTimers(OWN_CLOCK)
     const looked = cutConnection()
     show(shown)
     press(name)
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    expect(toastError).toHaveBeenCalledWith("No answer came back. Check your connection, then try again.")
     expect(refresh).not.toHaveBeenCalled()
     await looked()
     expect(refresh).not.toHaveBeenCalled()
     expect(screen.getByRole("button", { name })).toHaveProperty("disabled", false)
+    await connectionBack()
+    expect(refresh).toHaveBeenCalledTimes(1)
   })
 })
 

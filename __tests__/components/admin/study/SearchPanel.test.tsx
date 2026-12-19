@@ -261,10 +261,11 @@ describe("one search at a time", () => {
 
 describe("a failure", () => {
   const EMPTY = "The AI balance is empty. Top it up, then press Try again."
+  const NO_ANSWER = "No answer came back. Check your connection, then try again."
   it.each<[string, () => Promise<unknown>, string]>([
     ["a refusal", () => reply({ error: EMPTY }, 502), EMPTY],
-    ["no connection", () => respond(new TypeError("Failed to fetch")), "Something went wrong. Try again."],
-    ["an answer that broke off", () => respond(new Response(`{"cour`)), "Something went wrong. Try again."],
+    ["no connection", () => respond(new TypeError("Failed to fetch")), NO_ANSWER],
+    ["an answer that broke off", () => respond(new Response(`{"cour`)), NO_ANSWER],
   ])("of %s is said, keeps his words, and can be tried again", async (_what, fail, said) => {
     arrive("winging", "9")
     await fail()

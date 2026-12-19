@@ -1,5 +1,5 @@
 // The connection, for the tests of what a Study page does without one. What is asked with OPTIONS is serverAnswers().
-import { waitFor } from "@testing-library/react"
+import { act, waitFor } from "@testing-library/react"
 import { expect, vi } from "vitest"
 
 /** From now on nothing arrives. The answer waits until the page has asked whether the server is there, `times` times. */
@@ -17,3 +17,10 @@ export function cutConnection() {
 
 /** For a test's own fetch: the server says that it is there. */
 export const THERE = () => new Response(null, { status: 204 })
+
+/** The server is there again, and the page has had the time to find out. For this the clock is the test's own from the start. */
+export const OWN_CLOCK = { shouldAdvanceTime: true }
+export async function connectionBack() {
+  vi.stubGlobal("fetch", async () => THERE())
+  await act(() => vi.advanceTimersByTimeAsync(5_000))
+}

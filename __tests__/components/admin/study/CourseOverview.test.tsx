@@ -13,7 +13,7 @@ import type { AudioView } from "@/lib/study/audio-view"
 import type { OverviewChange } from "@/lib/study/overview-changes"
 import type { OverviewView } from "@/lib/study/overview-view"
 import type { ReportView } from "@/lib/study/report-view"
-import { THERE, cutConnection } from "./connection"
+import { OWN_CLOCK, THERE, connectionBack, cutConnection } from "./connection"
 
 const URL = "/api/admin/study/courses/c1/generate"
 const line = (text: string, label = "a.pdf, page 4", href: string | null = "/files/f1?page=4") => ({
@@ -118,13 +118,14 @@ describe("CourseOverview", () => {
     press("Make overview")
     await screen.findByText("This will cost up to about $0.08.")
     press("Make overview", within(screen.getByRole("dialog")))
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Already being written."))
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Already being written.", { duration: 10_000 }))
     await waitFor(() => expect(refresh).toHaveBeenCalled())
     expect(screen.queryByRole("dialog")).toBeNull()
   })
 
   // A refresh that cannot reach the server takes the whole page away, and the browser's error page comes instead.
-  it("when nothing arrives it says so and leaves the page", async () => {
+  it("when nothing arrives it says so, leaves the page, and shows how it stands once the connection is back", async () => {
+    vi.useFakeTimers(OWN_CLOCK)
     stubFetch(COST)
     show(null)
     press("Make overview")
@@ -132,10 +133,16 @@ describe("CourseOverview", () => {
     const looked = cutConnection()
     press("Make overview", within(screen.getByRole("dialog")))
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    // It may have started all the same, and a second one is paid for too. So not "try again".
+    expect(toastError.mock.calls[0][0]).toBe(
+      "The connection was lost, so we can't say if it started. Once you are back online, refresh this page and look before you press it again.",
+    )
     expect(refresh).not.toHaveBeenCalled()
     await looked()
     expect(refresh).not.toHaveBeenCalled()
     expect(screen.getByRole("button", { name: "Make overview" })).toBeTruthy()
+    await connectionBack()
+    expect(refresh).toHaveBeenCalledTimes(1)
   })
 
   it("a cost that went up stays in the dialog, shown afresh, and needs another press", async () => {

@@ -17,7 +17,7 @@ import {
   STUDY_API as BASE,
   studyApi as api,
   messageOf,
-  refreshPage,
+  refreshAfter,
   statusOf,
 } from "@/components/admin/study/study-api"
 import { TAP } from "@/components/admin/study/WriteUpPanel"
@@ -340,7 +340,7 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
     )
     for (const [ci, n] of done) toast.success(`${plural(n, "file")} added to ${courseTitles.current[ci]}`)
     setRunning(false)
-    void refreshPage(router)
+    void refreshAfter(router)
   }
 
   async function retry(key: string) {
@@ -348,7 +348,7 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
     setRunning(true)
     if (await runTask(t)) toast.success(`1 file added to ${courseTitles.current[t.course]}`)
     setRunning(false)
-    void refreshPage(router)
+    void refreshAfter(router)
   }
 
   function startOver() {

@@ -213,7 +213,11 @@ describe("dismiss and put back", () => {
 
   it.each([
     ["the server says no", () => new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }), "Forbidden"],
-    ["there is no connection", () => Promise.reject(new TypeError("No connection")), "No connection"],
+    [
+      "there is no connection",
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      "No answer came back. Check your connection, then try again.",
+    ],
   ])("when %s, says so, and the row stays as it was", async (_what, answer, words) => {
     stubFetch(answer)
     show([OPEN])

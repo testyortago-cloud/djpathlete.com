@@ -9,7 +9,7 @@ import { toast } from "sonner"
 import { ArrowLeft, Check, CircleCheck, TriangleAlert } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { PointList, PointRow } from "@/components/admin/study/Points"
-import { STUDY_API, messageOf, refreshPage, studyApi } from "@/components/admin/study/study-api"
+import { STUDY_API, messageOf, refreshAfter, studyApi } from "@/components/admin/study/study-api"
 import { TAP, useRefreshWhile, WriteUpPanel } from "@/components/admin/study/WriteUpPanel"
 import type { CoursePoints, TopicBody, TopicPageView } from "@/lib/study/topic-page"
 import { cn } from "@/lib/utils"
@@ -112,7 +112,7 @@ function CheckedLine({
     } finally {
       setBusy(false)
       // Refused or not, show the page as it is now: it may have been made again.
-      void refreshPage(router)
+      void refreshAfter(router)
     }
   }
 
