@@ -57,8 +57,8 @@ export function costLabel(usd: number): string {
 }
 
 /**
- * What one question is said to cost, before it is asked, so it is set high. Real ones cost up to $0.022 (19 December 2026:
- * 13 to 16 short passages, up to 6 lines). 24 passages of prose and 8 lines, as many as lib/study/ask.ts allows, come to
+ * What one question is said to cost, before it is asked, so it is set high. Real ones cost up to $0.025 (19 December 2026:
+ * 12 to 16 short passages, up to 6 lines). 24 passages of prose and 8 lines, as many as lib/study/ask.ts allows, come to
  * about this.
  */
 export const QUESTION_USD = 0.05

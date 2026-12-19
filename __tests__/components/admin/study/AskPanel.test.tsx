@@ -111,8 +111,8 @@ describe("the box", () => {
     const about = document.getElementById("question-about")!.textContent!
     expect(about).toContain("only from your courses")
     expect(box().getAttribute("aria-describedby")).toBe("question-about")
-    // The dearest of the real questions was $0.0214.
-    expect(Number(/up to about \$(\d\.\d\d)/.exec(about)![1])).toBeGreaterThanOrEqual(0.022)
+    // The dearest of the real questions was $0.0240.
+    expect(Number(/up to about \$(\d\.\d\d)/.exec(about)![1])).toBeGreaterThanOrEqual(0.0241)
   })
 
   it("Enter asks; Shift+Enter, and an Enter that ends a word in another alphabet, do not", () => {

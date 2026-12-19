@@ -130,8 +130,7 @@ export function WriteUpPanel<F extends Made>({
 function MadeNote({ made: { madeOn, droppedLines, unreadFiles } }: { made: Made }) {
   return (
     <p className="border-t border-border pt-4 text-xs text-muted-foreground">
-      Made on {madeOn}.
-      {droppedLines > 0 && ` ${leftOutNote(droppedLines)}`}
+      Made on {madeOn}.{droppedLines > 0 && ` ${leftOutNote(droppedLines)}`}
       {unreadFiles > 0 && ` ${unreadNote(unreadFiles)}`}
     </p>
   )
