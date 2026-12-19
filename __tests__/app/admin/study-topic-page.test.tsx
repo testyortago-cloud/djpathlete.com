@@ -21,6 +21,7 @@ vi.mock("@/lib/db/study-outputs", () => ({
   listStudyTopicPages: vi.fn(),
   resolveStudySources: vi.fn(),
 }))
+vi.mock("@/lib/db/study-questions", () => ({ countOpenStudyGaps: async () => 0 }))
 vi.mock("@/lib/db/users", () => ({ getUserById: vi.fn() }))
 
 import { requirePermission } from "@/lib/permissions/guard"
