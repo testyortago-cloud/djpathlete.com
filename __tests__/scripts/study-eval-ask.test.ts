@@ -2,6 +2,16 @@
 // second run skips, which counts are printed, and where the folder may be. No network, no database, no course words.
 import { describe, expect, it } from "vitest"
 import {
+  collapse,
+  DEFAULT_TRIES,
+  isAnswer,
+  pendingLines,
+  readArgs,
+  recordAnswer,
+  settle,
+  startState,
+  type Answered,
+  type Reads,
   afterAnswer,
   costOf,
   doneIds,
@@ -132,9 +142,11 @@ describe("when to stop", () => {
   })
 })
 
+let tick = 0
+/** Every line has its own `at`, as every real answer has: a line with the same id and `at` replaces the earlier one. */
 const line = (id: string, status: number | null, body: unknown = null, usd = 0.01): AskResult => ({
   id,
-  at: "2026-12-19T10:00:00.000Z",
+  at: `2026-12-19T10:00:${String(++tick).padStart(2, "0")}.000Z`,
   status,
   seconds: 5,
   body,
@@ -146,7 +158,7 @@ const line = (id: string, status: number | null, body: unknown = null, usd = 0.0
 })
 const POINT = { text: "t", courses: ["Course A"] }
 const answerBody = (covered: boolean, points: { text: string; courses: string[] }[] = []) => ({
-  answer: { covered, points, leftOut: 0, notChecked: 0, unreadFiles: 0 },
+  answer: { question: "x", covered, points, leftOut: 0, notChecked: 0, unreadFiles: 0 },
   problem: null,
 })
 
@@ -303,6 +315,7 @@ describe("renderSheet", () => {
       200,
       {
         answer: {
+          question: "question C1",
           covered: true,
           points: [{ text: "A point", courses: ["Course A"], sources: [] }],
           leftOut: 1,
@@ -366,6 +379,300 @@ describe("renderSheet", () => {
         answer: { ...covered.stored!.answer, lines: [{ text: "Another", cites: ["p1"], course_ids: ["a"] }] },
       },
     }
-    expect(renderSheet(set, [other])).toMatch(/does not match/i)
+    expect(renderSheet(set, [other])).toMatch(/does not fit/i)
+  })
+})
+
+// ---- the order of an answer: the raw line, then the reads, then the full line
+
+const fast = { tries: 3, pauseMs: 0 }
+const answered = (over: Partial<Answered> = {}): Answered => ({
+  id: "C1",
+  at: "2026-12-19T11:00:00.000Z",
+  status: 200,
+  seconds: 5,
+  body: answerBody(false),
+  marks: { question: "m1", audit: "m2" },
+  ...over,
+})
+const goodReads = (log: string[] = []): Reads => ({
+  cost: async () => (log.push("cost"), 0.012),
+  stored: async () => (log.push("stored"), { row: null, older: false }),
+  passages: async () => (log.push("passages"), {}),
+})
+const row = {
+  id: "r",
+  question: "x",
+  times_asked: 1,
+  created_at: "",
+  last_asked_at: "",
+  answer: { lines: [], left_out: [], unread_files: 0 },
+}
+
+describe("recordAnswer", () => {
+  it("writes the raw line before the first database read", async () => {
+    const log: string[] = []
+    const reads = { ...goodReads(log), stored: async () => (log.push("stored"), { row, older: false }) }
+    await recordAnswer(answered(), reads, (l) => log.push(l.pending ? "append raw" : "append full"), fast)
+    expect(log).toEqual(["append raw", "cost", "stored", "passages", "append full"])
+  })
+
+  it("keeps the answer when every read fails every time, with the guess and notes, and does not throw", async () => {
+    const lines: AskResult[] = []
+    const calls = { cost: 0, stored: 0 }
+    const reads: Reads = {
+      cost: async () => (calls.cost++, Promise.reject(new Error("fetch failed"))),
+      stored: async () => (calls.stored++, Promise.reject(new Error("fetch failed"))),
+      passages: async () => Promise.reject(new Error("fetch failed")),
+    }
+    const full = await recordAnswer(answered(), reads, (l) => lines.push(l), fast)
+    expect(calls).toEqual({ cost: 3, stored: 3 }) // up to 3 tries each
+    expect(lines).toHaveLength(2)
+    expect(lines[0]).toMatchObject({ pending: true, status: 200, id: "C1" })
+    expect(full).toMatchObject({ pending: false, cost_usd: GUESSED_COST_USD, stored: null })
+    expect(full.cost_note).toMatch(/0\.18/)
+    expect(full.notes?.join(" ")).toMatch(/audit row could not be read/)
+    expect(full.notes?.join(" ")).toMatch(/stored row could not be read/)
+    expect(isAnswer(full)).toBe(true)
+  })
+
+  it("tries each read 3 times unless told otherwise", () => {
+    expect(DEFAULT_TRIES.tries).toBe(3)
+  })
+
+  it("notes the passages when only they cannot be read, and keeps the row and the cost", async () => {
+    const reads: Reads = {
+      ...goodReads(),
+      stored: async () => ({ row, older: true }),
+      passages: async () => Promise.reject(new Error("x")),
+    }
+    const full = await recordAnswer(answered(), reads, () => {}, fast)
+    expect(full).toMatchObject({ cost_usd: 0.012, stored: row, older_gap: true, passages: {} })
+    expect(full.notes).toEqual(["the passages could not be read, so they are not shown"])
+  })
+
+  it("uses a read that works on its third try", async () => {
+    let n = 0
+    const reads: Reads = { ...goodReads(), cost: async () => (++n < 3 ? Promise.reject(new Error("x")) : 0.02) }
+    const full = await recordAnswer(answered(), reads, () => {}, fast)
+    expect(n).toBe(3)
+    expect(full).toMatchObject({ cost_usd: 0.02, cost_note: null })
+    expect(full.notes).toEqual([])
+  })
+
+  it("counts the guess on the raw line, so that the total never falls short", async () => {
+    const lines: AskResult[] = []
+    await recordAnswer(answered(), goodReads(), (l) => lines.push(l), fast)
+    expect(lines[0].cost_usd).toBe(GUESSED_COST_USD)
+    expect(lines[1].cost_usd).toBe(0.012)
+  })
+
+  it("reads no cost for an answer that never reached the model, and none for a refused connection", async () => {
+    const log: string[] = []
+    const never = await recordAnswer(answered({ status: 409, body: { error: "x" } }), goodReads(log), () => {}, fast)
+    expect(log).toEqual([])
+    expect(never.cost_usd).toBe(0)
+    const refused = await recordAnswer(
+      answered({ status: null, not_sent: true, body: { error: "x" } }),
+      goodReads(log),
+      () => {},
+      fast,
+    )
+    expect(log).toEqual([])
+    expect(refused).toMatchObject({ cost_usd: 0, cost_note: null })
+  })
+
+  it("still counts $0.18 for a broken connection that was sent", async () => {
+    const full = await recordAnswer(
+      answered({ status: null, body: { error: "x" } }),
+      { ...goodReads(), cost: async () => undefined },
+      () => {},
+      fast,
+    )
+    expect(full.cost_usd).toBe(GUESSED_COST_USD)
+  })
+})
+
+describe("a process that stops between the raw line and the full one", () => {
+  const raw = (): AskResult => ({
+    ...line("C1", 200, answerBody(true), GUESSED_COST_USD),
+    pending: true,
+    marks: { question: "m1", audit: "m2" },
+  })
+  it("counts as asked, is pending, and counts the guess", () => {
+    const lines = [raw()]
+    expect(doneIds(lines).has("C1")).toBe(true)
+    expect(pendingLines(lines)).toHaveLength(1)
+    expect(startState(lines).spent).toBe(GUESSED_COST_USD)
+  })
+  it("is filled in by the next run from the saved marks, with no question asked, and the cost counts once", async () => {
+    const lines = [raw()]
+    const seen: unknown[] = []
+    const reads = (m: unknown): Reads => ({ ...goodReads(), cost: async () => (seen.push(m), 0.012) })
+    for (const p of pendingLines(lines)) await settle(p, reads(p.marks), (l) => lines.push(l), fast)
+    expect(seen).toEqual([{ question: "m1", audit: "m2" }])
+    expect(lines).toHaveLength(2)
+    expect(pendingLines(lines)).toHaveLength(0)
+    expect(collapse(lines)).toHaveLength(1)
+    expect(startState(lines).spent).toBe(0.012)
+    expect(doneIds(lines).has("C1")).toBe(true)
+    const set = parseSet(raw_set())
+    expect(summarise(set, lines).totalUsd).toBe(0.012)
+  })
+  it("is not 'NOT ASKED YET' on the sheet", () => {
+    const sheet = renderSheet(parseSet(raw_set()), [raw()])
+    expect(sheet).toMatch(/DETAILS COULD NOT BE READ/)
+    expect(sheet).not.toContain("NOT ASKED YET")
+  })
+})
+
+function raw_set() {
+  return { business_id: BUSINESS, max_usd: 1, questions: [q("C1")] }
+}
+
+describe("collapse", () => {
+  it("lets a later line with the same id and `at` replace the earlier, and keeps lines of the same id with another `at`", () => {
+    const a = { ...line("C1", 502, { error: "x" }, 0.1), at: "t1" }
+    const b = { ...line("C1", 200, answerBody(true), 0.2), at: "t2" }
+    const a2 = { ...a, cost_usd: 0.3 }
+    expect(collapse([a, b, a2])).toEqual([a2, b])
+  })
+})
+
+describe("a stored row that does not fit the answer", () => {
+  const set = parseSet(raw([q("C1")]))
+  const base = (): AskResult => ({
+    ...line("C1", 200, {
+      answer: {
+        question: "question C1",
+        covered: true,
+        points: [{ text: "P", courses: [] }],
+        leftOut: 1,
+        notChecked: 0,
+        unreadFiles: 0,
+      },
+      problem: null,
+    }),
+    stored: {
+      ...row,
+      question: "question C1",
+      answer: {
+        lines: [{ text: "P", cites: ["p1"], course_ids: [] }],
+        left_out: [{ text: "DROPPED", cites: ["p2"], reason: "no_support" }],
+        unread_files: 0,
+      },
+    },
+    passages: {
+      p1: { course_id: "a", course: "A", file: "f", page: 1, start_seconds: null, text: "PASSAGE ONE" },
+      p2: { course_id: "a", course: "A", file: "f", page: 2, start_seconds: null, text: "PASSAGE TWO" },
+    },
+  })
+  it("shows its passages and its left-out lines when it fits", () => {
+    const sheet = renderSheet(set, [base()])
+    expect(sheet).toContain("PASSAGE ONE")
+    expect(sheet).toContain("DROPPED")
+    expect(sheet).not.toMatch(/does not fit/)
+  })
+  const shows = (r: AskResult) => {
+    const sheet = renderSheet(set, [r])
+    return { sheet, hidden: !sheet.includes("PASSAGE ONE") && !sheet.includes("DROPPED") && /does not fit/.test(sheet) }
+  }
+  it("shows neither when the number left out differs", () => {
+    const r = base()
+    r.stored!.answer.left_out = []
+    expect(shows(r).hidden).toBe(true)
+  })
+  it("shows neither when the number not checked differs", () => {
+    const r = base()
+    r.stored!.answer.left_out.push({ text: "N", cites: [], reason: "not_checked" })
+    expect(shows(r).hidden).toBe(true)
+  })
+  it("shows neither when the number of unread files differs", () => {
+    const r = base()
+    r.stored!.answer.unread_files = 3
+    expect(shows(r).hidden).toBe(true)
+  })
+  it("shows neither when a new row has another question", () => {
+    const r = base()
+    r.stored!.question = "someone else's question"
+    expect(shows(r).hidden).toBe(true)
+  })
+  it("takes another question on an older gap, whose question is the first one's", () => {
+    const r = { ...base(), older_gap: true }
+    r.stored!.question = "the first question"
+    expect(shows(r).sheet).toContain("PASSAGE ONE")
+  })
+  it("holds an answer with no points to the same numbers and question", () => {
+    const r = base()
+    r.body = {
+      answer: { question: "question C1", covered: false, points: [], leftOut: 0, notChecked: 0, unreadFiles: 0 },
+      problem: null,
+    }
+    r.stored!.answer.lines = []
+    r.stored!.answer.left_out = [{ text: "DROPPED", cites: ["p2"], reason: "no_support" }] // another not-covered row
+    expect(shows(r).hidden).toBe(true)
+  })
+})
+
+describe("the question that was asked", () => {
+  it("says so on the sheet when the set's question is not the one that was asked", () => {
+    const set = parseSet(raw([q("C1")]))
+    const r = line("C1", 200, {
+      answer: { question: "an older wording", covered: false, points: [], leftOut: 0, notChecked: 0, unreadFiles: 0 },
+    })
+    expect(renderSheet(set, [r])).toMatch(/ASKED[^\n]*an older wording/)
+    const same = line("C1", 200, {
+      answer: { question: "question   C1 ", covered: false, points: [], leftOut: 0, notChecked: 0, unreadFiles: 0 },
+    })
+    expect(renderSheet(set, [same])).not.toMatch(/was ASKED/)
+  })
+})
+
+describe("a passage on the sheet", () => {
+  const set = parseSet(raw([q("C1")]))
+  const withText = (text: string): AskResult => ({
+    ...line("C1", 200, {
+      answer: {
+        question: "question C1",
+        covered: true,
+        points: [{ text: "P", courses: [] }],
+        leftOut: 0,
+        notChecked: 0,
+        unreadFiles: 0,
+      },
+    }),
+    stored: {
+      ...row,
+      question: "question C1",
+      answer: { lines: [{ text: "P", cites: ["p1"], course_ids: [] }], left_out: [], unread_files: 0 },
+    },
+    passages: { p1: { course_id: "a", course: "A", file: "f", page: 1, start_seconds: null, text } },
+  })
+  it("is in a fenced block, so that a line starting with > keeps its sign", () => {
+    const sheet = renderSheet(set, [withText("> 90 degrees\n- a dash")])
+    expect(sheet).toContain("```\n> 90 degrees\n- a dash\n```")
+  })
+  it("has a fence longer than any run of backticks inside", () => {
+    const sheet = renderSheet(set, [withText("a ``` b and ````` c")])
+    expect(sheet).toContain("``````\na ``` b and ````` c\n``````")
+  })
+})
+
+describe("readArgs", () => {
+  it("reads the options", () => {
+    expect(readArgs(["--set", "a.json", "--out", "o", "--only", "C1, N2", "--spend"])).toEqual({
+      set: "a.json",
+      out: "o",
+      only: ["C1", "N2"],
+      spend: true,
+    })
+    expect(readArgs(["--set", "a", "--out", "o", "--only=T1"]).only).toEqual(["T1"])
+    expect(readArgs(["--set", "a", "--out", "o"]).spend).toBe(false)
+  })
+  it("refuses an option it does not know, one without its value, and a loose word", () => {
+    expect(() => readArgs(["--set", "a", "--out", "o", "--spnd"])).toThrow()
+    expect(() => readArgs(["--set", "a", "--out", "o", "--only"])).toThrow()
+    expect(() => readArgs(["--set", "a", "--out", "o", "--only", "--spend"])).toThrow()
+    expect(() => readArgs(["--set", "a", "--out", "o", "C1"])).toThrow()
   })
 })

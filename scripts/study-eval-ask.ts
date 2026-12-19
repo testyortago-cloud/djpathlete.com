@@ -5,10 +5,15 @@
 //   npx tsx scripts/study-eval-ask.ts --set <questions.json> --out <folder> [--only C1,N2] [--spend]
 //
 //   Without --spend it prints what it would do and stops. With it, every question is paid for (about 1 to 3 cents).
+//   An option it does not know, or one without its value, stops it before anything is asked.
 //   The set: { business_id, max_usd, questions: [{ id, covered, question, key_fact?, pages?: [{ course, page }], trap? }] }
 //   `pages[].course` is the course's title or its id.
 //
-// <folder>/results.jsonl: one line a question, written the moment it is answered, with the route's whole answer.
+// <folder>/results.jsonl: the route's whole answer is appended the moment it comes, BEFORE any database read, as a line
+// marked `pending`; the cost, the stored row and the passages are read after that (each read tried up to 3 times, and
+// what still fails is noted on the sheet), and a second line with the same id and `at` replaces the first when the file
+// is read. Nothing in the file is rewritten. A question that was answered is never asked again, also when its details
+// were not read: the next run, with or without --spend, fills them in from the saved marks first.
 // <folder>/sheet.md: for the person who judges. A second run on the same folder asks only the ids that have no answer yet
 // (an error is not one) and writes the sheet again.
 // The folder holds a course's words: inside the repository it must be ignored by git.
@@ -17,6 +22,9 @@
 // It stops after two errors in a row, at a 402 or a 429, and before a question when what was spent plus the dearest
 // question so far would pass max_usd. The cost of a question is its AUDIT row's cost_usd (action study.question_asked),
 // not the stored row's: a question no course covers is counted on a nearly same open gap, whose cost adds up.
+//
+// DO NOT run it twice at the same time on one folder, and nobody may use the Ask page of that business meanwhile: the
+// stored row and the audit row are found as the newest ones after the request, so another question could be taken for it.
 import { config as loadEnv } from "dotenv"
 loadEnv({ path: ".env.local", quiet: true })
 
@@ -25,17 +33,22 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join, resolve } from "node:path"
 import {
   afterAnswer,
-  costOf,
   doneIds,
-  NEVER_SPENDS,
   outRefusal,
   parseSet,
+  pendingLines,
+  readArgs,
+  recordAnswer,
   renderSheet,
+  settle,
   startState,
   stopBefore,
   type AskResult,
+  type Answered,
   type EvalSet,
+  type Marks,
   type Passage,
+  type Reads,
   type StoredRow,
 } from "./lib/study-eval-ask"
 import { devCloneDb } from "./lib/study-dev-clone"
@@ -43,11 +56,6 @@ import { devCloneDb } from "./lib/study-dev-clone"
 const APP = "http://localhost:3050"
 const ASK_TIMEOUT_MS = 200_000 // the route's maxDuration is 180 s
 const AUDIT_WAIT_MS = [0, 1000, 2000, 3000, 4000, 5000]
-
-const option = (name: string) => {
-  const at = process.argv.indexOf(name)
-  return at === -1 ? undefined : process.argv[at + 1]
-}
 
 const db = devCloneDb()
 
@@ -196,13 +204,23 @@ async function checkPagesNameCourses(set: EvalSet) {
   }
 }
 
-/** One question, asked once. Never throws for what the server or the connection does. */
-async function ask(set: EvalSet, id: string, question: string, cookie: string): Promise<AskResult> {
-  const businessId = set.business_id
-  const marks = await marksBefore(businessId)
+/** The reads of one answer, by the marks taken before it was asked. */
+const readsFor = (businessId: string, marks: Marks): Reads => ({
+  cost: () => auditCost(marks.audit),
+  stored: () => storedRow(businessId, marks.question),
+  passages: (row) => passagesOf(businessId, row),
+})
+
+/**
+ * One question, sent once, with no retry. The marks are read first; a failure of THAT read stops the run before the
+ * question is sent. Nothing after the send throws for what the server or the connection does.
+ */
+async function send(set: EvalSet, id: string, question: string, cookie: string): Promise<Answered> {
+  const marks = await marksBefore(set.business_id)
   const started = Date.now()
   let status: number | null = null
   let body: unknown = null
+  let notSent = false
   try {
     const res = await fetch(`${APP}/api/admin/study/ask`, {
       method: "POST",
@@ -218,24 +236,18 @@ async function ask(set: EvalSet, id: string, question: string, cookie: string): 
       body = raw.slice(0, 500)
     }
   } catch (err) {
-    body = { error: `no answer: ${(err as Error).name}` }
+    // A refused connection sent nothing, so it cost nothing.
+    notSent = (err as { cause?: { code?: string } }).cause?.code === "ECONNREFUSED"
+    body = { error: `no answer: ${notSent ? "connection refused" : (err as Error).name}` }
   }
-  const seconds = (Date.now() - started) / 1000
-
-  const spends = status === null || !NEVER_SPENDS.has(status)
-  const { usd, note } = costOf(status, spends ? await auditCost(marks.audit) : undefined)
-  const { row, older } = status === 200 ? await storedRow(businessId, marks.question) : { row: null, older: false }
   return {
     id,
     at: new Date().toISOString(),
     status,
-    seconds,
+    seconds: (Date.now() - started) / 1000,
     body,
-    cost_usd: usd,
-    cost_note: note,
-    stored: row,
-    older_gap: older,
-    passages: await passagesOf(businessId, row),
+    marks,
+    not_sent: notSent,
   }
 }
 
@@ -248,16 +260,18 @@ function readResults(file: string): AskResult[] {
       try {
         return JSON.parse(l) as AskResult
       } catch {
-        throw new Error(`${file} line ${i + 1} is not JSON: remove it or the file, then run again`)
+        throw new Error(
+          `${file} line ${i + 1} is not JSON: remove only that line (the file holds the answers: if you remove the file, the next run asks everything again), then run again`,
+        )
       }
     })
 }
 
 async function main() {
-  const [setFile, outOption] = [option("--set"), option("--out")]
-  if (!setFile || !outOption) throw new Error("usage: --set <questions.json> --out <folder> [--only C1,N2] [--spend]")
-  const set = parseSet(JSON.parse(readFileSync(setFile, "utf8")))
-  const out = resolve(outOption)
+  const args = readArgs(process.argv.slice(2))
+  if (!args.set || !args.out) throw new Error("usage: --set <questions.json> --out <folder> [--only C1,N2] [--spend]")
+  const set = parseSet(JSON.parse(readFileSync(args.set, "utf8")))
+  const out = resolve(args.out)
   const [resultsFile, sheetFile] = [join(out, "results.jsonl"), join(out, "sheet.md")]
   const repo = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim()
   const refusal = outRefusal(
@@ -267,22 +281,32 @@ async function main() {
   )
   if (refusal) throw new Error(refusal)
 
-  const only = option("--only")
-    ?.split(",")
-    .map((s) => s.trim())
+  const only = args.only
   const unknown = (only ?? []).filter((id) => !set.questions.some((q) => q.id === id))
   if (unknown.length) throw new Error(`--only names ids that are not in the set: ${unknown.join(", ")}`)
   await checkPagesNameCourses(set)
 
-  const before = readResults(resultsFile)
-  const done = doneIds(before)
+  const append = (line: AskResult) => appendFileSync(resultsFile, `${JSON.stringify(line)}\n`)
+  let results = readResults(resultsFile)
+  // An answer whose details were never read: fill them in from the saved marks. It asks nothing and costs nothing.
+  const pending = pendingLines(results)
+  for (const line of pending) {
+    await settle(line, readsFor(set.business_id, line.marks ?? { question: null, audit: null }), append)
+    console.log(`${line.id}: its details were missing, read again`)
+  }
+  if (pending.length) {
+    results = readResults(resultsFile)
+    writeFileSync(sheetFile, renderSheet(set, results))
+  }
+
+  const done = doneIds(results)
   const todo = set.questions.filter((q) => (!only || only.includes(q.id)) && !done.has(q.id))
-  const state0 = startState(before)
+  const state0 = startState(results)
   console.log(
     `${set.questions.length} questions in the set, ${done.size} answered already, ${todo.length} to ask` +
-      `${before.length ? `, $${state0.spent.toFixed(4)} spent in this folder` : ""}. Limit $${set.max_usd}.`,
+      `${results.length ? `, $${state0.spent.toFixed(4)} spent in this folder` : ""}. Limit $${set.max_usd}.`,
   )
-  if (!process.argv.includes("--spend")) {
+  if (!args.spend) {
     console.log(
       `To ask: ${todo.map((q) => q.id).join(", ") || "(nothing)"}\nThis spends AI credit on the dev clone: add --spend.`,
     )
@@ -290,7 +314,6 @@ async function main() {
   }
 
   mkdirSync(out, { recursive: true })
-  const results = [...before]
   let state = state0
   let stopped: string | null = null
   try {
@@ -298,14 +321,14 @@ async function main() {
     for (const q of todo) {
       stopped = stopBefore(state, set.max_usd)
       if (stopped) break
-      const result = await ask(set, q.id, q.question, cookie)
-      appendFileSync(resultsFile, `${JSON.stringify(result)}\n`)
-      results.push(result)
+      const answered = await send(set, q.id, q.question, cookie)
+      const result = await recordAnswer(answered, readsFor(set.business_id, answered.marks), append)
       const next = afterAnswer(state, { status: result.status, body: result.body, usd: result.cost_usd })
       state = next.state
       console.log(
         `${q.id}: ${result.status ?? "no answer"} in ${result.seconds.toFixed(1)} s, $${result.cost_usd.toFixed(4)}${result.cost_note ? " (guessed)" : ""}, $${state.spent.toFixed(4)} in all`,
       )
+      for (const note of result.notes ?? []) console.log(`  note: ${note}`)
       if (next.stop) {
         stopped = next.stop
         break
@@ -313,7 +336,7 @@ async function main() {
     }
   } finally {
     // Also when something went wrong halfway: the results are already on disk, and the sheet shows them.
-    writeFileSync(sheetFile, renderSheet(set, results))
+    writeFileSync(sheetFile, renderSheet(set, readResults(resultsFile)))
     console.log(`sheet: ${sheetFile}`)
   }
   if (stopped) {

@@ -2,6 +2,7 @@
 // reading the set, when to stop, which cost counts, what a second run skips, which counts are printed, where the folder
 // may be, and the sheet. The script itself only does the asking.
 import { isAbsolute, relative, resolve } from "node:path"
+import { parseArgs } from "node:util"
 import { z } from "zod"
 import { AI_BALANCE_EMPTY } from "../../lib/study/failure-reason"
 
@@ -81,10 +82,23 @@ export interface AskResult {
   older_gap: boolean
   /** The cited passages (and those of what was left out), read when the answer came, by id. */
   passages: Record<string, Passage>
+  /** The database's own newest times before the request: where a second run looks for its rows. */
+  marks?: Marks
+  /** True on the line written the moment the route answered, before the cost, the row and the passages were read. */
+  pending?: boolean
+  /** What could not be read, in words for the sheet. */
+  notes?: string[]
+  /** The request never left: the connection was refused. */
+  not_sent?: boolean
+}
+export interface Marks {
+  question: string | null
+  audit: string | null
 }
 
 interface ViewBody {
   answer?: {
+    question?: string
     covered?: boolean
     points?: { text: string; courses: string[] }[]
     leftOut?: number
@@ -100,12 +114,38 @@ const viewOf = (r: AskResult) => (r.body ?? {}) as ViewBody
 export const isAnswer = (r: AskResult) =>
   r.status === 200 && typeof viewOf(r).answer === "object" && viewOf(r).answer !== null
 
-/** The ids a second run does not ask again. */
-export const doneIds = (results: AskResult[]) => new Set(results.filter(isAnswer).map((r) => r.id))
+/**
+ * A later line with the same id and the same `at` replaces the earlier one: a line is written when the route answers
+ * and again when its details are read, and nothing in the file is ever rewritten. So no cost and no count is taken twice.
+ */
+export function collapse(lines: AskResult[]): AskResult[] {
+  const place = new Map<string, number>()
+  const out: AskResult[] = []
+  for (const line of lines) {
+    const key = `${line.id}\n${line.at}`
+    const at = place.get(key)
+    if (at === undefined) {
+      place.set(key, out.length)
+      out.push(line)
+    } else out[at] = line
+  }
+  return out
+}
+
+/** The ids a second run does not ask again. A line that is still pending counts: the question was asked and answered. */
+export const doneIds = (results: AskResult[]) =>
+  new Set(
+    collapse(results)
+      .filter(isAnswer)
+      .map((r) => r.id),
+  )
+
+/** The lines whose details were never read, e.g. the process stopped between the two writes. */
+export const pendingLines = (results: AskResult[]) => collapse(results).filter((r) => r.pending)
 
 /** Each question's newest line: a question asked again after an error has two. */
 function latestById(results: AskResult[]) {
-  return new Map(results.map((r) => [r.id, r]))
+  return new Map(collapse(results).map((r) => [r.id, r]))
 }
 
 // ---- money, and when to stop
@@ -114,10 +154,14 @@ export const GUESSED_COST_USD = 0.18
 /** These never reach the model, so they cost nothing and have nothing to look up. */
 export const NEVER_SPENDS = new Set([400, 401, 403, 404, 409, 429])
 
+/** False for what never reached the model: no cost to look up. A refused connection sent nothing. */
+export const mayHaveSpent = (status: number | null, notSent = false) =>
+  !notSent && (status === null || !NEVER_SPENDS.has(status))
+
 /** The cost is the audit row's `cost_usd`, never the stored row's: a gap counted again adds its costs up. */
-export function costOf(status: number | null, audit: unknown): { usd: number; note: string | null } {
+export function costOf(status: number | null, audit: unknown, notSent = false): { usd: number; note: string | null } {
   if (typeof audit === "number" && Number.isFinite(audit) && audit >= 0) return { usd: audit, note: null }
-  if (status !== null && NEVER_SPENDS.has(status)) return { usd: 0, note: null }
+  if (!mayHaveSpent(status, notSent)) return { usd: 0, note: null }
   return { usd: GUESSED_COST_USD, note: `no cost found on its audit row: counted as $${GUESSED_COST_USD.toFixed(2)}` }
 }
 
@@ -127,8 +171,8 @@ export interface RunState {
   errorsInARow: number
 }
 export const startState = (results: AskResult[]): RunState => ({
-  spent: results.reduce((n, r) => n + r.cost_usd, 0),
-  dearest: results.reduce((n, r) => Math.max(n, r.cost_usd), 0),
+  spent: collapse(results).reduce((n, r) => n + r.cost_usd, 0),
+  dearest: collapse(results).reduce((n, r) => Math.max(n, r.cost_usd), 0),
   errorsInARow: 0,
 })
 
@@ -186,7 +230,7 @@ export const pageHit = (expected: { course: string; page: number }[], cited: Cit
 
 /** Where the points' passages are, by the stored row. Empty when the stored row is not the answer that came back. */
 function citedOf(r: AskResult): Cited[] {
-  if (!matches(r)) return []
+  if (!fits(r)) return []
   return (r.stored?.answer.lines ?? [])
     .flatMap((l) => l.cites)
     .flatMap((id) =>
@@ -196,11 +240,24 @@ function citedOf(r: AskResult): Cited[] {
     )
 }
 
-/** The stored row holds the points that came back, in the same order. */
-function matches(r: AskResult) {
-  const points = viewOf(r).answer?.points ?? []
-  const lines = r.stored?.answer.lines ?? []
-  return r.stored !== null && points.length === lines.length && points.every((p, i) => p.text === lines[i].text)
+/**
+ * The stored row is the one of this answer: the same points in the same order, the same numbers left out, not checked
+ * and unread, and the same question, unless it was counted on an older gap, whose question is the first one's.
+ */
+function fits(r: AskResult) {
+  const a = viewOf(r).answer
+  const stored = r.stored
+  if (!stored || !a) return false
+  const points = a.points ?? []
+  const { lines, left_out, unread_files } = stored.answer
+  if (points.length !== lines.length || !points.every((p, i) => p.text === lines[i].text)) return false
+  const kept = new Set(lines.map((l) => l.text))
+  const leftOut = left_out.filter((l) => l.reason !== "not_checked" && !kept.has(l.text)).length
+  const notChecked = left_out.filter((l) => l.reason === "not_checked").length
+  if (leftOut !== (a.leftOut ?? 0) || notChecked !== (a.notChecked ?? 0) || unread_files !== (a.unreadFiles ?? 0)) {
+    return false
+  }
+  return r.older_gap || stored.question === a.question
 }
 
 export function summarise(set: EvalSet, results: AskResult[]) {
@@ -227,7 +284,7 @@ export function summarise(set: EvalSet, results: AskResult[]) {
     withPages: withPages.length,
     pageHits: withPages.filter((q) => pageHit(q.pages!, citedOf(latest.get(q.id)!))).length,
     errors: asked.filter((q) => !isAnswer(latest.get(q.id)!)).length,
-    totalUsd: results.reduce((n, r) => n + r.cost_usd, 0),
+    totalUsd: collapse(results).reduce((n, r) => n + r.cost_usd, 0),
   }
 }
 
@@ -247,11 +304,12 @@ export function outRefusal(files: string[], repoRoot: string, isIgnored: (file: 
 
 // ---- the sheet
 
-const quote = (s: string) =>
-  s
-    .split("\n")
-    .map((l) => `> ${l}`)
-    .join("\n")
+/** In a fenced block, so that a line that starts with ">" or "-" keeps its sign. The fence is longer than any run of backticks inside. */
+const fence = (s: string) => {
+  const longest = Math.max(0, ...[...s.matchAll(/`+/g)].map((m) => m[0].length))
+  const f = "`".repeat(Math.max(3, longest + 1))
+  return `${f}\n${s}\n${f}`
+}
 const usd = (n: number) => `$${n.toFixed(4)}`
 
 function where(p: Passage) {
@@ -261,8 +319,10 @@ function where(p: Passage) {
 }
 function passageBlock(id: string, r: AskResult) {
   const p = r.passages[id]
-  return p ? `- ${where(p)}\n${quote(p.text)}` : `- passage ${id}: not found (the file may have been read again)`
+  return p ? `- ${where(p)}\n${fence(p.text)}` : `- passage ${id}: not found (the file may have been read again)`
 }
+
+const squash = (s: string) => s.trim().replace(/\s+/g, " ")
 
 function questionBlock(q: EvalQuestion, r: AskResult | undefined): string {
   const out = [`## ${q.id}: ${q.question}`, ""]
@@ -270,10 +330,20 @@ function questionBlock(q: EvalQuestion, r: AskResult | undefined): string {
   if (q.key_fact) out.push(`Key fact: ${q.key_fact}`)
   if (q.pages?.length) out.push(`Expected pages: ${q.pages.map((p) => `${p.course} p.${p.page}`).join("; ")}`)
   if (q.trap) out.push(`Trap: ${q.trap}`)
+  const body = viewOf(r ?? ({} as AskResult))
+  const asked = body.answer?.question
+  if (asked !== undefined && squash(asked) !== squash(q.question)) {
+    out.push(`The question that was ASKED was not the set's now: "${asked}"`)
+  }
   out.push("")
   if (!r) return [...out, "NOT ASKED YET", ""].join("\n")
+  if (r.pending) {
+    out.push(
+      "ASKED AND ANSWERED, BUT ITS DETAILS COULD NOT BE READ yet (cost, stored row, passages): run the same command again to fill them in.",
+    )
+  }
+  for (const note of r.notes ?? []) out.push(`Note: ${note}`)
 
-  const body = viewOf(r)
   if (!isAnswer(r)) {
     const said = typeof r.body === "string" ? r.body.slice(0, 300) : (body.error ?? "no answer")
     out.push(
@@ -296,9 +366,10 @@ function questionBlock(q: EvalQuestion, r: AskResult | undefined): string {
   }
   if (!r.stored) out.push("No stored row was found: the passages of its points cannot be shown.")
   const points = a.points ?? []
-  const linked = matches(r)
-  if (r.stored && !linked)
-    out.push("The stored row does not match the points that came back: the passages below are not shown.")
+  const linked = fits(r)
+  if (r.stored && !linked) {
+    out.push("The stored row does not fit the answer that came back: its passages and left-out lines are not shown.")
+  }
   points.forEach((p, i) => {
     out.push("", `### Point ${i + 1}`, p.text, `Courses: ${p.courses.join(", ") || "none"}`)
     if (linked) {
@@ -306,7 +377,7 @@ function questionBlock(q: EvalQuestion, r: AskResult | undefined): string {
       out.push("Sources:", ...(cites.length ? cites.map((id) => passageBlock(id, r)) : ["- none"]))
     }
   })
-  const left = r.stored?.answer.left_out ?? []
+  const left = linked ? r.stored!.answer.left_out : []
   if (left.length) {
     out.push("", "### Left out")
     for (const l of left)
@@ -332,4 +403,129 @@ export function renderSheet(set: EvalSet, results: AskResult[]): string {
     "",
   ]
   return [...top, ...set.questions.map((q) => questionBlock(q, latest.get(q.id)))].join("\n")
+}
+
+// ---- the order of one answer: the raw line first, then the reads, then the full line
+
+/** What the route answered, with the marks taken before it was asked. */
+export type Answered = Pick<AskResult, "id" | "at" | "status" | "seconds" | "body"> & {
+  marks: Marks
+  not_sent?: boolean
+}
+/** The database reads of one answer. Each may throw. */
+export interface Reads {
+  /** The audit row's `cost_usd`, or undefined when no row came. */
+  cost: () => Promise<unknown>
+  stored: () => Promise<{ row: StoredRow | null; older: boolean }>
+  passages: (row: StoredRow | null) => Promise<Record<string, Passage>>
+}
+export interface Tries {
+  tries: number
+  pauseMs: number
+}
+
+/** Each database read of an answer: up to 3 tries, a second apart. */
+export const DEFAULT_TRIES: Tries = { tries: 3, pauseMs: 1000 }
+
+async function attempt<T>(
+  read: () => Promise<T>,
+  { tries, pauseMs }: Tries,
+): Promise<{ ok: true; value: T } | { ok: false }> {
+  for (let i = 0; i < tries; i++) {
+    try {
+      return { ok: true, value: await read() }
+    } catch {
+      if (i < tries - 1 && pauseMs > 0) await new Promise((done) => setTimeout(done, pauseMs))
+    }
+  }
+  return { ok: false }
+}
+
+/**
+ * Reads what a pending line lacks (each read with up to `tries` tries), and appends the full line with the same id and
+ * `at`. A read that still fails is caught: the cost becomes the guess, and the sheet gets a note. It never throws for a read.
+ */
+export async function settle(
+  first: AskResult,
+  reads: Reads,
+  append: (line: AskResult) => void,
+  retry: Tries = DEFAULT_TRIES,
+): Promise<AskResult> {
+  const notes: string[] = []
+  const audit = mayHaveSpent(first.status, first.not_sent) ? await attempt(reads.cost, retry) : null
+  if (audit && !audit.ok) notes.push("the audit row could not be read, so its cost is a guess")
+  const cost = costOf(first.status, audit?.ok ? audit.value : undefined, first.not_sent)
+
+  let stored: { row: StoredRow | null; older: boolean } = { row: null, older: false }
+  if (first.status === 200) {
+    const got = await attempt(reads.stored, retry)
+    if (got.ok) stored = got.value
+    else notes.push("the stored row could not be read, so its passages are not shown")
+  }
+  let passages: Record<string, Passage> = {}
+  if (stored.row) {
+    const got = await attempt(() => reads.passages(stored.row), retry)
+    if (got.ok) passages = got.value
+    else notes.push("the passages could not be read, so they are not shown")
+  }
+  const full: AskResult = {
+    ...first,
+    cost_usd: cost.usd,
+    cost_note: cost.note,
+    stored: stored.row,
+    older_gap: stored.older,
+    passages,
+    pending: false,
+    notes,
+  }
+  append(full)
+  return full
+}
+
+/**
+ * The route has answered (or failed): write the raw line BEFORE any database read, so that a read that fails or a
+ * process that stops cannot lose an answer that was paid for. Its cost for now is the guess, so the totals never fall short.
+ */
+export async function recordAnswer(
+  answered: Answered,
+  reads: Reads,
+  append: (line: AskResult) => void,
+  retry?: Tries,
+): Promise<AskResult> {
+  const guess = costOf(answered.status, undefined, answered.not_sent)
+  const first: AskResult = {
+    ...answered,
+    cost_usd: guess.usd,
+    cost_note: guess.usd > 0 ? `its details are not read yet: counted as $${guess.usd.toFixed(2)} for now` : null,
+    stored: null,
+    older_gap: false,
+    passages: {},
+    pending: true,
+    notes: [],
+  }
+  append(first)
+  return settle(first, reads, append, retry)
+}
+
+// ---- the command line
+
+/** Strict: an option it does not know, or one without its value, is an error, and nothing is asked. */
+export function readArgs(argv: string[]) {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      set: { type: "string" },
+      out: { type: "string" },
+      only: { type: "string" },
+      spend: { type: "boolean" },
+    },
+    strict: true,
+    allowPositionals: false,
+  })
+  return {
+    set: values.set,
+    out: values.out,
+    only: values.only?.split(",").map((s) => s.trim()),
+    spend: values.spend === true,
+  }
 }
