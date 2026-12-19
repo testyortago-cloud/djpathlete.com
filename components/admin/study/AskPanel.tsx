@@ -3,7 +3,7 @@
 // components/admin/study/AskPanel.tsx — "Ask your courses": the question box, the answer that has just come back, and
 // the questions asked before. Every question sent costs money, so only one is ever on its way, and opening an old one
 // sends nothing.
-import { useEffect, useId, useRef, useState } from "react"
+import { startTransition, useEffect, useId, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { ChevronRight, LoaderCircle, RotateCcw, Send } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -21,7 +21,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { PointList } from "@/components/admin/study/Points"
 import { SELECT, TAP } from "@/components/admin/study/WriteUpPanel"
-import { STUDY_API, messageOf, statusOf, studyApi } from "@/components/admin/study/study-api"
+import { STUDY_API, messageOf, serverAnswers, statusOf, studyApi } from "@/components/admin/study/study-api"
 import { leftOutNote } from "@/components/admin/study/write-up-words"
 import { STUDY_BODY_AREAS } from "@/lib/study/body-areas"
 import { costLabel, QUESTION_USD } from "@/lib/study/estimate"
@@ -40,6 +40,9 @@ const CONNECTION_LOST =
 const NEARLY_FULL = 50
 /** Where it stops when it is scrolled to: below the bar at the top, and above the Messages button. */
 const IN_VIEW = "scroll-mt-20 scroll-mb-32 outline-none"
+
+/** Changes when a question is added to the list, and when the last one is counted once more. */
+const newest = ([last]: RecentQuestion[]) => last && `${last.id} ${last.timesAsked}`
 
 const unreadNote = (files: number) =>
   files === 1
@@ -66,13 +69,26 @@ export function AskPanel({
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [latest, setLatest] = useState<Reply | null>(null)
+  const [look, setLook] = useState<"looking" | "no connection" | "list read" | null>(null)
+  const [newestBefore, setNewestBefore] = useState<string>()
 
   // A course he chose can be gone by the next time the list is read. Then the page shows "All courses", and asks them.
   const chosen = { ...asked, course: courses.some((c) => c.id === asked.course) ? asked.course : "" }
   const anyRead = courses.some((c) => c.read)
   const off = busy || !anyRead
-  const cannotAsk = off || !asked.question.trim()
+  const looking = look === "looking"
+  // Not while it looks either: the question may turn out to be answered already.
+  const cannotAsk = off || looking || !asked.question.trim()
   const left = QUESTION_MAX - asked.question.length
+  const lookWords =
+    problem === CONNECTION_LOST && look
+      ? {
+          looking: "Looking again.",
+          "no connection": "Still no connection.",
+          "list read":
+            newest(recent) === newestBefore ? "Not there yet." : "There is something new in your recent questions.",
+        }[look]
+      : null
 
   // On a phone, what comes would be under the edge of the screen, or under the Messages button, which lies over the page.
   useEffect(() => {
@@ -83,16 +99,22 @@ export function AskPanel({
       outcome.current.scrollIntoView({ block: "nearest" })
     }
   }, [busy, latest, problem])
+  useEffect(() => {
+    if (looking) status.current?.scrollIntoView({ block: "nearest" })
+  }, [looking])
 
   async function ask({ question, area, course }: Asked) {
-    if (onItsWay.current || !question.trim()) return
+    if (onItsWay.current || looking || !question.trim()) return
     onItsWay.current = true
     setAsked({ question, area, course })
     setBusy(true)
     setProblem(null)
     setLatest(null)
+    setLook(null)
+    setNewestBefore(newest(recent))
     // Puts a phone's keyboard away, which would cover the answer.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    let connected = true
     try {
       const body = { question, body_areas: area ? [area] : [], course_ids: course ? [course] : [] }
       const reply = await studyApi<Reply | null>(`${STUDY_API}/ask`, "POST", body)
@@ -101,13 +123,30 @@ export function AskPanel({
       setLatest(reply)
       setAsked({ question: "", area, course })
     } catch (err) {
-      setProblem(statusOf(err) ? messageOf(err) : CONNECTION_LOST)
+      connected = !!statusOf(err)
+      setProblem(connected ? messageOf(err) : CONNECTION_LOST)
     } finally {
       onItsWay.current = false
       setBusy(false)
-      // Also when he has left this page: what it looked like is kept for half a minute, without this question.
-      router.refresh()
+      // Also when he has left this page: what it looked like is kept for half a minute, without this question. But never
+      // without a connection: see serverAnswers.
+      if (connected) router.refresh()
     }
+  }
+
+  async function lookAgain() {
+    if (onItsWay.current || looking) return
+    onItsWay.current = true
+    setLook("looking")
+    const connected = await serverAnswers()
+    onItsWay.current = false
+    if (!connected) return setLook("no connection")
+    // Together, so that it is "looking" until the new list is on the page. Only this is in a transition: while one that
+    // waits for an answer is open, React holds back every other one, a link he presses too.
+    startTransition(() => {
+      setLook("list read")
+      router.refresh()
+    })
   }
 
   function askAgain({ question, area, courseId }: RecentQuestion) {
@@ -205,20 +244,6 @@ export function AskPanel({
         </div>
       </form>
 
-      {/* Always on the page: a screen reader only says what changes in it. */}
-      <p
-        ref={status}
-        role="status"
-        className={cn(
-          busy
-            ? "flex items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm shadow-sm ring-1 ring-border"
-            : "sr-only",
-        )}
-      >
-        {busy && <LoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden="true" />}
-        {busy ? WAITING : latest && "The answer is ready."}
-      </p>
-
       {problem && (
         <div
           ref={outcome}
@@ -230,7 +255,7 @@ export function AskPanel({
         >
           <p role="alert">{problem}</p>
           {problem === CONNECTION_LOST ? (
-            <Button variant="outline" className={TAP} onClick={() => router.refresh()}>
+            <Button variant="outline" className={TAP} onClick={() => void lookAgain()}>
               <RotateCcw /> Look again
             </Button>
           ) : (
@@ -240,6 +265,20 @@ export function AskPanel({
           )}
         </div>
       )}
+
+      {/* Always on the page: a screen reader only says what changes in it. Below the problem, whose button stays put. */}
+      <p
+        ref={status}
+        role="status"
+        className={cn(
+          busy || lookWords
+            ? "flex scroll-mb-32 items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm shadow-sm ring-1 ring-border"
+            : "sr-only",
+        )}
+      >
+        {(busy || looking) && <LoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden="true" />}
+        {busy ? WAITING : (lookWords ?? (latest && "The answer is ready."))}
+      </p>
 
       {latest && (
         <section

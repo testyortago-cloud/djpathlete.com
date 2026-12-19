@@ -72,12 +72,12 @@ function loadSw(opts: { cached?: Record<string, unknown>; network?: () => Promis
   })
 
   /**
-   * Drive one GET the way a browser would: hand it to the worker's fetch
+   * Drive one request (a GET unless said otherwise) the way a browser would: hand it to the worker's fetch
    * listener, and if the worker declines to answer (no respondWith), fall
    * through to the network exactly as the browser does.
    */
-  const get = async (url: string, headers: HeadersInit = {}) => {
-    const request = new Request(url, { headers })
+  const get = async (url: string, headers: HeadersInit = {}, method = "GET") => {
+    const request = new Request(url, { headers, method })
     let answer: Promise<Response> | Response | undefined
     const event: SwEvent = { request, respondWith: (p) => (answer = p) }
     for (const fn of listeners.get("fetch") ?? []) fn(event)
@@ -178,6 +178,19 @@ describe("service worker — Study pictures", () => {
     expect(sw.networkFetch).toHaveBeenCalledTimes(1)
     expect(sw.networkFetch.mock.calls[0][0].url).toBe(PICTURE)
     expect(sw.putCalls).toEqual([])
+  })
+})
+
+describe("service worker — is the server there?", () => {
+  // serverAnswers in components/admin/study/study-api.ts. An answer out of the cache would say yes without a connection.
+  it("leaves the OPTIONS request to the network, also with an answer for that address in the cache", async () => {
+    const sw = loadSw({
+      cached: { [OTHER_API]: {} },
+      network: async () => {
+        throw new Error("offline")
+      },
+    })
+    await expect(sw.get(OTHER_API, {}, "OPTIONS")).rejects.toThrow(/offline/)
   })
 })
 

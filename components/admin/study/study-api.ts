@@ -22,3 +22,19 @@ export async function studyApi<T = unknown>(url: string, method: string, body?: 
 export const messageOf = (err: unknown) => (err instanceof Error ? err.message : GENERIC_ERROR)
 /** The HTTP status a failed call carries; undefined when there was no answer at all. */
 export const statusOf = (err: unknown) => (err as { status?: number } | null)?.status
+
+/**
+ * Whether the server can be reached. Ask this before router.refresh() when the connection may be gone: a refresh that
+ * gets no answer makes Next load the whole page anew, and the browser's own error page takes its place.
+ *
+ * OPTIONS, because public/sw.js answers a GET from its cache when there is no connection, and because Next answers it
+ * without running our route. Without the cookie, which would make the sign-in last longer.
+ */
+export async function serverAnswers(): Promise<boolean> {
+  try {
+    const signal = AbortSignal.timeout(10_000)
+    return (await fetch(`${STUDY_API}/ask`, { method: "OPTIONS", credentials: "omit", signal })).ok
+  } catch {
+    return false
+  }
+}

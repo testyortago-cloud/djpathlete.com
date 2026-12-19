@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { startTransition, use, useState } from "react"
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
@@ -57,10 +58,15 @@ type Sent = { question: string; body_areas: string[]; course_ids: string[] }
 let sent: Sent[]
 /** Each request waits here until it is answered, the first one first. */
 let waiting: ((res: Response | Error) => void)[]
+/** The small requests of "Look again", which only find out whether the server is there. They wait too. */
+let looks: { init: RequestInit; answer: (res: Response | Error) => void }[]
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 const respond = async (res: Response | Error) => act(async () => waiting.shift()!(res))
 const answerWith = (a: QuestionView, problem: string | null = null) => respond(reply({ answer: a, problem }))
 const refuse = (error: string, status = 502) => respond(reply({ error }, status))
+const NO_ANSWER = new TypeError("Failed to fetch")
+const serverSays = async (res: Response | Error) => act(async () => looks.shift()!.answer(res))
+const serverIsThere = () => serverSays(new Response(null, { status: 204 }))
 
 const show = (recent: RecentQuestion[] = [], courses = COURSES) =>
   render(<AskPanel courses={courses} recent={recent} />)
@@ -83,14 +89,18 @@ Element.prototype.scrollIntoView = function () {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  refresh.mockReset()
   sent = []
   waiting = []
+  looks = []
   vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
-    expect([url, init.method]).toEqual(["/api/admin/study/ask", "POST"])
-    sent.push(JSON.parse(String(init.body)))
-    return new Promise<Response>((resolve, reject) =>
-      waiting.push((r) => (r instanceof Error ? reject(r) : resolve(r))),
-    )
+    expect(url).toBe("/api/admin/study/ask")
+    return new Promise<Response>((resolve, reject) => {
+      const answer = (r: Response | Error) => (r instanceof Error ? reject(r) : resolve(r))
+      if (init.method !== "POST") return looks.push({ init, answer })
+      sent.push(JSON.parse(String(init.body)))
+      waiting.push(answer)
+    })
   })
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -367,6 +377,8 @@ describe("when it goes wrong", () => {
     expect(screen.queryByRole("button", { name: "Look again" })).toBeNull()
     expect(said()).not.toMatch(/cover|guessed/)
     expect(screen.getByRole("status").textContent).toBe("")
+    // The server is there, so the page can be drawn again: a course he chose may be gone.
+    expect(refresh).toHaveBeenCalledTimes(1)
     expect(box().value).toBe(QUESTION)
     fireEvent.click(button("Try again"))
     expect(sent[1]).toEqual({ question: QUESTION, body_areas: ["neck"], course_ids: [] })
@@ -375,10 +387,12 @@ describe("when it goes wrong", () => {
     expect(screen.getByText("Point 1.")).toBeTruthy()
   })
 
-  it.each([
-    ["no answer came at all", () => new TypeError("Failed to fetch")],
+  const LOST = [
+    ["no answer came at all", () => NO_ANSWER],
     ["the answer broke off", () => new Response('{"answer":', { status: 200 })],
-  ])("%s: looks again instead of asking again, because it may be answered and paid for", async (_what, res) => {
+  ] as const
+
+  it.each(LOST)("%s: offers to look, not to ask again, because it may be answered and paid for", async (_what, res) => {
     show()
     askFor()
     await respond(res())
@@ -387,11 +401,153 @@ describe("when it goes wrong", () => {
     )
     expect(said()).not.toMatch(/Failed to fetch|cover|guessed/)
     expect(box().value).toBe(QUESTION)
+    expect(screen.getByRole("status").textContent).toBe("")
+    expect(button("Look again")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
-    refresh.mockClear()
-    fireEvent.click(button("Look again"))
+  })
+
+  // A refresh that cannot reach the server takes the whole page away, and the browser's error page comes instead.
+  it.each(LOST)("%s: nothing is drawn again by itself, also when he has gone to another page", async (_what, res) => {
+    const page = show()
+    askFor()
+    await respond(res())
+    expect(refresh).not.toHaveBeenCalled()
+    page.unmount()
+    const other = show()
+    askFor()
+    other.unmount()
+    await respond(res())
+    expect(refresh).not.toHaveBeenCalled()
+  })
+})
+
+describe("Look again", () => {
+  const status = () => screen.getByRole("status")
+  const lose = async (recent: RecentQuestion[] = []) => {
+    const page = show(recent)
+    askFor()
+    await respond(NO_ANSWER)
+    return page
+  }
+  const look = () => fireEvent.click(button("Look again"))
+
+  it.each([
+    ["no answer", NO_ANSWER],
+    ["an answer that the server is not there", new Response(null, { status: 502 })],
+  ])("with %s it draws nothing again, and everything stays as it is", async (_what, res) => {
+    await lose()
+    look()
+    expect(status().textContent).toBe("Looking again.")
+    expect(scrolledTo).toHaveBeenLastCalledWith(status())
+    await serverSays(res)
+    expect(refresh).not.toHaveBeenCalled()
+    expect(status().textContent).toBe("Still no connection.")
+    expect(screen.getByRole("alert").textContent).toContain("The connection was lost")
+    expect(box().value).toBe(QUESTION)
+    // And he can press it again.
+    look()
+    expect(status().textContent).toBe("Looking again.")
+    await serverIsThere()
     expect(refresh).toHaveBeenCalledTimes(1)
     expect(sent).toHaveLength(1)
+  })
+
+  it("draws the page again once the server has answered, once, and says when it is not there yet", async () => {
+    await lose([before("a")])
+    look()
+    expect(refresh).not.toHaveBeenCalled()
+    await serverIsThere()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(status().textContent).toBe("Not there yet.")
+    expect(sent).toHaveLength(1)
+  })
+
+  it("asks the server with a request that public/sw.js leaves alone, that keeps no one signed in, and that ends", async () => {
+    await lose()
+    look()
+    const [{ init }] = looks
+    // sw.test.ts holds the worker to it. The framework answers this one by itself, without running the route.
+    expect(init.method).toBe("OPTIONS")
+    expect(init.credentials).toBe("omit")
+    expect(init.signal).toBeInstanceOf(AbortSignal)
+    expect(init.body).toBeUndefined()
+  })
+
+  it.each([
+    ["a new question", [before("b"), before("a")]],
+    ["one counted once more", [before("a", { timesAsked: 2 })]],
+  ])("says that there is something new when the list comes back with %s", async (_what, now) => {
+    const page = await lose([before("a")])
+    look()
+    await serverIsThere()
+    page.rerender(<AskPanel courses={COURSES} recent={now} />)
+    expect(status().textContent).toBe("There is something new in your recent questions.")
+    // Still so when he looks once more: it is compared with the list from before he asked.
+    look()
+    await serverIsThere()
+    expect(status().textContent).toBe("There is something new in your recent questions.")
+  })
+
+  it("does nothing on a second press while it looks, and asks nothing meanwhile", async () => {
+    await lose()
+    act(() => {
+      button("Look again").click()
+      button("Look again").click()
+    })
+    look()
+    expect(looks).toHaveLength(1)
+    expect(button("Ask").disabled).toBe(true)
+    fireEvent.keyDown(box(), { key: "Enter" })
+    await serverIsThere()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(sent).toHaveLength(1)
+    expect(button("Ask").disabled).toBe(false)
+  })
+
+  it("does nothing on a second press while the list is still on its way", async () => {
+    let arrive = () => {}
+    // As the real one: the page stays in its transition until the list is there.
+    const Held = () => {
+      const [list, setList] = useState<Promise<RecentQuestion[]>>(FIRST)
+      refresh.mockImplementation(() => {
+        const next = new Promise<RecentQuestion[]>((ok) => (arrive = () => ok([before("a")])))
+        startTransition(() => setList(next))
+      })
+      return <AskPanel courses={COURSES} recent={use(list)} />
+    }
+    const FIRST = Promise.resolve([before("a")])
+    await act(async () => render(<Held />))
+    askFor()
+    await respond(NO_ANSWER)
+    look()
+    await serverIsThere()
+    expect(status().textContent).toBe("Looking again.")
+    look()
+    fireEvent.keyDown(box(), { key: "Enter" })
+    expect([looks.length, sent.length]).toEqual([0, 1])
+    await act(async () => arrive())
+    expect(status().textContent).toBe("Not there yet.")
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("what it said goes away with the sentence it belongs to", async () => {
+    await lose([before("a")])
+    look()
+    await serverIsThere()
+    fireEvent.click(button("Question a"))
+    fireEvent.click(button("Ask again"))
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(status().textContent).toBe("")
+  })
+
+  it("what it said goes away with the next question", async () => {
+    await lose()
+    look()
+    await serverSays(NO_ANSWER)
+    askFor()
+    expect(status().textContent).toBe(WAITING)
+    await respond(NO_ANSWER)
+    expect(status().textContent).toBe("")
   })
 })
 
