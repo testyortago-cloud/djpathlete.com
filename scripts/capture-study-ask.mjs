@@ -10,7 +10,7 @@
 // sent by one press and never pressed again, whatever goes wrong: a second press is a second bill.
 // <words.json> holds the words of the courses, which do not belong in this repository:
 //   { "answered": a question, "notCovered": a question, "onePart": { "question", "area": its code, "course": its id },
-//     "lost": a question that is not in the list yet }
+//     "lost": a question that is not in the list yet, typed while the browser is offline }
 // The pictures without notes, where the notes go, and the replies are kept in RAW (a temporary folder unless it is set).
 
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
@@ -102,14 +102,15 @@ try {
 
   let sent = 0
   let sentAt = 0
-  const isAsk = (r) => r.url().endsWith("/api/admin/study/ask")
+  // Not the OPTIONS request of "Look again", which asks nothing.
+  const isAsk = (r) => r.url().endsWith("/api/admin/study/ask") && r.method() === "POST"
   page.on("request", (r) => {
     if (!isAsk(r)) return
     sentAt = Date.now()
     console.log(`  question ${++sent} sent`)
   })
   page.on("response", async (r) => {
-    if (!isAsk(r)) return
+    if (!isAsk(r.request())) return
     console.log(`  question ${sent}: ${r.status()} after ${((Date.now() - sentAt) / 1000).toFixed(1)} s`)
     writeFileSync(join(RAW, `reply-${sent}.json`), await r.text())
   })
@@ -266,23 +267,28 @@ try {
     ],
   })
 
-  // Stopped in the browser, so nothing is asked.
+  // The browser is offline, so nothing is asked.
   await page.setViewportSize({ width: 1440, height: 1000 })
   await open()
   await page.unrouteAll()
-  await page.route("**/api/admin/study/ask", (route) => route.abort())
+  await ctx.setOffline(true)
+  if (await page.evaluate(() => navigator.onLine)) throw new Error("not offline: the question would be sent")
   await box.fill(lost)
   await ask.click()
   const problem = page.locator("main").getByRole("alert")
-  await problem.waitFor()
+  const lookAgain = page.getByRole("button", { name: "Look again" })
+  await lookAgain.click()
+  const stillGone = page.getByRole("status").filter({ hasText: "Still no connection." })
+  await stillGone.waitFor()
   await page.evaluate(() => window.scrollTo(0, 0))
   await page.waitForTimeout(500)
   await shoot(page, "07-connection-lost.png", {
-    title: "When the connection is lost",
+    title: "Without a connection",
     subtitle: "The question may still be answered and paid for, so it is not asked a second time.",
     markers: [
       [problem, "What happened, and what to do.", "before"],
-      [page.getByRole("button", { name: "Look again" }), "Reads the list below again. It asks nothing.", "after"],
+      [lookAgain, "Reads the list below again. It asks nothing.", "after"],
+      [stillGone, "Pressed while the connection was still gone.", "before"],
       [box, "Your question is still here."],
     ],
   })
