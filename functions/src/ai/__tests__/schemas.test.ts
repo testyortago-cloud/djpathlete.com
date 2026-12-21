@@ -1,10 +1,11 @@
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, vi } from "vitest"
 import {
   profileAnalysisSchema,
   validateSkeletonAgainstAnalysis,
   repairSkeletonTechniques,
   validateAssignmentAgainstCeiling,
   exerciseAssignmentSchema,
+  programSkeletonSchema,
 } from "../schemas.js"
 
 const validAnalysisBase = {
@@ -341,5 +342,91 @@ describe("repairSkeletonTechniques", () => {
     const analysis = { technique_plan: [...plan] }
     expect(validateSkeletonAgainstAnalysis(named as never, analysis as never, "cluster sets please").ok).toBe(true)
     expect(validateSkeletonAgainstAnalysis(named as never, analysis as never).ok).toBe(false)
+  })
+})
+
+// 2026-12-21: a 12-week, 3-day, 12-exercise program asked the architect for ~430 slots in one answer, ~8 minutes
+// each. Three answers in a row were refused for ONE slip each (an unknown movement_pattern, target_muscles not an
+// array, a missing group_tag), and the run hit its 25-minute budget before any exercise was picked.
+describe("programSkeletonSchema — repairs the architect's one-slot slips", () => {
+  const slot = (over: Record<string, unknown> = {}) => ({
+    slot_id: "w1d1s1",
+    role: "primary_compound",
+    movement_pattern: "squat",
+    target_muscles: ["quadriceps", "glutes"],
+    sets: 4,
+    reps: "5",
+    rest_seconds: 180,
+    rpe_target: 8,
+    tempo: null,
+    group_tag: null,
+    technique: "straight_set",
+    ...over,
+  })
+  const skeleton = (s: Record<string, unknown>) => ({
+    weeks: [{ week_number: 1, phase: "base", intensity_modifier: "moderate", days: [{ day_of_week: 1, label: "A", focus: "lower", slots: [s] }] }],
+    split_type: "full_body",
+    periodization: "linear",
+  })
+  const parsedSlot = (s: Record<string, unknown>) => programSkeletonSchema.parse(skeleton(s)).weeks[0].days[0].slots[0]
+
+  it("leaves a valid slot exactly as written", () => {
+    expect(parsedSlot(slot())).toMatchObject(slot())
+  })
+
+  it("reads a missing nullable field as null", () => {
+    const s = slot()
+    delete (s as Record<string, unknown>).group_tag
+    delete (s as Record<string, unknown>).tempo
+    delete (s as Record<string, unknown>).rpe_target
+    expect(parsedSlot(s)).toMatchObject({ group_tag: null, tempo: null, rpe_target: null })
+  })
+
+  it("reads a numeric group_tag as text", () => {
+    expect(parsedSlot(slot({ group_tag: 1 })).group_tag).toBe("1")
+  })
+
+  it("logs the value it replaced, so the next slip is visible in production", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    parsedSlot(slot({ movement_pattern: "plyometric", role: "power" }))
+    expect(warn).toHaveBeenCalledWith('[architect-slot] w1d1s1: movement_pattern "plyometric" -> locomotion')
+    warn.mockRestore()
+  })
+
+  it("splits target_muscles written as one string", () => {
+    expect(parsedSlot(slot({ target_muscles: "glutes, hamstrings" })).target_muscles).toEqual(["glutes", "hamstrings"])
+  })
+
+  it("fills missing target_muscles from the movement pattern", () => {
+    const s = slot({ movement_pattern: "hinge" })
+    delete (s as Record<string, unknown>).target_muscles
+    expect(parsedSlot(s).target_muscles).toEqual(["hamstrings", "glutes"])
+  })
+
+  it.each([
+    ["plyometric", "power", "locomotion"],
+    ["jump", "power", "locomotion"],
+    ["explosive", "power", "locomotion"],
+    ["med_ball_throw", "power", "rotation"],
+    ["anti_rotation", "accessory", "isometric"],
+    ["core", "accessory", "isometric"],
+    ["mobility", "warm_up", "isometric"],
+    ["horizontal_push", "secondary_compound", "push"],
+    ["vertical_pull", "secondary_compound", "pull"],
+    ["hip_hinge", "primary_compound", "hinge"],
+    ["triple_extension", "power", "locomotion"],
+    ["something_else", "accessory", "conditioning"],
+  ])("maps movement_pattern %s (role %s) to %s", (raw, role, want) => {
+    expect(parsedSlot(slot({ movement_pattern: raw, role })).movement_pattern).toBe(want)
+  })
+
+  it("still refuses a slot with no slot_id", () => {
+    const s = slot()
+    delete (s as Record<string, unknown>).slot_id
+    expect(() => programSkeletonSchema.parse(skeleton(s))).toThrow()
+  })
+
+  it("still refuses a slot whose sets is not a number", () => {
+    expect(() => programSkeletonSchema.parse(skeleton(slot({ sets: "lots" })))).toThrow()
   })
 })

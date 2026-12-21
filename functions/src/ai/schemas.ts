@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { repairArchitectSlot } from "./slot-normalize.js"
 
 // ─── Shared constants (duplicated from Next.js validators to avoid cross-project deps) ──
 
@@ -93,7 +94,7 @@ export const profileAnalysisSchema = z.object({
 
 // ─── Agent 2: Program Skeleton Schema ────────────────────────────────────────
 
-const exerciseSlotSchema = z.object({
+const exerciseSlotSchema = z.preprocess(repairArchitectSlot, z.object({
   slot_id: z.string(),
   role: z.enum([
     "warm_up",
@@ -117,7 +118,7 @@ const exerciseSlotSchema = z.object({
   group_tag: z.string().nullable(),
   technique: z.enum(TECHNIQUES).default("straight_set"),
   intensity_pct: z.number().nullable().optional().default(null),
-})
+}))
 
 const programDaySchema = z.object({
   day_of_week: z.number(),

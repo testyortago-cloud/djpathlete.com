@@ -656,8 +656,11 @@ export function AiGenerateDialog({ open, onOpenChange }: AiGenerateDialogProps) 
               )
               setIsGenerating(false)
               toast.error("Program generation failed")
-            } else if (staleSec >= 600) {
-              // 10 minute hard timeout — function definitely timed out
+            } else if (staleSec >= 1800) {
+              // The job runs on Cloud Tasks: a 25-minute budget, after which the server marks it failed
+              // itself, and a 30-minute platform ceiling. Progress only arrives when a whole step ends, and
+              // the architect alone took 8 minutes for a 12-week program (2026-12-21), so the old 10-minute
+              // cut-off told the coach "stopped responding" about a run that was still working.
               stopListening()
               stopTimer()
               setError("Program generation timed out. The server stopped responding. Please try again.")
