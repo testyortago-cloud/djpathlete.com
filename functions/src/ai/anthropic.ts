@@ -727,8 +727,18 @@ function callAgentWithModel<T>(
         return false
       },
       onFailedAttempt: (ctx) => {
+        // A Zod refusal is listed field by field: its message is pretty JSON, and 200 characters of it hid
+        // which field and what the model wrote (2026-12-21).
+        const issues = (ctx.error as { issues?: Array<{ path?: PropertyKey[]; message?: string }> }).issues
+        const detail = Array.isArray(issues)
+          ? `${issues.length} schema issue(s): ` +
+            issues
+              .slice(0, 8)
+              .map((i) => `${(i.path ?? []).map(String).join(".")} ${i.message?.slice(0, 120)}`)
+              .join(" | ")
+          : ctx.error.message?.slice(0, 200)
         console.warn(
-          `[callAgent] Attempt ${ctx.attemptNumber} failed (${ctx.retriesLeft} retries left, model: ${modelId}): ${ctx.error.message?.slice(0, 200)}`,
+          `[callAgent] Attempt ${ctx.attemptNumber} failed (${ctx.retriesLeft} retries left, model: ${modelId}): ${detail}`,
         )
       },
     },

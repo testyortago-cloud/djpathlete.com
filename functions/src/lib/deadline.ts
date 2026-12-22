@@ -44,6 +44,12 @@ export interface Deadline {
    * stage so a doomed request is never issued.
    */
   assertLive(stage: string): void
+  /**
+   * The error a handler should report. A deadline abort reaches the handler as whatever the aborted call
+   * threw: a bare DOMException from pRetry's sleep ("This operation was aborted"), an APIUserAbortError
+   * from the SDKs. Neither names the budget, so the coach was told nothing (2026-12-21).
+   */
+  explain(error: unknown): unknown
   /** Clear the internal timer. Always call in a finally block. */
   dispose(): void
 }
@@ -75,6 +81,10 @@ export function createDeadline(budgetMs: number, label: string, nowFn: () => num
     expired,
     assertLive(stage: string) {
       if (expired()) throw new DeadlineExceededError(label, stage, budgetMs)
+    },
+    explain(error: unknown) {
+      if (error instanceof DeadlineExceededError || !isAbortError(error) || !expired()) return error
+      return new DeadlineExceededError(label, "", budgetMs)
     },
     dispose() {
       clearTimeout(timer)

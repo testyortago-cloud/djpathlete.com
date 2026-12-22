@@ -159,3 +159,32 @@ describe("isAbortError", () => {
     expect(isAbortError(undefined)).toBe(false)
   })
 })
+
+// 2026-12-21: two program runs spent their 25 minutes and the coach's email said only "This operation was
+// aborted". A deadline abort reaches the handler as whatever the aborted call threw, which names no budget.
+describe("deadline.explain", () => {
+  it("names the budget for an abort raised after the deadline fired", () => {
+    const clock = fakeClock()
+    const d = createDeadline(1_500_000, "Program generation", clock.now)
+    clock.advance(1_500_000)
+    const bare = new DOMException("This operation was aborted", "AbortError")
+    const sdk = new OpenAI.APIUserAbortError()
+    for (const e of [bare, sdk]) {
+      const out = d.explain(e)
+      expect(out).toBeInstanceOf(DeadlineExceededError)
+      expect((out as Error).message).toContain("Program generation exceeded its 1500s time budget")
+    }
+    d.dispose()
+  })
+
+  it("leaves an abort before the deadline, and any other error, as it was", () => {
+    const clock = fakeClock()
+    const d = createDeadline(1_500_000, "Program generation", clock.now)
+    const early = new DOMException("This operation was aborted", "AbortError")
+    expect(d.explain(early)).toBe(early)
+    clock.advance(1_500_000)
+    const other = new Error("Exercise selection failed for week 1")
+    expect(d.explain(other)).toBe(other)
+    d.dispose()
+  })
+})

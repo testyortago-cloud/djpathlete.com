@@ -65,6 +65,58 @@ const PATTERN_DEFAULT_MUSCLES: Record<string, string[]> = {
   conditioning: ["quadriceps", "glutes"],
 }
 
+/** Words the architect writes for a pattern the schema does not have, mapped to where the library files them. */
+const PATTERN_WORDS: Array<[RegExp, string]> = [
+  [/plyo|jump|hop|bound|explosive|power|reactive|sprint|agility|speed/, "locomotion"],
+  [/throw|toss|slam|med_ball|medicine_ball/, "rotation"],
+  [/anti_|core|brace|stabili|mobility|stretch|flexibility/, "isometric"],
+]
+const ROLE_PATTERN: Record<string, string> = {
+  power: "locomotion",
+  warm_up: "isometric",
+  cool_down: "isometric",
+  activation: "isometric",
+}
+
+function patternFor(raw: string, role: unknown): string {
+  const v = raw.trim().toLowerCase()
+  for (const [re, pattern] of PATTERN_WORDS) if (re.test(v)) return pattern
+  const named = Object.keys(PATTERN_DEFAULT_MUSCLES).find((p) => v.includes(p))
+  return named ?? ROLE_PATTERN[String(role)] ?? "conditioning"
+}
+
+/**
+ * Runs inside programSkeletonSchema, before Zod checks a slot. The architect writes every slot of every week
+ * in ONE answer, and one bad field refuses all of it. On 2026-12-21 a 12-week, 3-day, 12-exercise program
+ * (~430 slots, ~8 minutes an answer) lost three answers in a row to one slip each (an unknown
+ * movement_pattern, target_muscles as a string, a missing group_tag) and ran out of time before a single
+ * exercise was picked. Only those slips are repaired; any other bad field still fails the parse. Done here
+ * rather than in the schema's types so the JSON schema the model is shown stays the same.
+ */
+export function repairArchitectSlot(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw
+  const slot = { ...(raw as Record<string, unknown>) }
+  for (const key of ["rpe_target", "tempo", "group_tag"]) if (slot[key] === undefined) slot[key] = null
+  if (typeof slot.group_tag === "number") slot.group_tag = String(slot.group_tag)
+
+  const fixes: string[] = []
+  const pattern = slot.movement_pattern
+  if (typeof pattern !== "string" || !Object.hasOwn(PATTERN_DEFAULT_MUSCLES, pattern)) {
+    slot.movement_pattern = patternFor(String(pattern ?? ""), slot.role)
+    fixes.push(`movement_pattern ${JSON.stringify(pattern)} -> ${slot.movement_pattern}`)
+  }
+  if (typeof slot.target_muscles === "string") {
+    const from = slot.target_muscles
+    slot.target_muscles = from.split(/[,;/]|\band\b/).map((m) => m.trim()).filter(Boolean)
+    fixes.push(`target_muscles ${JSON.stringify(from)} -> list`)
+  } else if (slot.target_muscles == null) {
+    slot.target_muscles = PATTERN_DEFAULT_MUSCLES[slot.movement_pattern as string]
+    fixes.push(`target_muscles missing -> ${slot.movement_pattern} defaults`)
+  }
+  if (fixes.length > 0) console.warn(`[architect-slot] ${String(slot.slot_id)}: ${fixes.join("; ")}`)
+  return slot
+}
+
 export interface SlotChange {
   slot_id: string
   field: string

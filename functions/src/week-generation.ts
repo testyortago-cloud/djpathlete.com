@@ -112,7 +112,8 @@ export async function handleWeekGeneration(jobId: string, budgetMs: number): Pro
       jobLabel,
       summary: `${result.exercises_added} exercises added in ${Math.round(result.duration_ms / 1000)}s.`,
     })
-  } catch (error) {
+  } catch (caught) {
+    const error = deadline.explain(caught)
     let errorMessage = error instanceof Error ? error.message : "Unknown error"
     // A timeout is the one failure the coach can act on directly, so say how.
     if (error instanceof DeadlineExceededError) {

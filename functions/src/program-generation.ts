@@ -141,7 +141,8 @@ export async function handleProgramGeneration(jobId: string, budgetMs: number): 
         },
       ],
     })
-  } catch (error) {
+  } catch (caught) {
+    const error = deadline.explain(caught)
     let errorMessage = error instanceof Error ? error.message : "Unknown error"
     // Reaching here with a blown budget means not even the first week finished,
     // so nothing was saved. Say what the coach can actually change.
