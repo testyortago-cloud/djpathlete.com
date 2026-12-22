@@ -11,6 +11,7 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 import { recordAudit } from "@/lib/audit/record"
 import type { AuditAction } from "@/lib/audit/actions"
+import { getStudyCourse } from "@/lib/db/study-courses"
 import { createStudyFile, deleteStudyFile } from "@/lib/db/study-files"
 import { getAdminStorage } from "@/lib/firebase-admin"
 import { classifyStudyFile, STUDY_RESUMABLE_OVER_BYTES, studySizeRefusal } from "@/lib/study/file-kinds"
@@ -45,6 +46,17 @@ const placement = {
   module_id: z.guid().optional(),
   lesson_id: z.guid().optional(),
 }
+/**
+ * Nothing is kept for a course until the coach has ticked that he may keep a copy of it. The uploader saves the tick
+ * before the first file; this is the check on the server.
+ */
+const NOT_ALLOWED = `Tick "I'm allowed to keep a copy of this course", then add the files again.`
+async function notAllowed(businessId: string, courseId: string) {
+  const course = await getStudyCourse(businessId, courseId)
+  if (!course) return notFound()
+  return course.terms_ok_at ? null : NextResponse.json({ error: NOT_ALLOWED }, { status: 409 })
+}
+
 const needsModule = (v: { module_id?: string; lesson_id?: string }) => !v.lesson_id || !!v.module_id
 const NEEDS_MODULE = { message: "Pick a module for that lesson.", path: ["lesson_id"] }
 
@@ -83,6 +95,8 @@ export async function POST(request: Request) {
       const body = parseWith(loomSchema, raw)
       if (body instanceof Response) return body
       const { course_id, module_id, lesson_id, source_url, title } = body.data
+      const refused = await notAllowed(businessId, course_id)
+      if (refused) return refused
       const file = await createStudyFile(businessId, {
         course_id,
         module_id,
@@ -111,6 +125,8 @@ export async function POST(request: Request) {
     if (!kind.ok) return NextResponse.json({ error: kind.reason }, { status: 400 })
     const tooBig = studySizeRefusal(kind.kind, size_bytes)
     if (tooBig) return NextResponse.json({ error: tooBig }, { status: 400 })
+    const refused = await notAllowed(businessId, course_id)
+    if (refused) return refused
 
     // The id is chosen here because it is part of the path, and the path goes in the same insert.
     const id = crypto.randomUUID()

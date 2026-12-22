@@ -17,11 +17,15 @@ const signedUrlMock = vi.fn()
 const fileMock = vi.fn()
 const resumableMock = vi.fn()
 const deleteFileMock = vi.fn()
+const courseMock = vi.fn()
 
 vi.mock("@/lib/auth", async () => (await import("@/__tests__/helpers/study-route")).authModule())
 vi.mock("@/lib/permissions/guard", async () => (await import("@/__tests__/helpers/study-route")).guardModule())
 vi.mock("@/lib/audit/record", async () => (await import("@/__tests__/helpers/study-route")).recordModule())
 vi.mock("@/lib/tenancy/resolve", async () => (await import("@/__tests__/helpers/study-route")).tenantModule())
+vi.mock("@/lib/db/study-courses", () => ({
+  getStudyCourse: (...a: unknown[]) => courseMock(...a),
+}))
 vi.mock("@/lib/db/study-files", () => ({
   createStudyFile: (...a: unknown[]) => createFileMock(...a),
   deleteStudyFile: (...a: unknown[]) => deleteFileMock(...a),
@@ -60,10 +64,37 @@ beforeEach(() => {
   signedUrlMock.mockResolvedValue(["https://storage.example/signed"])
   resumableMock.mockResolvedValue(["https://storage.example/session"])
   deleteFileMock.mockResolvedValue(null)
+  courseMock.mockResolvedValue({ id: COURSE, terms_ok_at: "2026-12-20T10:00:00Z" })
 })
 
 describe("POST /files/upload-url, guards", () => {
-  expectGuards(() => post(FILE_BODY), [createFileMock, signedUrlMock])
+  expectGuards(() => post(FILE_BODY), [createFileMock, signedUrlMock, courseMock])
+})
+
+// The uploader saves the tick first; without it, nothing is kept, whoever sends the request.
+describe("POST /files/upload-url, a course he has not said he may keep a copy of", () => {
+  it.each([
+    ["a file", FILE_BODY],
+    ["a Loom link", LOOM_BODY],
+  ])("409s %s with what to do, and keeps nothing", async (_what, body) => {
+    courseMock.mockResolvedValue({ id: COURSE, terms_ok_at: null })
+    const res = await post(body)
+    expect(res.status).toBe(409)
+    expect((await res.json()).error).toBe(`Tick "I'm allowed to keep a copy of this course", then add the files again.`)
+    expect(courseMock).toHaveBeenCalledWith(BIZ, COURSE)
+    expect(createFileMock).not.toHaveBeenCalled()
+    expect(signedUrlMock).not.toHaveBeenCalled()
+    expect(recordAuditMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["a file", FILE_BODY],
+    ["a Loom link", LOOM_BODY],
+  ])("404s %s for a course that is not in this business", async (_what, body) => {
+    courseMock.mockResolvedValue(null)
+    expect((await post(body)).status).toBe(404)
+    expect(createFileMock).not.toHaveBeenCalled()
+  })
 })
 
 describe("POST /files/upload-url, a file", () => {
