@@ -1,0 +1,21 @@
+# Measured 20 Dec 2026 on worktree-study at 1d15903f, before the change, with
+# measure.mjs steps 1-10 (steps 11-13 were added afterwards). Copied from that
+# run's output. Every request was answered locally; nothing reached Google.
+
+## 1 admin page, full load: 8 requests, 6 with an admin address
+## 2 admin to admin, in-app: 1 requests, 1 with an admin address
+## 3 admin to public, in-app: 1 requests, 1 with an admin address
+## 4 public to admin, in-app: 1 requests, 1 with an admin address
+## 5 admin to public, full load: 8 requests, 6 with an admin address
+## 6 back button to admin: 9 requests, 7 with an admin address
+## 7 public home, full load: 7 requests, 0 with an admin address
+## 8 public to public, in-app: 1 requests, 0 with an admin address
+## 9 sign-in page after an expired admin session: 9 requests, 5 with an admin address
+## 10 admin address while signed out: 9 requests, 2 with an admin address
+
+Examples of what was sent:
+  www.google-analytics.com/g/collect en=page_view dl=http://localhost/admin/study/topics?area=SECRETWORD
+  googleads.g.doubleclick.net/pagead/viewthroughconversion/18133890533/ en=gtag.config dl=http://localhost:3050/admin/study/topics?area=SECRETWORD
+  www.google-analytics.com/g/collect en=page_view dl=http://localhost:3050/about dr=http://localhost:3050/admin/clients?q=SECRETWORD
+  www.google.com/ccm/collect en=page_view dl=http://localhost:3050/contact dr=http://localhost:3050/admin/study?x=SECRETWORD
+  www.google-analytics.com/g/collect en=page_view dl=http://localhost/login?expired=1&callbackUrl=%2Fadmin%2Fstudy%3Fx%3DSECRETWORD

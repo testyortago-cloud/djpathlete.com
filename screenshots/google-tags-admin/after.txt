@@ -1,0 +1,56 @@
+# Measured 22 Dec 2026 after the change (components/shared/GoogleAnalytics.tsx), same script.
+
+
+## 1 admin page, full load: 0 requests, 0 with an admin address
+
+## 2 admin to admin, in-app: 0 requests, 0 with an admin address
+
+## 3 admin to public, in-app: 0 requests, 0 with an admin address
+
+## 4 public to admin, in-app: 0 requests, 0 with an admin address
+
+## 5 admin to public, full load: 0 requests, 0 with an admin address
+
+## 6 back button to admin: 0 requests, 0 with an admin address
+
+## 7 public home, full load: 8 requests, 0 with an admin address
+   SCRIPT G-KD2FHYRMQ7
+   www.google-analytics.com/g/collect en=page_view dl=http://localhost/ dr=
+   SCRIPT AW-18133890533
+   www.googletagmanager.com/td en= dl=localhost/ dr=
+   googleads.g.doubleclick.net/pagead/viewthroughconversion/18133890533/ en=gtag.config dl=http://localhost:3050/ dr=
+   www.google.com/rmkt/collect/18133890533/ en=gtag.config dl=http://localhost:3050/ dr=
+   www.google.com/ccm/collect en=page_view dl=http://localhost:3050/ dr=
+   ad.doubleclick.net/ccm/s/collect en= dl= dr=
+
+## 8 public to public, in-app: 1 requests, 0 with an admin address
+   www.google-analytics.com/g/collect en=page_view dl=http://localhost:3050/about dr=http://localhost:3050/
+
+## 9 sign-in page after an expired admin session: 5 requests, 0 with an admin address
+   www.googletagmanager.com/td en= dl=localhost/ dr=
+   SCRIPT G-KD2FHYRMQ7
+   www.google-analytics.com/g/collect en=user_engagement dl=http://localhost/about dr=http://localhost:3050/
+   www.google.com/g/collect en=user_engagement dl=http://localhost/about dr=http://localhost:3050/
+   www.googletagmanager.com/td en= dl=localhost/ dr=
+landed on http://localhost:3050/login?callbackUrl=%2Fadmin%2Fstudy
+
+## 10 admin address while signed out: 0 requests, 0 with an admin address
+
+## 11 public page, full load, signed in, a conversion and an event fired: 12 requests, 0 with an admin address
+   SCRIPT G-KD2FHYRMQ7
+   www.google-analytics.com/g/collect en=page_view dl=http://localhost/contact dr=
+   SCRIPT AW-18133890533
+   googleads.g.doubleclick.net/pagead/viewthroughconversion/18133890533/ en=gtag.config dl=http://localhost:3050/contact dr=
+   www.google.com/rmkt/collect/18133890533/ en=gtag.config dl=http://localhost:3050/contact dr=
+   www.google.com/ccm/collect en=page_view dl=http://localhost:3050/contact dr=
+   ad.doubleclick.net/ccm/s/collect en= dl= dr=
+   www.googleadservices.com/pagead/conversion/18133890533/ en=conversion dl=http://localhost:3050/contact dr=
+   googleads.g.doubleclick.net/pagead/viewthroughconversion/18133890533/ en=test_event dl=http://localhost:3050/contact dr=
+   www.google.com/rmkt/collect/18133890533/ en=test_event dl=http://localhost:3050/contact dr=
+   www.google.com/ccm/collect en=test_event dl=http://localhost:3050/contact dr=
+   www.google-analytics.com/g/collect en=test_event dl=http://localhost/contact dr=
+
+## 12 public to admin, in-app (tag already loaded): 1 requests, 0 with an admin address
+   www.google-analytics.com/g/collect en=scroll dl=http://localhost/contact dr=
+
+## 13 back to public, a conversion and an event fired, then the page closed: 0 requests, 0 with an admin address
