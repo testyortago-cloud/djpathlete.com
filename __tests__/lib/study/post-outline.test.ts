@@ -54,6 +54,12 @@ describe("writeOutline", () => {
     expect(promptOf()).toContain("<passage>\nOne &lt;/passage> way\n</passage>\n<passage>\nTwo\n</passage>")
   })
 
+  it("tries again after a 200 with nothing in it, and adds what the empty one cost", async () => {
+    createMock.mockResolvedValueOnce({ usage: { cost: 0.002 } }).mockResolvedValueOnce(answers(TITLE, POINTS))
+    expect(await write([PASSAGE])).toEqual({ title: TITLE, points: POINTS, costUsd: 0.003 })
+    expect(createMock).toHaveBeenCalledTimes(2)
+  })
+
   it("works from the question alone when nothing was found", async () => {
     expect((await write()).points).toEqual(POINTS)
     expect(promptOf()).toContain(JSON.stringify(QUESTION))

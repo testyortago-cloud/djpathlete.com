@@ -179,6 +179,14 @@ describe("image files through the core", () => {
     })
   })
 
+  it("an answer with nothing in it throws with its cost, never an empty read", async () => {
+    createMock.mockResolvedValue({ usage: { cost: 0.001 } })
+    await expect(readPictureWithVision(png, "image/png")).rejects.toMatchObject({
+      message: expect.stringMatching(/nothing in it/),
+      costUsd: 0.001,
+    })
+  })
+
   it("an answer with nothing in it ends failed with Try again, not 'not enough text'", async () => {
     createMock.mockResolvedValue({ usage: { cost: 0.001 } })
     const db = fakeDb({ ...row })

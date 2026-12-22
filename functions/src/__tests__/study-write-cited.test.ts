@@ -288,6 +288,15 @@ describe("writeCitedLines", () => {
     expect(createMock.mock.calls[1][0].max_tokens).toBe(2000)
   })
 
+  it("asks once more after a 200 with nothing in it, as it did before, instead of failing at once", async () => {
+    createMock
+      .mockResolvedValueOnce({ usage: { cost: 0.01 } })
+      .mockResolvedValueOnce(reply(GOOD))
+      .mockResolvedValueOnce(reply(yes))
+    expect((await writeCitedLines(args())).sections[0].lines).toHaveLength(1)
+    expect(createMock).toHaveBeenCalledTimes(3)
+  })
+
   it("gives up plainly when the answer is unreadable twice; a missing section is unreadable, not uncovered", async () => {
     createMock.mockResolvedValueOnce(reply("{broken")).mockResolvedValueOnce(reply({ key_ideas: [] }))
     const err = await writeCitedLines(args()).catch((e) => e)

@@ -53,7 +53,7 @@ export async function readPictureWithVision(
     }
     // Through the guarded call: bounded tries and waits, a limit on each try, and a failure sent inside a 200 (an
     // empty balance, an outage) thrown with its code, so the file says why instead of "not enough text".
-    const answer = await askStudyModel(body, HAIKU_PRICE, undefined, SHORT_TRY_MS)
+    const answer = await askStudyModel(body, HAIKU_PRICE, undefined, SHORT_TRY_MS, true)
     costUsd += answer.costUsd
     // A cut-off answer is never kept as if complete: search would silently miss its tail.
     if (!answer.cutOff) return { text: answer.content.trim(), costUsd, model }

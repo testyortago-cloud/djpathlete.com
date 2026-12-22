@@ -81,6 +81,11 @@ export async function askStudyModel(
   signal?: AbortSignal,
   /** How long one try may take. None by default: a long write-up chapter can take minutes. */
   timeoutMs?: number,
+  /**
+   * True for a caller that must have an answer to go on: a picture read as "" would say the file has no words. A 200
+   * with no `choices` then throws. Every other caller gets `content: ""` and makes its own second try or fallback.
+   */
+  mustAnswer?: boolean,
 ): Promise<{ content: string; cutOff: boolean; costUsd: number }> {
   signal?.throwIfAborted()
   const res = (await send(body, signal, timeoutMs)) as {
@@ -99,8 +104,7 @@ export async function askStudyModel(
   if (error) {
     throw addCost(Object.assign(new Error(`OpenRouter: ${error.message}`), { status: error.code }), costUsd)
   }
-  // Nothing to read is a failed call too, never an empty answer: a picture read as "" would say the file has no words.
-  if (!choice) throw addCost(new Error("OpenRouter: the answer had nothing in it"), costUsd)
+  if (mustAnswer && !choice) throw addCost(new Error("OpenRouter: the answer had nothing in it"), costUsd)
   return { content: choice?.message?.content ?? "", cutOff: choice?.finish_reason === "length", costUsd }
 }
 

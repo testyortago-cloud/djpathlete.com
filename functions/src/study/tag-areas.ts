@@ -57,7 +57,7 @@ export async function tagBodyAreas(texts: string[]): Promise<{ areas: StudyBodyA
       reasoning: { enabled: false },
       messages: [{ role: "user", content: prompt(batch) }],
     }
-    const answer = await askStudyModel(body, HAIKU_PRICE, undefined, SHORT_TRY_MS)
+    const answer = await askStudyModel(body, HAIKU_PRICE, undefined, SHORT_TRY_MS, true)
     costUsd += answer.costUsd
     const parsed = parseJsonObject(answer.content)
     if (!parsed) console.warn(`[study] body-area answer for passages ${i}-${i + batch.length - 1} was not JSON`)

@@ -84,7 +84,10 @@ describe("tagBodyAreas", () => {
 
   it("an answer with nothing in it throws, never 'no tags'", async () => {
     createMock.mockResolvedValue({ usage: { cost: 0.0001 } })
-    await expect(tagBodyAreas(["a"])).rejects.toThrow(/nothing in it/)
+    await expect(tagBodyAreas(["a"])).rejects.toMatchObject({
+      message: expect.stringMatching(/nothing in it/),
+      costUsd: 0.0001,
+    })
   })
 
   it("makes no call for no passages", async () => {

@@ -115,10 +115,17 @@ describe("askStudyModel's tries", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it("a 200 with nothing in it is a failed call with its cost, never an empty answer", async () => {
+  it("a 200 with nothing in it is a failed call with its cost for a caller that must have an answer", async () => {
     answers(() => Response.json({ usage: { cost: 0.003 } }), good)
-    await expect(ask()).rejects.toMatchObject({ message: expect.stringMatching(/nothing in it/), costUsd: 0.003 })
+    await expect(
+      askStudyModel({ model: "m", messages: [] }, SONNET_PRICE, undefined, undefined, true),
+    ).rejects.toMatchObject({ message: expect.stringMatching(/nothing in it/), costUsd: 0.003 })
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("a 200 with nothing in it is an empty answer with its cost for every other caller, who tries again or falls back", async () => {
+    answers(() => Response.json({ usage: { cost: 0.003 } }), good)
+    expect(await ask()).toEqual({ content: "", cutOff: false, costUsd: 0.003 })
   })
 
   it("a try that hangs is ended by the per-try limit when one is given, and tried again", async () => {
