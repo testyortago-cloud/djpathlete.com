@@ -150,7 +150,7 @@ export const PERMISSIONS: readonly PermissionDef[] = [
   {
     key: "study",
     label: "Study",
-    description: "Darren's private course library: courses, overviews, topic pages and questions.",
+    description: "Your private course library: courses, overviews, topic pages and questions.",
     group: "coaching",
     kind: "boolean",
   },

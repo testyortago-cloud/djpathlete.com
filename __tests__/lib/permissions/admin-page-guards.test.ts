@@ -28,7 +28,7 @@
 import { describe, it, expect } from "vitest"
 import { readFileSync, readdirSync } from "node:fs"
 import { join, sep } from "node:path"
-import { resolvePathRequirement } from "@/lib/permissions/registry"
+import { getPermissionDef, resolvePathRequirement } from "@/lib/permissions/registry"
 
 /** Comments name requireAdmin and `role !== "admin"` in prose; only code counts. */
 function code(source: string): string {
@@ -142,6 +142,13 @@ describe("the Study pages", () => {
       expect(resolvePathRequirement(page!.route)).toEqual({ kind: "permission", permission: "study" })
     },
   )
+
+  // Every coach reads this line on the team screen; the library is theirs, not one named person's.
+  it("the Study permission names no one", () => {
+    expect(getPermissionDef("study").description).toBe(
+      "Your private course library: courses, overviews, topic pages and questions.",
+    )
+  })
 })
 
 describe("admin API route guards agree with the permission registry", () => {
