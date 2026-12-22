@@ -59,6 +59,7 @@ import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-a
 import { FILE_NAME, formatSize } from "@/components/admin/study/StudyUploader"
 import { TAP, useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
 import type { StudyFileStatus } from "@/lib/db/study-files"
+import { UPLOAD_STOPPED } from "@/lib/study/course-status"
 import type { StudyFileView as StudyFile } from "@/lib/study/file-view"
 import { cn } from "@/lib/utils"
 
@@ -73,6 +74,8 @@ const STATUS: Record<StudyFileStatus, { label: string; tone: DataTableBadgeTone 
   unreadable: { label: "Couldn't read", tone: "warning" },
   failed: { label: "Failed", tone: "danger" },
 }
+/** An upload that died: only Delete helps, so it says so (UPLOAD_STOPPED). */
+const STOPPED = { label: "Upload stopped", tone: "warning" } as const
 
 const KIND_ICON = { pdf: FileText, document: FileIcon, image: ImageIcon, video: Video, loom: Video }
 
@@ -407,8 +410,10 @@ function FileRow({
         ? "Paste again"
         : null
   const Icon = KIND_ICON[file.kind] ?? FileIcon
-  const status = STATUS[file.status]
-  const showReason = (file.status === "failed" || file.status === "unreadable") && file.status_reason
+  const status = file.upload_stopped ? STOPPED : STATUS[file.status]
+  const showReason = file.upload_stopped
+    ? UPLOAD_STOPPED
+    : (file.status === "failed" || file.status === "unreadable") && file.status_reason
   return (
     // On a phone the name has the first line to itself; the rest goes under it.
     <li className="flex items-center gap-3 px-4 py-2 text-sm max-sm:flex-wrap">
@@ -423,7 +428,7 @@ function FileRow({
       {file.size_bytes ? <span className="text-xs text-muted-foreground">{formatSize(file.size_bytes)}</span> : null}
       <span className="flex items-center gap-2">
         <DataTableBadge tone={status.tone}>{status.label}</DataTableBadge>
-        {showReason && <span className="text-xs text-muted-foreground">{file.status_reason}</span>}
+        {showReason && <span className="text-xs text-muted-foreground">{showReason}</span>}
       </span>
       {isLoom && file.source_url && (
         <a

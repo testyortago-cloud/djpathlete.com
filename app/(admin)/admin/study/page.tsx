@@ -58,7 +58,7 @@ export default async function AdminStudyPage() {
   })
   const anything = areas.some((a) => a.courses.length + a.topics.length + a.gaps.length > 0)
 
-  const filesByCourse = new Map<string, { status: StudyFileStatus }[]>()
+  const filesByCourse = new Map<string, { status: StudyFileStatus; created_at: string }[]>()
   for (const s of summaries) {
     const list = filesByCourse.get(s.course_id) ?? []
     list.push(s)

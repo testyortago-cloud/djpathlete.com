@@ -25,6 +25,11 @@ vi.mock("@/lib/permissions/guard", async () => (await import("@/__tests__/helper
 vi.mock("@/lib/audit/record", async () => (await import("@/__tests__/helpers/study-route")).recordModule())
 vi.mock("@/lib/tenancy/resolve", async () => (await import("@/__tests__/helpers/study-route")).tenantModule())
 vi.mock("@/lib/db/study-courses", () => ({ getStudyCourse: (...a: unknown[]) => getCourseMock(...a) }))
+const listFilesMock = vi.fn()
+vi.mock("@/lib/db/study-files", async (orig) => ({
+  ...(await orig<typeof import("@/lib/db/study-files")>()),
+  listStudyFiles: (...a: unknown[]) => listFilesMock(...a),
+}))
 vi.mock("@/lib/db/study-outputs", () => ({
   getStudyOutput: (...a: unknown[]) => getOutputMock(...a),
   claimStudyOutput: (...a: unknown[]) => claimMock(...a),
@@ -135,6 +140,7 @@ describe("GET /courses/[id]/generate", () => {
 
   it("409s when none of the files have been read", async () => {
     planMock.mockResolvedValue({ parts: [], unreadFiles: 6 })
+    listFilesMock.mockResolvedValue([{ id: "f1", status: "uploaded" }])
     const res = await get()
     expect(res.status).toBe(409)
     expect(await errorOf(res)).toBe(NOTHING_READ)
@@ -183,9 +189,21 @@ describe("POST /courses/[id]/generate", () => {
 
   it("409s when nothing has been read, starting nothing", async () => {
     planMock.mockResolvedValue({ parts: [], unreadFiles: 6 })
+    listFilesMock.mockResolvedValue([{ id: "f1", status: "uploaded" }])
     const res = await post()
     expect(res.status).toBe(409)
     expect(await errorOf(res)).toBe(NOTHING_READ)
+    expect(claimMock).not.toHaveBeenCalled()
+  })
+
+  it("a course with no files at all says to add files first, not to press Read files (which is not there)", async () => {
+    planMock.mockResolvedValue({ parts: [], unreadFiles: 0 })
+    listFilesMock.mockResolvedValue([])
+    for (const res of [await get(), await post()]) {
+      expect(res.status).toBe(409)
+      expect(await errorOf(res)).toBe("This course has no files yet. Add files first.")
+    }
+    expect(listFilesMock).toHaveBeenCalledWith(BIZ, COURSE)
     expect(claimMock).not.toHaveBeenCalled()
   })
 

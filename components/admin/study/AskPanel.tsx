@@ -194,7 +194,9 @@ export function AskPanel({
           )}
           {!anyRead && (
             <p id="nothing-read" className="text-sm">
-              Answers come from your files, and none have been read yet. Open a course and press Read files.
+              {courses.length
+                ? "Answers come from your files, and none have been read yet. Open a course and press Read files."
+                : "Answers come from your courses, and you have none yet. Add a course first, on the Courses tab."}
             </p>
           )}
           <p id="question-about" className="text-sm text-muted-foreground">

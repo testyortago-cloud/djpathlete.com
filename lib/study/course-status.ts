@@ -13,10 +13,23 @@ export type CourseStatus = { label: string; tone: DataTableBadgeTone }
 export const isWaitingToBeRead = (f: { status: StudyFileStatus }) =>
   f.status === "uploading" || f.status === "uploaded" || f.status === "processing"
 
-export function courseStatus(files: { status: StudyFileStatus }[]): CourseStatus {
-  if (files.some((f) => f.status === "failed" || f.status === "unreadable"))
+/** An upload this old that never finished is not going to: the tab was closed, or the phone killed it. */
+export const UPLOAD_STOPPED_MS = 60 * 60_000
+/** Shown on the file's row, after its "Upload stopped" badge. */
+export const UPLOAD_STOPPED = "Delete it and add the file again."
+
+/**
+ * A file whose upload died: still "uploading" an hour after its row was made. No server clears it, so without this it
+ * would say "Uploading" for ever. `now` is the server's clock when the page is made.
+ */
+export const uploadStopped = (f: { status: StudyFileStatus; created_at?: string }, now = Date.now()) =>
+  f.status === "uploading" && !!f.created_at && now - Date.parse(f.created_at) > UPLOAD_STOPPED_MS
+
+export function courseStatus(files: { status: StudyFileStatus; created_at?: string }[], now = Date.now()): CourseStatus {
+  if (files.some((f) => f.status === "failed" || f.status === "unreadable" || uploadStopped(f, now)))
     return { label: "Needs a look", tone: "danger" }
   if (files.length === 0) return { label: "No files yet", tone: "neutral" }
   if (files.every((f) => f.status === "ready")) return { label: "Ready", tone: "success" }
+  if (files.some((f) => f.status === "processing")) return { label: "Reading…", tone: "info" }
   return { label: "Waiting to be read", tone: "info" }
 }

@@ -84,7 +84,7 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
         courseId={course.id}
         modules={modules.map(({ id, title }) => ({ id, title }))}
         lessons={lessons.map(({ id, module_id, title }) => ({ id, module_id, title }))}
-        files={files.map(toStudyFileView)}
+        files={files.map((f) => toStudyFileView(f))}
       />
       <div className="rounded-xl border border-border bg-white shadow-sm">
         <div className="border-b border-border px-6 py-4">

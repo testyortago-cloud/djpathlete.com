@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 const BIZ = "22222222-2222-2222-2222-222222222222"
 const COURSE = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
 const passageAreas = vi.fn()
+const listFiles = vi.fn()
 
 vi.mock("next/navigation", () => ({
   notFound: () => {
@@ -23,7 +24,10 @@ vi.mock("@/lib/db/study-courses", () => ({
 }))
 vi.mock("@/lib/db/study-modules", () => ({ listStudyModules: async () => [{ id: "w1", title: "Week 1" }] }))
 vi.mock("@/lib/db/study-lessons", () => ({ listStudyLessonsForCourse: async () => [] }))
-vi.mock("@/lib/db/study-files", () => ({ listStudyFiles: async () => [] }))
+vi.mock("@/lib/db/study-files", async (orig) => ({
+  STUDY_READABLE_FROM: (await orig<typeof import("@/lib/db/study-files")>()).STUDY_READABLE_FROM,
+  listStudyFiles: (...a: unknown[]) => listFiles(...a),
+}))
 vi.mock("@/lib/db/study-chunks", () => ({
   listStudyPassageIds: async () => [],
   listStudyPassageAreas: (...a: unknown[]) => passageAreas(...a),
@@ -40,7 +44,10 @@ import Page from "@/app/(admin)/admin/study/courses/[id]/page"
 const show = async () => renderToStaticMarkup(await Page({ params: Promise.resolve({ id: COURSE }) }))
 const passages = (n: number, ...body_areas: string[]) => Array(n).fill({ id: "p", file_id: "f", body_areas })
 
-beforeEach(() => vi.resetAllMocks())
+beforeEach(() => {
+  vi.resetAllMocks()
+  listFiles.mockResolvedValue([])
+})
 
 it("says what its files are about, from this course's passages only: not his own tag, not a stray one", async () => {
   // Without the course, every passage of the business would come back.
@@ -74,4 +81,26 @@ it("goes to the module that the link names, once: when he comes back, he is wher
   first.unmount()
   await open()
   expect(went).toEqual(["module-w1"])
+})
+
+it("offers Read files only for files it would send: never for one that could not be read", async () => {
+  passageAreas.mockResolvedValue([])
+  const file = (id: string, status: string) => ({
+    id,
+    business_id: BIZ,
+    course_id: COURSE,
+    module_id: null,
+    lesson_id: null,
+    kind: "pdf",
+    original_name: `${id}.pdf`,
+    size_bytes: 10,
+    source_url: null,
+    status,
+    status_reason: null,
+    created_at: new Date().toISOString(),
+  })
+  listFiles.mockResolvedValue([file("scan", "unreadable"), file("done", "ready")])
+  expect(await show()).not.toContain("Read files")
+  listFiles.mockResolvedValue([file("scan", "unreadable"), file("new", "uploaded")])
+  expect(await show()).toContain("Read files")
 })

@@ -207,6 +207,14 @@ describe("the box", () => {
     fireEvent.click(button("Question a"))
     expect(button("Ask again").disabled).toBe(true)
   })
+
+  it("with no course at all, says to add a course first, not to open one", () => {
+    show([], [])
+    expect(box().disabled).toBe(true)
+    const why = document.getElementById("nothing-read")!.textContent
+    expect(why).toBe("Answers come from your courses, and you have none yet. Add a course first, on the Courses tab.")
+    expect(why).not.toContain("Open a course")
+  })
 })
 
 describe("while it works", () => {

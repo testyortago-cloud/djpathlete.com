@@ -137,6 +137,41 @@ describe("StudyUploader", () => {
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
   })
 
+  it("asks before the tab is closed while a file is uploading, and not once it is done", async () => {
+    stubFetch()
+    let finish = () => {}
+    uploadToSignedUrl.mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)))
+    render(<StudyUploader />)
+    pick([file("Course/Week 1/a.pdf")])
+    await screen.findByText("Week 1")
+    tick()
+    const leave = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))
+    expect(leave()).toBe(true) // nothing uploading yet
+    fireEvent.click(uploadButton())
+    await screen.findByText("Uploading 0%")
+    expect(leave()).toBe(false) // the browser asks
+    finish()
+    await screen.findByText("Done")
+    expect(leave()).toBe(true)
+  })
+
+  it("keeps one status line on the page and changes its words as files are added", async () => {
+    stubFetch({ failUploadUrlFor: "b.pdf" })
+    let finish = () => {}
+    uploadToSignedUrl.mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)))
+    render(<StudyUploader />)
+    pick([file("Course/Week 1/a.pdf"), file("Course/Week 1/b.pdf")])
+    await screen.findByText("Week 1")
+    tick()
+    fireEvent.click(uploadButton())
+    await screen.findByText("Uploading 0%")
+    const line = screen.getByRole("status")
+    await waitFor(() => expect(line.textContent).toBe("0 of 2 files added. 1 failed."))
+    finish()
+    await waitFor(() => expect(line.textContent).toBe("1 of 2 files added. 1 failed."))
+    expect(line.isConnected).toBe(true)
+  })
+
   it("a failing file does not stop the others, and can be retried alone", async () => {
     const calls = stubFetch({ failUploadUrlFor: "b.pdf" })
     render(<StudyUploader />)

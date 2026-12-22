@@ -469,6 +469,28 @@ describe("Reading files", () => {
     expect(screen.queryByText("This file is damaged.")).toBeNull()
   })
 
+  it("an upload that stopped says so and what to do, with no Try again; one still going says Uploading", () => {
+    stubFetch(() => undefined)
+    render(
+      <CourseStructure
+        courseId={C}
+        modules={[]}
+        lessons={[]}
+        files={[
+          { ...f("a", "dead.mp4", null, null, { status: "uploading" }), upload_stopped: true },
+          { ...f("b", "live.mp4", null, null, { status: "uploading" }), upload_stopped: false },
+        ]}
+      />,
+    )
+    const [dead, live] = screen.getAllByRole("listitem")
+    expect(dead.textContent).toContain("Upload stopped")
+    expect(dead.textContent).toContain("Delete it and add the file again.")
+    expect(dead.textContent).not.toContain("Uploading")
+    expect(live.textContent).toContain("Uploading")
+    expect(live.textContent).not.toContain("Upload stopped")
+    expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull()
+  })
+
   describe("a Loom row", () => {
     const URL1 = "https://www.loom.com/share/abc123"
     const loomFile = (id: string, extra: Partial<StudyFile> = {}) =>

@@ -6,6 +6,7 @@ import { z } from "zod"
 import { withAudit } from "@/lib/audit/with-audit"
 import type { AuditAction } from "@/lib/audit/actions"
 import { getStudyCourse } from "@/lib/db/study-courses"
+import { listStudyFiles } from "@/lib/db/study-files"
 import { claimStudyOutput, getStudyOutput, type StudyOutput, type WriteUpKind } from "@/lib/db/study-outputs"
 import { REPORT_FIRST } from "@/lib/study/audio-view"
 import { COST_CHANGED, costsMore } from "@/lib/study/estimate"
@@ -24,9 +25,16 @@ const alreadyRunning = (kind: WriteUpKind) =>
   `The ${kind} is already being ${kind === "audio" ? "made" : "written"}. It will be here when it is done.`
 const nothingToCarryOn = (kind: WriteUpKind) =>
   `This ${kind} has changed since you opened this page. Look at it as it is now before you make it again.`
-/** Why there is nothing to make it from. The audio is made from the report, the other two from the files. */
-const nothingToUse = (kind: WriteUpKind) =>
-  kind === "audio" ? REPORT_FIRST : "None of this course's files have been read yet. Press Read files first."
+const NO_FILES = "This course has no files yet. Add files first."
+/**
+ * Why there is nothing to make it from. The audio is made from the report, the other two from the files: none at all
+ * ("Read files" is not even on the page then), or none read.
+ */
+async function nothingToUse(kind: WriteUpKind, businessId: string, courseId: string): Promise<string> {
+  if (kind === "audio") return REPORT_FIRST
+  if (!(await listStudyFiles(businessId, courseId)).length) return NO_FILES
+  return "None of this course's files have been read yet. Press Read files first."
+}
 
 /** What Try again would carry on from; null when the next run starts from nothing. claimStudyOutput has the same rule. */
 const draftToResume = (output: StudyOutput<WriteUpKind> | null) => (output?.status === "failed" ? output.draft : null)
@@ -45,7 +53,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
     loadWriteUpPlan(kind, gate.businessId, id),
     getStudyOutput(gate.businessId, id, kind),
   ])
-  if (!plan.parts.length) return conflict(nothingToUse(kind))
+  if (!plan.parts.length) return conflict(await nothingToUse(kind, gate.businessId, id))
   const draft = draftToResume(output)
   return NextResponse.json({
     estimate: plan.estimate(draft),
@@ -67,7 +75,7 @@ const start: Parameters<typeof withAudit>[1] = async (request, ctx) => {
     loadWriteUpPlan(kind, gate.businessId, id),
     getStudyOutput(gate.businessId, id, kind),
   ])
-  if (!plan.parts.length) return conflict(nothingToUse(kind))
+  if (!plan.parts.length) return conflict(await nothingToUse(kind, gate.businessId, id))
 
   const resumes = mode === "resume"
   const draft = resumes ? draftToResume(output) : null

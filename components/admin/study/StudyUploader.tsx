@@ -4,7 +4,7 @@
 // Folder = course, sub-folder = module, file goes straight into its module (lib/study/folder-map.ts decides). Nothing is sent until the
 // owner has ticked the "allowed to keep a copy" box. With `courseId` everything goes into that course instead: no
 // course is made, and a dropped folder's sub-folders become modules of it.
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { CheckCircle2, Clock, FolderUp, Loader2, Plus, TriangleAlert, Upload, XCircle } from "lucide-react"
@@ -118,6 +118,18 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
   const uploaded = useRef<Map<string, string>>(new Map())
   // The files and plan a run started with. Retrying reads these, not the live picker state.
   const run = useRef<{ files: Map<string, File>; courses: ReturnType<typeof planStudyUpload>["courses"] } | null>(null)
+
+  // Closing the tab mid-upload leaves a file that never finishes ("Upload stopped" on the course page): ask first.
+  const uploading = rows !== null && Object.values(rows).some((r) => r.status === "uploading")
+  useEffect(() => {
+    if (!uploading) return
+    const stay = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = "" // older browsers ask only when this is set
+    }
+    window.addEventListener("beforeunload", stay)
+    return () => window.removeEventListener("beforeunload", stay)
+  }, [uploading])
 
   const plan = useMemo(() => {
     const entries = [
@@ -362,8 +374,16 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
   }
 
   if (rows) {
+    const each = Object.values(rows)
+    const added = each.filter((r) => r.status === "done").length
+    const failed = each.filter((r) => r.status === "failed").length
     return (
       <div className="p-6">
+        {/* Always on the page while the list shows: a screen reader says each change in it, not every percent. */}
+        <p role="status" className="sr-only">
+          {`${added} of ${plural(each.length, "file")} added.`}
+          {failed > 0 && ` ${failed} failed.`}
+        </p>
         <ul className="divide-y divide-border rounded-lg border border-border">
           {[...tasks.current.values()].map((t) => {
             const row = rows[t.key]
@@ -467,12 +487,15 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
         {loomError && <p className="mt-1 text-sm text-error">{loomError}</p>}
       </div>
 
-      {checking > 0 && (
-        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-          Checking how long your videos are…
-        </p>
-      )}
+      {/* Always on the page: a screen reader only says what changes in it. */}
+      <p role="status" className={checking > 0 ? "flex items-center gap-2 text-sm text-muted-foreground" : "sr-only"}>
+        {checking > 0 && (
+          <>
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            Checking how long your videos are…
+          </>
+        )}
+      </p>
 
       {plan.courses.length > 0 && (
         <div className="space-y-3">
