@@ -78,7 +78,9 @@ export function TopicsPanel({
       {/* Both always on the page: a screen reader only says what changes in one, not one that appears with its words. */}
       <div
         className={
-          problem ? "flex flex-wrap items-center justify-between gap-3 rounded-lg bg-error/10 px-4 py-3 text-sm" : "sr-only"
+          problem
+            ? "flex flex-wrap items-center justify-between gap-3 rounded-lg bg-error/10 px-4 py-3 text-sm"
+            : "sr-only"
         }
       >
         <p role="alert">{problem}</p>

@@ -25,7 +25,10 @@ export const UPLOAD_STOPPED = "Delete it and add the file again."
 export const uploadStopped = (f: { status: StudyFileStatus; created_at?: string }, now = Date.now()) =>
   f.status === "uploading" && !!f.created_at && now - Date.parse(f.created_at) > UPLOAD_STOPPED_MS
 
-export function courseStatus(files: { status: StudyFileStatus; created_at?: string }[], now = Date.now()): CourseStatus {
+export function courseStatus(
+  files: { status: StudyFileStatus; created_at?: string }[],
+  now = Date.now(),
+): CourseStatus {
   if (files.some((f) => f.status === "failed" || f.status === "unreadable" || uploadStopped(f, now)))
     return { label: "Needs a look", tone: "danger" }
   if (files.length === 0) return { label: "No files yet", tone: "neutral" }

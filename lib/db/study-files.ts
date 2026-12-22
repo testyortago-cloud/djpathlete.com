@@ -30,7 +30,10 @@ export interface StudyFile {
   created_at: string
 }
 
-export type StudyFileSummary = Pick<StudyFile, "id" | "course_id" | "module_id" | "status" | "processed_at" | "created_at">
+export type StudyFileSummary = Pick<
+  StudyFile,
+  "id" | "course_id" | "module_id" | "status" | "processed_at" | "created_at"
+>
 
 export interface StudyFileInput {
   /** Chosen by the caller when the id must be known before the insert (it is part of the storage path). */

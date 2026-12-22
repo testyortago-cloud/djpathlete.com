@@ -283,7 +283,12 @@ describe("suggesting", () => {
   // A screen reader says only what changes in one that is already there, not one that appears with its words.
   it.each([
     ["nothing new", json({ added: 0, problem: null }), "status", "There is nothing new to suggest from your courses."],
-    ["a problem", json({ added: 3, problem: "Some areas could not be read." }), "alert", "Some areas could not be read."],
+    [
+      "a problem",
+      json({ added: 3, problem: "Some areas could not be read." }),
+      "alert",
+      "Some areas could not be read.",
+    ],
   ] as const)("says %s in the line that was on the page before", async (_what, POST, role, words) => {
     stubFetch({ GET: cost, POST })
     show([])
