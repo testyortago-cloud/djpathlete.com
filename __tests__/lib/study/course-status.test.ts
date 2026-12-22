@@ -32,12 +32,13 @@ describe("courseStatus", () => {
   const NOW = Date.parse("2026-12-22T12:00:00Z")
   const madeAgo = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
 
-  it("an upload that stopped over an hour ago needs a look; a younger one is still waiting", () => {
-    expect(courseStatus([{ status: "ready" }, { status: "uploading", created_at: madeAgo(61) }], NOW)).toEqual({
+  it("an upload that stopped over 6 hours ago needs a look; a younger one is still waiting", () => {
+    expect(courseStatus([{ status: "ready" }, { status: "uploading", created_at: madeAgo(6 * 60 + 1) }], NOW)).toEqual({
       label: "Needs a look",
       tone: "danger",
     })
-    expect(courseStatus([{ status: "uploading", created_at: madeAgo(59) }], NOW)).toEqual({
+    // A big video on a slow line can take over an hour: still going, not stopped.
+    expect(courseStatus([{ status: "uploading", created_at: madeAgo(6 * 60 - 1) }], NOW)).toEqual({
       label: "Waiting to be read",
       tone: "info",
     })
@@ -48,9 +49,10 @@ describe("uploadStopped", () => {
   const NOW = Date.parse("2026-12-22T12:00:00Z")
   const at = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
 
-  it("is an upload still going an hour after its row was made, and nothing else", () => {
-    expect(uploadStopped({ status: "uploading", created_at: at(61) }, NOW)).toBe(true)
-    expect(uploadStopped({ status: "uploading", created_at: at(59) }, NOW)).toBe(false)
+  it("is an upload still going 6 hours after its row was made, and nothing else", () => {
+    expect(uploadStopped({ status: "uploading", created_at: at(6 * 60 + 1) }, NOW)).toBe(true)
+    expect(uploadStopped({ status: "uploading", created_at: at(6 * 60 - 1) }, NOW)).toBe(false)
+    expect(uploadStopped({ status: "uploading", created_at: at(2 * 60) }, NOW)).toBe(false)
     expect(uploadStopped({ status: "uploaded", created_at: at(600) }, NOW)).toBe(false)
     expect(uploadStopped({ status: "uploading" }, NOW)).toBe(false)
   })

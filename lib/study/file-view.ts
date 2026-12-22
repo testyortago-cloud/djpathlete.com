@@ -8,7 +8,7 @@ export type StudyFileView = Pick<
   StudyFile,
   "id" | "module_id" | "lesson_id" | "kind" | "original_name" | "size_bytes" | "status" | "status_reason" | "source_url"
 > & {
-  /** Still "uploading" an hour after it was added: the upload died (course-status.ts). Worked out on the server. */
+  /** Still "uploading" 6 hours after it was added: the upload died (course-status.ts). Worked out on the server. */
   upload_stopped: boolean
 }
 

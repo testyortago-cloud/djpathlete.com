@@ -13,13 +13,17 @@ export type CourseStatus = { label: string; tone: DataTableBadgeTone }
 export const isWaitingToBeRead = (f: { status: StudyFileStatus }) =>
   f.status === "uploading" || f.status === "uploaded" || f.status === "processing"
 
-/** An upload this old that never finished is not going to: the tab was closed, or the phone killed it. */
-export const UPLOAD_STOPPED_MS = 60 * 60_000
+/**
+ * An upload this old that never finished is not going to: the tab was closed, or the phone killed it. Not shorter: a
+ * 3 GB video on a slow line can take over an hour, and in a batch the page is drawn again while it is still going, so
+ * a live upload would read "Delete it". The same 6 hours as STUDY_NEVER_STARTED_MS in functions/src/study/reap-stale.ts.
+ */
+export const UPLOAD_STOPPED_MS = 6 * 60 * 60_000
 /** Shown on the file's row, after its "Upload stopped" badge. */
 export const UPLOAD_STOPPED = "Delete it and add the file again."
 
 /**
- * A file whose upload died: still "uploading" an hour after its row was made. No server clears it, so without this it
+ * A file whose upload died: still "uploading" 6 hours after its row was made. No server clears it, so without this it
  * would say "Uploading" for ever. `now` is the server's clock when the page is made.
  */
 export const uploadStopped = (f: { status: StudyFileStatus; created_at?: string }, now = Date.now()) =>

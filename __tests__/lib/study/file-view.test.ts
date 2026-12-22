@@ -40,11 +40,11 @@ describe("toStudyFileView", () => {
     })
   })
 
-  it("says an upload stopped only when it is still uploading an hour after the row was made", () => {
+  it("says an upload stopped only when it is still uploading 6 hours after the row was made", () => {
     const now = Date.parse("2026-12-22T12:00:00Z")
     const uploading = (created_at: string) =>
       ({ id: "f1", status: "uploading", created_at }) as unknown as Parameters<typeof toStudyFileView>[0]
-    expect(toStudyFileView(uploading("2026-12-22T10:30:00Z"), now).upload_stopped).toBe(true)
-    expect(toStudyFileView(uploading("2026-12-22T11:30:00Z"), now).upload_stopped).toBe(false)
+    expect(toStudyFileView(uploading("2026-12-22T05:59:00Z"), now).upload_stopped).toBe(true)
+    expect(toStudyFileView(uploading("2026-12-22T06:01:00Z"), now).upload_stopped).toBe(false)
   })
 })
