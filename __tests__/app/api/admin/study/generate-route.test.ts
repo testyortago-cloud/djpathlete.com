@@ -384,7 +384,7 @@ describe("the audio, through the same route", () => {
   it("GET shows its own cost, worked out from the finished report, and no unread files", async () => {
     outputs({ status: "generating", content })
     const body = await (await get("?kind=audio")).json()
-    // 10 lines, and 121 words at 120 a minute.
+    // 10 lines, and 121 words at 110 a minute.
     expect(body).toEqual({
       estimate: { usd: expect.closeTo(10 * 0.00335 + (121 / 110) * 0.0136, 10), label: "up to about $0.05" },
       unreadFiles: 0,

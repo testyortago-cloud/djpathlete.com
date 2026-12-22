@@ -25,8 +25,9 @@ export function CourseHeader({
   course: StudyCourse
   fileCount: number
   /**
-   * Files that "Read files" would send: waiting, failed or couldn't-read (processRefusal). A Loom with no transcript
-   * yet is left out, so it is never sent only to fail; it is read when its transcript is pasted.
+   * Files that "Read files" would send (readFilesSends in lib/study/start-processing.ts): uploaded or failed. A file
+   * that could not be read is left out, and so is a Loom with no transcript yet; each has its own Try again or is read
+   * when its transcript is pasted.
    */
   readableCount: number
   /** The areas its files are about, as its passages say. The buttons only show the ones he pressed. */
