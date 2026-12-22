@@ -18,6 +18,7 @@ const removeMock = vi.fn()
 const listMock = vi.fn()
 const saveMock = vi.fn()
 const passagesMock = vi.fn()
+const filesMock = vi.fn()
 const createMock = vi.fn()
 const tidyMock = vi.fn()
 
@@ -34,6 +35,9 @@ vi.mock("@/lib/db/study-topics", () => ({
 }))
 vi.mock("@/lib/db/study-chunks", () => ({
   listStudyTopicPassages: (_db: unknown, ...a: unknown[]) => passagesMock(...a),
+}))
+vi.mock("@/lib/db/study-files", () => ({
+  listStudyFileSummaries: (...a: unknown[]) => filesMock(...a),
 }))
 vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => ({}) }))
 // Only the model is faked: the groups, the cost and the checks are the real ones.
@@ -171,13 +175,14 @@ describe("/topics/suggest", () => {
   }
   beforeEach(() => {
     passagesMock.mockResolvedValue([passage(1, "knee"), passage(2, "hip")])
+    filesMock.mockResolvedValue([{ id: "f1", course_id: COURSE, module_id: null, status: "ready" }])
     listMock.mockResolvedValue([{ ...topic, status: "dismissed" }])
     saveMock.mockImplementation(async (_b, topics: unknown[]) => ({ saved: topics.length, failed: 0 }))
     tidyMock.mockImplementation(async () => tidied([{ candidate: 1 }, { candidate: 2 }]))
     hip(() => found("Groin strain"))
   })
-  expectGuards(() => cost(), [passagesMock, listMock])
-  expectGuards(() => suggest(), [passagesMock, listMock, saveMock, createMock])
+  expectGuards(() => cost(), [passagesMock, filesMock, listMock])
+  expectGuards(() => suggest(), [passagesMock, filesMock, listMock, saveMock, createMock])
 
   it("GET answers the cost, and asks the model nothing", async () => {
     const res = await cost()
@@ -276,6 +281,38 @@ describe("/topics/suggest", () => {
 
   it("the calls at their slowest leave the route 20 s to read and save", () => {
     expect(LONGEST_RUN_MS / 1000).toBeLessThanOrEqual(maxDuration - 20)
+  })
+
+  // A file being read again, or that failed, can still have passages from before. They are not what the course says now.
+  it("suggests only from files that are read", async () => {
+    passagesMock.mockResolvedValue([
+      passage(1, "knee"),
+      { ...passage(2, "hip"), file_id: "f2" },
+      { ...passage(3, "hip"), file_id: "f3" },
+    ])
+    filesMock.mockResolvedValue([
+      { id: "f1", course_id: COURSE, module_id: null, status: "ready" },
+      { id: "f2", course_id: COURSE, module_id: null, status: "processing" },
+      { id: "f3", course_id: COURSE, module_id: null, status: "failed" },
+    ])
+    expect(await (await suggest()).json()).toEqual({ added: 1, problem: null })
+    expect(filesMock).toHaveBeenCalledWith(BIZ)
+    expect(createMock).toHaveBeenCalledTimes(1)
+    expect(createMock.mock.calls[0][0].messages[0].content).toContain("about: Knee.")
+    expect(saveMock).toHaveBeenCalledWith(
+      BIZ,
+      [{ title: "Jumper's knee", body_area: "knee", course_ids: [COURSE] }],
+      USER_ID,
+    )
+  })
+
+  it("409s when only files that are not read have passages", async () => {
+    filesMock.mockResolvedValue([{ id: "f1", course_id: COURSE, module_id: null, status: "processing" }])
+    for (const res of [await cost(), await suggest()]) {
+      expect(res.status).toBe(409)
+      expect(await errorOf(res)).toBe("None of your files have been read yet. Read a course's files first.")
+    }
+    expect(createMock).not.toHaveBeenCalled()
   })
 
   it("409s with nothing read, for the cost and for the run", async () => {

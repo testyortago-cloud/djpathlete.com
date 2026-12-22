@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { withAudit } from "@/lib/audit/with-audit"
 import type { AuditAction } from "@/lib/audit/actions"
 import { listStudyTopicPassages } from "@/lib/db/study-chunks"
+import { listStudyFileSummaries } from "@/lib/db/study-files"
 import { listStudyTopics, saveSuggestedTopics } from "@/lib/db/study-topics"
 import { COST_CHANGED, costsMore } from "@/lib/study/estimate"
 import { AI_BALANCE_EMPTY } from "@/lib/study/failure-reason"
@@ -24,11 +25,15 @@ const TRY_AGAIN = "Press Try again."
 const NOT_SAVED = "The topics could not be saved. Press Try again."
 
 async function load(businessId: string) {
-  const [passages, existing] = await Promise.all([
+  const [files, passages, existing] = await Promise.all([
+    listStudyFileSummaries(businessId),
     listStudyTopicPassages(createServiceRoleClient(), businessId),
     listStudyTopics(businessId),
   ])
-  const groups = groupForTopics(passages)
+  // Only the passages of files that are read, as for a topic's page (loadTopicPlan): a file being read again, or that
+  // failed, can still have passages from before.
+  const ready = new Set(files.filter((f) => f.status === "ready").map((f) => f.id))
+  const groups = groupForTopics(passages.filter((p) => ready.has(p.file_id)))
   return { groups, existing, estimate: estimateTopics(groups, existing) }
 }
 const nothingRead = () => NextResponse.json({ error: NOTHING_READ }, { status: 409 })
