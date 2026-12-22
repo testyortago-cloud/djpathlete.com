@@ -71,6 +71,20 @@ self.addEventListener("activate", (event) => {
             }),
         )
       })
+      // Admin pages stored before they stopped being stored. Only those: the cache keeps
+      // its name, so athletes keep their offline client pages.
+      .then(() =>
+        caches
+          .open(PAGES_CACHE)
+          .then((cache) =>
+            cache
+              .keys()
+              .then((requests) =>
+                Promise.all(requests.filter((r) => isAdminPage(new URL(r.url))).map((r) => cache.delete(r))),
+              ),
+          )
+          .catch((err) => console.warn("[SW] Could not remove stored admin pages", err)),
+      )
       .then(() => {
         console.log("[SW] Activated and old caches cleaned")
         return self.clients.claim()
@@ -100,6 +114,12 @@ function isApiRequest(url) {
 // money) in the browser's storage on whatever computer he used.
 function isLiveOnlyApi(url) {
   return url.pathname.startsWith("/api/checkin") || url.pathname.startsWith("/api/admin/")
+}
+
+// Helper: an admin page. Never stored: a copy would keep private admin data in the
+// browser's storage on whatever computer the coach used. Athletes' pages still are.
+function isAdminPage(url) {
+  return url.pathname === "/admin" || url.pathname.startsWith("/admin/")
 }
 
 // Helper: determine if a request is a navigation (HTML page)
@@ -193,7 +213,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          if (response && response.status === 200) {
+          if (response && response.status === 200 && !isAdminPage(url)) {
             const responseToCache = response.clone()
             caches.open(PAGES_CACHE).then((cache) => {
               cache.put(event.request, responseToCache)

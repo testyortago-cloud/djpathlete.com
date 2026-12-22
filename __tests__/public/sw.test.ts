@@ -41,6 +41,8 @@ function loadSw(opts: { cached?: Record<string, unknown>; network?: () => Promis
         cacheStore.set(keyOf(req), res)
       },
       add: async () => {},
+      keys: async () => [...cacheStore.keys()].map((url) => new Request(url)),
+      delete: async (req: Request | string) => cacheStore.delete(keyOf(req)),
     }),
     keys: async () => opts.cacheNames ?? [],
     delete: async (name: string) => {
@@ -232,6 +234,32 @@ describe("service worker — activate", () => {
     const deleted = await sw.activate()
 
     expect(deleted).toEqual(["djp-api-v2", "djp-api-v3"])
+  })
+})
+
+describe("service worker — pages", () => {
+  const page = (sw: ReturnType<typeof loadSw>, url: string) => sw.get(url, { accept: "text/html" })
+  const ADMIN = [`${ORIGIN}/admin`, `${ORIGIN}/admin/study/courses/c1`]
+  const CLIENT = `${ORIGIN}/client/dashboard`
+
+  // A copy would keep private admin data in the browser's storage on whatever computer was used.
+  it("opens an admin page from the network and stores none; a client page is still stored", async () => {
+    const sw = loadSw({})
+    for (const url of ADMIN) expect((await page(sw, url)).handledBySw).toBe(true)
+    expect(sw.networkFetch).toHaveBeenCalledTimes(2)
+    expect(sw.putCalls).toEqual([])
+    await page(sw, CLIENT)
+    expect(sw.putCalls).toEqual([CLIENT])
+  })
+
+  it("removes the admin pages stored before, and keeps the cache and its other pages", async () => {
+    const LOOKALIKE = `${ORIGIN}/administer`
+    const sw = loadSw({
+      cached: Object.fromEntries([...ADMIN, CLIENT, LOOKALIKE].map((url) => [url, {}])),
+      cacheNames: ["djp-pages-v1"],
+    })
+    expect(await sw.activate()).toEqual([])
+    expect([...sw.cacheStore.keys()]).toEqual([CLIENT, LOOKALIKE])
   })
 })
 
