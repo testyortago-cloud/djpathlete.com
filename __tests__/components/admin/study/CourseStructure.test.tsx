@@ -28,6 +28,7 @@ vi.mock("@dnd-kit/core", async (importOriginal) => {
 import { CourseStructure } from "@/components/admin/study/CourseStructure"
 import { CourseHeader } from "@/components/admin/study/CourseHeader"
 import type { StudyFile } from "@/lib/db/study-files"
+import type { StudyFileView } from "@/lib/study/file-view"
 import type { StudyCourse } from "@/lib/db/study-courses"
 import type { StudyBodyArea } from "@/lib/study/body-areas"
 import { THERE, cutConnection } from "./connection"
@@ -51,7 +52,7 @@ function f(
   name: string,
   module_id: string | null,
   lesson_id: string | null,
-  extra: Partial<StudyFile> = {},
+  extra: Partial<StudyFile & StudyFileView> = {},
 ) {
   return {
     id,
@@ -71,8 +72,9 @@ function f(
     status_reason: null,
     processed_at: null,
     created_at: "2026-12-15T00:00:00Z",
+    upload_stopped: false,
     ...extra,
-  } as StudyFile
+  } as StudyFile & StudyFileView
 }
 const files = [
   f("f1", "intro.pdf", M1, L1),
