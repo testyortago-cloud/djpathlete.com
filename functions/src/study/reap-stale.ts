@@ -2,15 +2,14 @@
 // delivered would say "Reading…" forever. Cross-tenant by nature: it only flips stuck rows to failed and writes no
 // new data.
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { WRITING_TOOK_TOO_LONG } from "./run-write-up.js"
+import { STUDY_NEVER_STARTED_MS, WRITING_TOOK_TOO_LONG } from "./run-write-up.js"
+
+export { STUDY_NEVER_STARTED_MS }
 
 /** A started read older than this is dead: above the task's 30-minute deadline, so a live read is never reaped. */
 export const STUDY_STALE_MS = 40 * 60_000
-/**
- * A file or write-up queued this long ago that no task ever started: the queue lost it. Long, because each queue runs
- * two at a time.
- */
-export const STUDY_NEVER_STARTED_MS = 6 * 60 * 60_000
+// STUDY_NEVER_STARTED_MS (6 hours): a file or write-up queued this long ago that no task ever started, so the queue
+// lost it. Long, because each queue runs two at a time.
 export const TOOK_TOO_LONG = "This took too long. Press Try again."
 export const NEVER_STARTED = "We couldn't start reading this file. Press Try again."
 /** The same sentence as GENERATE_START_FAILED in lib/study/start-generating.ts. */

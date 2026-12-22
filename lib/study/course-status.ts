@@ -7,11 +7,12 @@ export type CourseStatus = { label: string; tone: DataTableBadgeTone }
 
 /**
  * A file still on its way to being read: what "not read yet" counts, on a write-up, in Ask and in Search. A failed or
- * unreadable file is not waiting for anything, so it is not counted. TWIN of the list in countUnreadFiles,
+ * unreadable file is not waiting for anything, so it is not counted. Nor is an upload that stopped (uploadStopped): it
+ * is never going to be read, and its row already says "Upload stopped". TWIN of the list in countUnreadFiles,
  * functions/src/study/run-write-up.ts.
  */
-export const isWaitingToBeRead = (f: { status: StudyFileStatus }) =>
-  f.status === "uploading" || f.status === "uploaded" || f.status === "processing"
+export const isWaitingToBeRead = (f: { status: StudyFileStatus; created_at?: string }, now = Date.now()) =>
+  (f.status === "uploading" && !uploadStopped(f, now)) || f.status === "uploaded" || f.status === "processing"
 
 /**
  * An upload this old that never finished is not going to: the tab was closed, or the phone killed it. Not shorter: a

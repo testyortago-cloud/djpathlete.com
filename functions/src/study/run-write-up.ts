@@ -24,6 +24,11 @@ export interface StudyRun {
 /** Inside the task's 30 minutes, with room to record how it ended. */
 export const WRITING_LIMIT_MS = 25 * 60_000
 
+/**
+ * A file or write-up queued or uploading this long ago that never started is dead: the queue lost it, or the upload
+ * stopped. Defined here, not in reap-stale.ts (which imports this file and re-exports it), to keep the imports one way.
+ */
+export const STUDY_NEVER_STARTED_MS = 6 * 60 * 60_000
 export const WRITING_TOOK_TOO_LONG = "This took too long. Press Try again to carry on."
 export const NOTHING_BACKED_UP =
   "Nothing could be written that your files back up. Add more files about this, or press Try again."
@@ -114,17 +119,21 @@ export class Replaced extends Error {}
 
 /**
  * The course's files still waiting to be read, so not in the write-up: "N files were not read yet". A failed or
- * unreadable file is not waiting, so it is not counted. TWIN of isWaitingToBeRead in lib/study/course-status.ts.
+ * unreadable file is not waiting, so it is not counted. Nor is an upload still "uploading" 6 hours after its row was
+ * made (STUDY_NEVER_STARTED_MS): it stopped, and its row already says so. TWIN of isWaitingToBeRead in
+ * lib/study/course-status.ts. The rows are read and counted here, not counted by the database: the age rule is one
+ * place, and a course has a handful of files.
  */
 async function countUnreadFiles(supabase: SupabaseClient, businessId: string, courseId: string): Promise<number> {
-  const { count, error } = await supabase
+  const { data, error } = await supabase
     .from("study_files")
-    .select("id", { count: "exact", head: true })
+    .select("status, created_at")
     .eq("business_id", businessId)
     .eq("course_id", courseId)
     .in("status", ["uploading", "uploaded", "processing"])
   if (error) throw new Error(`[study] could not count unread files: ${error.message}`)
-  return count ?? 0
+  const stoppedBefore = Date.now() - STUDY_NEVER_STARTED_MS
+  return (data ?? []).filter((f) => f.status !== "uploading" || Date.parse(f.created_at) > stoppedBefore).length
 }
 
 export async function runOutput<C, D>(

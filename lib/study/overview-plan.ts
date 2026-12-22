@@ -100,7 +100,7 @@ export async function loadCoursePassages(businessId: string, courseId: string) {
   return {
     files,
     modules: groupPassages({ modules, lessons, files }, passages),
-    unreadFiles: files.filter(isWaitingToBeRead).length,
+    unreadFiles: files.filter((f) => isWaitingToBeRead(f)).length,
   }
 }
 

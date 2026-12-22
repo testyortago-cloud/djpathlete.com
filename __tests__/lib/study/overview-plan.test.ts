@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from "vitest"
-import { BIZ, client } from "@/__tests__/helpers/study-course-tables"
+import { BIZ, client, TABLES } from "@/__tests__/helpers/study-course-tables"
 
 vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => client }))
 
@@ -36,6 +36,21 @@ describe("loadOverviewPlan", () => {
     ])
     // f7 is being read; f8 failed, so it is not waiting and is not "not read yet".
     expect(unreadFiles).toBe(1)
+  })
+
+  it("does not count an upload that stopped as not read yet, but does count one still going", async () => {
+    const base = TABLES.study_files[0]
+    const hours = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
+    const added = [
+      { ...base, id: "u-live", status: "uploading", created_at: hours(1) },
+      { ...base, id: "u-dead", status: "uploading", created_at: hours(7) },
+    ]
+    TABLES.study_files.push(...added)
+    try {
+      expect((await loadOverviewPlan(BIZ, "c1")).unreadFiles).toBe(2)
+    } finally {
+      for (const row of added) TABLES.study_files.splice(TABLES.study_files.indexOf(row), 1)
+    }
   })
 
   it("the hashes from the ids alone, as the course page works them out, are the same", async () => {

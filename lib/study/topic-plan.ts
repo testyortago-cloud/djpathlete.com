@@ -107,7 +107,7 @@ export async function loadTopicPlan(businessId: string): Promise<TopicPlan> {
     courses: [...byCourse].map(([id, own]) => ({ id, source_hash: topicCourseHash(own.map((p) => p.id)) })),
     passages: counted.length,
     chars: counted.reduce((a, b) => a + b, 0),
-    unreadFiles: files.filter(isWaitingToBeRead).length,
+    unreadFiles: files.filter((f) => isWaitingToBeRead(f)).length,
   }
 }
 

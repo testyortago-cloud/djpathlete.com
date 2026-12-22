@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest"
-import { courseStatus, uploadStopped } from "@/lib/study/course-status"
+import { courseStatus, isWaitingToBeRead, uploadStopped } from "@/lib/study/course-status"
 
 describe("courseStatus", () => {
   it("no files: No files yet (neutral)", () => {
@@ -55,5 +55,32 @@ describe("uploadStopped", () => {
     expect(uploadStopped({ status: "uploading", created_at: at(2 * 60) }, NOW)).toBe(false)
     expect(uploadStopped({ status: "uploaded", created_at: at(600) }, NOW)).toBe(false)
     expect(uploadStopped({ status: "uploading" }, NOW)).toBe(false)
+  })
+})
+
+describe("isWaitingToBeRead", () => {
+  const NOW = Date.parse("2026-12-22T12:00:00Z")
+  const at = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
+
+  it("counts an upload that is still going, and not one that stopped", () => {
+    expect(isWaitingToBeRead({ status: "uploading", created_at: at(2 * 60) }, NOW)).toBe(true)
+    expect(isWaitingToBeRead({ status: "uploading", created_at: at(6 * 60 - 1) }, NOW)).toBe(true)
+    expect(isWaitingToBeRead({ status: "uploading", created_at: at(6 * 60 + 1) }, NOW)).toBe(false)
+  })
+
+  it("counts waiting and being read at any age, and not a file that is done or failed", () => {
+    for (const status of ["uploaded", "processing"] as const) {
+      expect(isWaitingToBeRead({ status, created_at: at(600) }, NOW)).toBe(true)
+    }
+    for (const status of ["ready", "failed", "unreadable"] as const) {
+      expect(isWaitingToBeRead({ status, created_at: at(1) }, NOW)).toBe(false)
+    }
+    expect(isWaitingToBeRead({ status: "uploading" }, NOW)).toBe(true)
+  })
+
+  // Callers must not pass it straight to .filter: that hands it the row's index as `now`. They wrap it.
+  it("uses the real clock when `now` is left out", () => {
+    const old = { status: "uploading" as const, created_at: new Date(Date.now() - 7 * 3_600_000).toISOString() }
+    expect(isWaitingToBeRead(old)).toBe(false)
   })
 })

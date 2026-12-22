@@ -48,7 +48,7 @@ export async function POST(request: Request) {
     )
     return NextResponse.json({
       courses: toCourseResults(picked, courses, sources, words),
-      unreadFiles: files.filter(isWaitingToBeRead).length,
+      unreadFiles: files.filter((f) => isWaitingToBeRead(f)).length,
     } satisfies SearchAnswer)
   } catch (err) {
     // Only what kind of failure: an error's message can hold his words.

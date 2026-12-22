@@ -102,7 +102,7 @@ export const POST = withAudit(
     }
 
     const { costUsd } = written
-    const answer = { ...written.answer, unread_files: askedOf.filter(isWaitingToBeRead).length }
+    const answer = { ...written.answer, unread_files: askedOf.filter((f) => isWaitingToBeRead(f)).length }
     const asked = { asked_by: userId, question, body_areas, course_ids, answer, cost_usd: costUsd }
     const now = new Date().toISOString()
     const view = toQuestionView({ ...asked, last_asked_at: now, gap_status: null }, courses, sources)

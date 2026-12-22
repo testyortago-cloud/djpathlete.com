@@ -33,6 +33,14 @@ describe("generateOverview", () => {
     tables.study_files.push(
       { ...tables.study_files[0], id: "f8", status: "processing" },
       { ...tables.study_files[0], id: "f9", status: "unreadable", module_id: null },
+      // An upload still going, and one that stopped (6 hours old): only the first is "not read yet".
+      { ...tables.study_files[0], id: "f10", status: "uploading", created_at: new Date().toISOString() },
+      {
+        ...tables.study_files[0],
+        id: "f11",
+        status: "uploading",
+        created_at: new Date(Date.now() - 7 * 3_600_000).toISOString(),
+      },
       { ...tables.study_files[0], id: "other", business_id: "biz-2", status: "failed" },
     )
     expect(await generateOverview(client, RUN)).toBe("ready")
@@ -51,8 +59,9 @@ describe("generateOverview", () => {
     expect(row.cost_usd).toBeCloseTo(0.033, 10)
     expect(Date.parse(row.generated_at as string)).not.toBeNaN()
     const content = contentOf(row)
-    // Only f8, still being read: an unreadable file is not waiting for anything, so it is not "not read yet".
-    expect(content.unread_files).toBe(1)
+    // Only f8 (still being read) and f10 (an upload under way): an unreadable file is not waiting for anything, and
+    // f11's upload stopped, so neither is "not read yet".
+    expect(content.unread_files).toBe(2)
     expect(content.modules.map((m) => [m.module_id, m.title, m.dropped])).toEqual([
       ["m1", "Module 1", 1],
       ["m2", "Module 2", 1],
