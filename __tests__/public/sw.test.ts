@@ -21,9 +21,19 @@ type Listener = (event: SwEvent | { waitUntil: (p: Promise<unknown>) => void }) 
 
 const ORIGIN = "https://app.test"
 
-function loadSw(opts: { cached?: Record<string, unknown>; network?: () => Promise<Response>; cacheNames?: string[] }) {
+function loadSw(opts: {
+  cached?: Record<string, unknown>
+  // Entries already in djp-static-v1 (the cache `opts.cached` does not go to).
+  cachedStatic?: Record<string, unknown>
+  network?: () => Promise<Response>
+  cacheNames?: string[]
+}) {
   const listeners = new Map<string, Listener[]>()
-  const cacheStore = new Map<string, Response>()
+  // One store per cache name, so a test can tell which cache an entry is in. `cacheStore` is djp-pages-v1.
+  const stores = new Map<string, Map<string, Response>>()
+  const storeOf = (name: string) => stores.get(name) ?? stores.set(name, new Map()).get(name)!
+  const cacheStore = storeOf("djp-pages-v1")
+  const staticStore = storeOf("djp-static-v1")
   const deleted: string[] = []
   const putCalls: string[] = []
 
@@ -31,18 +41,25 @@ function loadSw(opts: { cached?: Record<string, unknown>; network?: () => Promis
     cacheStore.set(url, new Response(JSON.stringify(body), { status: 200 }))
   }
 
+  for (const [url, body] of Object.entries(opts.cachedStatic ?? {})) {
+    staticStore.set(url, new Response(JSON.stringify(body), { status: 200 }))
+  }
+
   const keyOf = (req: Request | string) => (typeof req === "string" ? req : req.url)
 
   const caches = {
-    match: async (req: Request | string) => cacheStore.get(keyOf(req)),
-    open: async () => ({
+    match: async (req: Request | string) => {
+      for (const store of stores.values()) if (store.has(keyOf(req))) return store.get(keyOf(req))
+      return undefined
+    },
+    open: async (name: string) => ({
       put: async (req: Request | string, res: Response) => {
         putCalls.push(keyOf(req))
-        cacheStore.set(keyOf(req), res)
+        storeOf(name).set(keyOf(req), res)
       },
       add: async () => {},
-      keys: async () => [...cacheStore.keys()].map((url) => new Request(url)),
-      delete: async (req: Request | string) => cacheStore.delete(keyOf(req)),
+      keys: async () => [...storeOf(name).keys()].map((url) => new Request(url)),
+      delete: async (req: Request | string) => storeOf(name).delete(keyOf(req)),
     }),
     keys: async () => opts.cacheNames ?? [],
     delete: async (name: string) => {
@@ -102,7 +119,7 @@ function loadSw(opts: { cached?: Record<string, unknown>; network?: () => Promis
     return deleted
   }
 
-  return { get, install, activate, networkFetch, putCalls, cacheStore }
+  return { get, install, activate, networkFetch, putCalls, cacheStore, staticStore }
 }
 
 const BALANCE = `${ORIGIN}/api/checkin/personal?token=tok`
@@ -243,13 +260,40 @@ describe("service worker — pages", () => {
   const CLIENT = `${ORIGIN}/client/dashboard`
 
   // A copy would keep private admin data in the browser's storage on whatever computer was used.
-  it("opens an admin page from the network and stores none; a client page is still stored", async () => {
+  it("leaves an admin page to the browser and stores none; a client page is still stored", async () => {
     const sw = loadSw({})
-    for (const url of ADMIN) expect((await page(sw, url)).handledBySw).toBe(true)
+    for (const url of ADMIN) expect((await page(sw, url)).handledBySw).toBe(false)
     expect(sw.networkFetch).toHaveBeenCalledTimes(2)
     expect(sw.putCalls).toEqual([])
     await page(sw, CLIENT)
     expect(sw.putCalls).toEqual([CLIENT])
+  })
+
+  // The `_rsc` request Next sends to move between pages inside the app: no HTML accept, so not a navigation.
+  // It used to fall to the catch-all, which stored the page's data in djp-static-v1.
+  it("leaves an admin page-data request to the browser and stores none; a client one is still stored", async () => {
+    const sw = loadSw({})
+    const admin = `${ORIGIN}/admin/study?_rsc=1`
+    expect((await sw.get(admin, { rsc: "1" })).handledBySw).toBe(false)
+    expect(sw.networkFetch).toHaveBeenCalledTimes(1)
+    expect(sw.putCalls).toEqual([])
+    const client = `${ORIGIN}/client/workouts?_rsc=1`
+    expect((await sw.get(client, { rsc: "1" })).handledBySw).toBe(true)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(sw.putCalls).toEqual([client])
+    expect([...sw.staticStore.keys()]).toEqual([client])
+  })
+
+  it("removes admin page data stored in the static cache before, and keeps the rest of it", async () => {
+    const admin = `${ORIGIN}/admin/x?_rsc=1`
+    const client = `${ORIGIN}/client/workouts?_rsc=1`
+    const lookalike = `${ORIGIN}/administer?_rsc=1`
+    const sw = loadSw({
+      cachedStatic: Object.fromEntries([admin, client, lookalike].map((url) => [url, {}])),
+      cacheNames: ["djp-static-v1"],
+    })
+    expect(await sw.activate()).toEqual([])
+    expect([...sw.staticStore.keys()]).toEqual([client, lookalike])
   })
 
   it("removes the admin pages stored before, and keeps the cache and its other pages", async () => {

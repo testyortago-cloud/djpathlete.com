@@ -71,19 +71,24 @@ self.addEventListener("activate", (event) => {
             }),
         )
       })
-      // Admin pages stored before they stopped being stored. Only those: the cache keeps
-      // its name, so athletes keep their offline client pages.
+      // Admin pages stored before they stopped being stored: whole pages (PAGES_CACHE) and the
+      // `?_rsc=` page data that the catch-all kept (STATIC_CACHE). Only those: the caches keep
+      // their names, so athletes keep their offline client pages and stored static files.
       .then(() =>
-        caches
-          .open(PAGES_CACHE)
-          .then((cache) =>
-            cache
-              .keys()
-              .then((requests) =>
-                Promise.all(requests.filter((r) => isAdminPage(new URL(r.url))).map((r) => cache.delete(r))),
-              ),
-          )
-          .catch((err) => console.warn("[SW] Could not remove stored admin pages", err)),
+        Promise.all(
+          [PAGES_CACHE, STATIC_CACHE].map((name) =>
+            caches
+              .open(name)
+              .then((cache) =>
+                cache
+                  .keys()
+                  .then((requests) =>
+                    Promise.all(requests.filter((r) => isAdminPage(new URL(r.url))).map((r) => cache.delete(r))),
+                  ),
+              )
+              .catch((err) => console.warn(`[SW] Could not remove stored admin pages from ${name}`, err)),
+          ),
+        ),
       )
       .then(() => {
         console.log("[SW] Activated and old caches cleaned")
@@ -116,8 +121,8 @@ function isLiveOnlyApi(url) {
   return url.pathname.startsWith("/api/checkin") || url.pathname.startsWith("/api/admin/")
 }
 
-// Helper: an admin page. Never stored: a copy would keep private admin data in the
-// browser's storage on whatever computer the coach used. Athletes' pages still are.
+// Helper: an admin page. The fetch handler skips it entirely: a copy would keep private admin
+// data in the browser's storage on whatever computer the coach used. Athletes' pages still are stored.
 function isAdminPage(url) {
   return url.pathname === "/admin" || url.pathname.startsWith("/admin/")
 }
@@ -141,6 +146,14 @@ self.addEventListener("fetch", (event) => {
 
   // A player asks for sound and video in ranges. Passed on from here, some browsers refuse to jump within it.
   if (event.request.headers.has("range")) return
+
+  // Admin pages are never handled here: not the page itself, and not the `?_rsc=` request Next
+  // sends to move between pages inside the app (no HTML accept, so it is not a navigation). Its
+  // answer carries the page's data (course text, clients, money), and the catch-all below would
+  // store it, to stay after sign-out. Returning before respondWith leaves it to the browser.
+  // Side effect, accepted: offline, an admin address gets the browser's own offline page, not
+  // the stored /client/dashboard page (which was wrong for a coach anyway).
+  if (isAdminPage(url)) return
 
   // Strategy: Static assets — Cache-first, fallback to network
   if (isStaticAsset(url)) {
@@ -213,7 +226,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          if (response && response.status === 200 && !isAdminPage(url)) {
+          if (response && response.status === 200) {
             const responseToCache = response.clone()
             caches.open(PAGES_CACHE).then((cache) => {
               cache.put(event.request, responseToCache)
