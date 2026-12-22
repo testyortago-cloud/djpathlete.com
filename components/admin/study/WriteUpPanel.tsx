@@ -91,19 +91,24 @@ export function WriteUpPanel<F extends Made>({
         </div>
       )}
       {view?.state === "ready" && !outOfDate && <div className="flex justify-end">{makeAgain}</div>}
-      {view?.state === "writing" && (
-        <p role="status" className="rounded-lg bg-surface px-4 py-3">
-          {writing}
-        </p>
-      )}
-      {view?.state === "failed" && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-error/10 px-4 py-3">
-          <p role="alert">{view.reason}</p>
+      {/* Both always on the page: a screen reader only says what changes in one, not one that appears with its words. */}
+      <p role="status" className={view?.state === "writing" ? "rounded-lg bg-surface px-4 py-3" : "sr-only"}>
+        {view?.state === "writing" && writing}
+      </p>
+      <div
+        className={
+          view?.state === "failed"
+            ? "flex flex-wrap items-center justify-between gap-3 rounded-lg bg-error/10 px-4 py-3"
+            : "sr-only"
+        }
+      >
+        <p role="alert">{view?.state === "failed" && view.reason}</p>
+        {view?.state === "failed" && (
           <Button variant="outline" className={TAP} onClick={() => setAsking(true)}>
             <RotateCcw className="size-4" /> Try again
           </Button>
-        </div>
-      )}
+        )}
+      </div>
       {/* After a failed run, Try again is just above. */}
       {outOfDate && (
         <FilesChanged changes={changes} what={reportChanged ? "report has" : "files have"}>

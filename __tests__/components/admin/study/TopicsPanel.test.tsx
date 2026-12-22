@@ -276,8 +276,22 @@ describe("suggesting", () => {
     show([])
     await accept()
     expect(await screen.findByText("There is nothing new to suggest from your courses.")).toBeTruthy()
-    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.getByRole("alert").textContent).toBe("")
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+  })
+
+  // A screen reader says only what changes in one that is already there, not one that appears with its words.
+  it.each([
+    ["nothing new", json({ added: 0, problem: null }), "status", "There is nothing new to suggest from your courses."],
+    ["a problem", json({ added: 3, problem: "Some areas could not be read." }), "alert", "Some areas could not be read."],
+  ] as const)("says %s in the line that was on the page before", async (_what, POST, role, words) => {
+    stubFetch({ GET: cost, POST })
+    show([])
+    const line = screen.getByRole(role)
+    expect(line.textContent).toBe("")
+    await accept()
+    await waitFor(() => expect(line.textContent).toBe(words))
+    expect(screen.getByRole(role)).toBe(line)
   })
 })
 
@@ -290,11 +304,14 @@ describe("adding one", () => {
     expect(box.getByRole("button", { name: "Add topic" })).toHaveProperty("disabled", true)
     fireEvent.change(box.getByLabelText("Topic"), { target: { value: "Groin strain" } })
     fireEvent.change(box.getByLabelText("Body area (optional)"), { target: { value: "hip" } })
+    // On the dialog from the start, so a screen reader says what is put in it.
+    const alert = box.getByRole("alert")
+    expect(alert.textContent).toBe("")
     press("Add topic", box)
     await waitFor(() =>
       expect(calls).toEqual([{ method: "POST", url: API, body: { title: "Groin strain", body_area: "hip" } }]),
     )
-    return box
+    return { box, alert }
   }
 
   it.each([
@@ -307,8 +324,9 @@ describe("adding one", () => {
   })
 
   it("keeps what was typed when it is already there, and says so", async () => {
-    const box = await add(json({ error: `"Groin strain" is already in your list.` }, 409))
-    expect((await box.findByRole("alert")).textContent).toBe(`"Groin strain" is already in your list.`)
+    const { box, alert } = await add(json({ error: `"Groin strain" is already in your list.` }, 409))
+    await waitFor(() => expect(alert.textContent).toBe(`"Groin strain" is already in your list.`))
+    expect(box.getByRole("alert")).toBe(alert)
     expect(box.getByLabelText("Topic")).toHaveProperty("value", "Groin strain")
   })
 })

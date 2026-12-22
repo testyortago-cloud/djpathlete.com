@@ -175,6 +175,20 @@ describe("making the page", () => {
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 
+  // A screen reader says only what changes in one that is already there, not one that appears with its words.
+  it("says it is being written, and then why it failed, in lines that were on the page before", () => {
+    const { rerender } = show(view())
+    const status = screen.getByRole("status")
+    const alert = screen.getByRole("alert")
+    expect([status.textContent, alert.textContent]).toEqual(["", ""])
+    rerender(<TopicPage topic={topic} view={view({}, { state: "writing" })} outOfDate={false} />)
+    expect(screen.getByRole("status")).toBe(status)
+    expect(status.textContent).toContain("Writing this page.")
+    rerender(<TopicPage topic={topic} view={view({}, { state: "failed", reason: "It broke." })} outOfDate={false} />)
+    expect(screen.getByRole("alert")).toBe(alert)
+    expect([status.textContent, alert.textContent]).toEqual(["", "It broke."])
+  })
+
   it("cannot be marked as checked while it is made again", () => {
     show(view({}, { state: "writing" }))
     expect(screen.getByText("Not checked yet")).toBeTruthy()

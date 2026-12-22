@@ -75,20 +75,26 @@ export function TopicsPanel({
 
   return (
     <div className="space-y-4">
-      {problem && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-error/10 px-4 py-3 text-sm">
-          <p role="alert">{problem}</p>
+      {/* Both always on the page: a screen reader only says what changes in one, not one that appears with its words. */}
+      <div
+        className={
+          problem ? "flex flex-wrap items-center justify-between gap-3 rounded-lg bg-error/10 px-4 py-3 text-sm" : "sr-only"
+        }
+      >
+        <p role="alert">{problem}</p>
+        {problem && (
           <Button variant="outline" className={TAP} onClick={() => setAsking(true)}>
             <RotateCcw /> Try again
           </Button>
-        </div>
-      )}
+        )}
+      </div>
 
-      {nothingNew && (
-        <p role="status" className="rounded-lg bg-white px-4 py-3 text-sm shadow-sm ring-1 ring-border">
-          There is nothing new to suggest from your courses.
-        </p>
-      )}
+      <p
+        role="status"
+        className={nothingNew ? "rounded-lg bg-white px-4 py-3 text-sm shadow-sm ring-1 ring-border" : "sr-only"}
+      >
+        {nothingNew && "There is nothing new to suggest from your courses."}
+      </p>
 
       <DataTableCard>
         <DataTableToolbar className="sm:flex-wrap sm:items-center sm:justify-between">
@@ -331,11 +337,9 @@ function AddTopic({ onClose }: { onClose: () => void }) {
               ))}
             </select>
           </div>
-          {problem && (
-            <p role="alert" className="rounded-lg bg-error/10 px-4 py-3 text-sm">
-              {problem}
-            </p>
-          )}
+          <p role="alert" className={problem ? "rounded-lg bg-error/10 px-4 py-3 text-sm" : "sr-only"}>
+            {problem}
+          </p>
           <DialogFooter>
             <Button type="button" variant="outline" className={TAP} disabled={saving} onClick={onClose}>
               Cancel
