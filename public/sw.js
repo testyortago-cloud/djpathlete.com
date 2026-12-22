@@ -7,7 +7,8 @@ const STATIC_CACHE = "djp-static-v1"
 // answers from whenever each URL was last visited. The rename is load-bearing —
 // `activate` deletes every cache not in CURRENT_CACHES, which is what evicts
 // them. Dropping the bump leaves that stale data sitting in every installed PWA.
-const API_CACHE = "djp-api-v3"
+// v4: v3 holds admin answers, which are no longer stored (isLiveOnlyApi). Same reason.
+const API_CACHE = "djp-api-v4"
 const PAGES_CACHE = "djp-pages-v1"
 
 const CURRENT_CACHES = [APP_SHELL_CACHE, STATIC_CACHE, API_CACHE, PAGES_CACHE]
@@ -94,8 +95,11 @@ function isApiRequest(url) {
 // A session balance is a number the client immediately acts on, and a stale copy
 // is indistinguishable on screen from a live one. Offline, refusing to answer is
 // honest — the check-in itself is a POST and would fail anyway.
+// Admin answers neither: a stored copy would show the coach an old list offline as
+// if it were current, and would keep private admin data (Study passages, clients,
+// money) in the browser's storage on whatever computer he used.
 function isLiveOnlyApi(url) {
-  return url.pathname.startsWith("/api/checkin")
+  return url.pathname.startsWith("/api/checkin") || url.pathname.startsWith("/api/admin/")
 }
 
 // Helper: determine if a request is a navigation (HTML page)
@@ -155,7 +159,7 @@ self.addEventListener("fetch", (event) => {
   // touched — revealed the real number. Never answer a live figure from a cache
   // just because it is faster.
   if (isApiRequest(url)) {
-    // Balances are never answered from the cache at all, not even offline.
+    // Balances and admin answers are never answered from the cache at all, not even offline.
     if (isLiveOnlyApi(url)) return
 
     event.respondWith(

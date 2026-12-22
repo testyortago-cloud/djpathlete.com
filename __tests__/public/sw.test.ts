@@ -105,6 +105,7 @@ function loadSw(opts: { cached?: Record<string, unknown>; network?: () => Promis
 
 const BALANCE = `${ORIGIN}/api/checkin/personal?token=tok`
 const OTHER_API = `${ORIGIN}/api/client/workouts`
+const ADMIN_API = `${ORIGIN}/api/admin/study/courses`
 
 describe("service worker — API caching", () => {
   it("serves the LIVE balance, never the copy cached on the previous visit", async () => {
@@ -137,6 +138,24 @@ describe("service worker — API caching", () => {
     const sw = loadSw({ network: async () => new Response(JSON.stringify({ remaining: 3 }), { status: 200 }) })
     await sw.get(BALANCE)
     expect(sw.putCalls).toEqual([])
+  })
+
+  // An admin list offline would look current, and admin data would stay in the browser's storage.
+  it("answers admin reads from the network only, stores none, and has no copy to give offline", async () => {
+    const online = loadSw({
+      cached: { [ADMIN_API]: { courses: ["old"] } },
+      network: async () => new Response(JSON.stringify({ courses: ["new"] }), { status: 200 }),
+    })
+    expect((await online.get(ADMIN_API)).body.courses).toEqual(["new"])
+    expect(online.putCalls).toEqual([])
+
+    const offline = loadSw({
+      cached: { [ADMIN_API]: { courses: ["old"] } },
+      network: async () => {
+        throw new Error("offline")
+      },
+    })
+    await expect(offline.get(ADMIN_API)).rejects.toThrow(/offline/)
   })
 
   it("answers other API reads from the network first, refreshing the cache", async () => {
@@ -206,20 +225,21 @@ describe("service worker — install", () => {
 })
 
 describe("service worker — activate", () => {
-  it("evicts the old API cache, whose entries were written stale-while-revalidate", async () => {
-    const sw = loadSw({ cacheNames: ["djp-api-v2", "djp-api-v3", "djp-static-v1"] })
+  // v2 was written stale-while-revalidate; v3 holds admin answers, which are no longer stored.
+  it("evicts the old API caches", async () => {
+    const sw = loadSw({ cacheNames: ["djp-api-v2", "djp-api-v3", "djp-api-v4", "djp-static-v1"] })
 
     const deleted = await sw.activate()
 
-    expect(deleted).toContain("djp-api-v2")
-    expect(deleted).not.toContain("djp-api-v3")
+    expect(deleted).toEqual(["djp-api-v2", "djp-api-v3"])
   })
 })
 
 describe("service worker — sound and video", () => {
   it("leaves a player's range request to the browser, and handles the same address without one", async () => {
     const sw = loadSw({})
-    const url = `${ORIGIN}/api/admin/study/courses/c1/audio`
+    // Not an admin address: those are never handled (isLiveOnlyApi), with a range or without.
+    const url = `${ORIGIN}/api/client/videos/v1`
     expect((await sw.get(url, { range: "bytes=0-" })).handledBySw).toBe(false)
     expect((await sw.get(url)).handledBySw).toBe(true)
   })
