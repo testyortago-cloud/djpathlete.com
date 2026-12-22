@@ -1,6 +1,6 @@
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, vi } from "vitest"
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { reapStaleStudyFiles, reapStaleStudyOutputs } from "../study/reap-stale.js"
+import { reapStaleStudy, reapStaleStudyFiles, reapStaleStudyOutputs } from "../study/reap-stale.js"
 
 type Call = { op: string; payload?: unknown; filters: [string, string, unknown][] }
 
@@ -159,5 +159,32 @@ describe("reapStaleStudyOutputs", () => {
       "failed",
     ])
     expect(rows[5].error).toBe("Another reason.")
+  })
+})
+
+describe("reapStaleStudy", () => {
+  it("one reaper failing is logged and noted, the other still runs, and nothing is thrown", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    const asked: string[] = []
+    const b = (table: string) => {
+      const q = {
+        update: () => q,
+        eq: () => q,
+        lt: () => q,
+        is: () => q,
+        select: async () =>
+          table === "study_files"
+            ? { data: null, error: { message: "connection reset" } }
+            : { data: [{ id: "dead" }], error: null },
+      }
+      return q
+    }
+    const client = { from: (t: string) => (asked.push(t), b(t)) } as unknown as SupabaseClient
+    expect(await reapStaleStudy(client, NOW)).toEqual({
+      study: { error: "[study] reaping stale files failed: connection reset" },
+      studyOutputs: { reaped: 2, ids: ["dead", "dead"] },
+    })
+    expect(asked).toContain("study_outputs")
+    expect(logged).toHaveBeenCalledWith("[study] reaping stuck files failed", expect.any(Error))
   })
 })

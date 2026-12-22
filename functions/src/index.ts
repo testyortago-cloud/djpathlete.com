@@ -513,6 +513,8 @@ export const studyProcessFileTask = onTaskDispatched(
   {
     retryConfig: { maxAttempts: 1 },
     rateLimits: { maxConcurrentDispatches: 2 },
+    // One task per container: two 200 MB reads or two ffmpeg runs in one 2 GiB instance can run out of memory.
+    concurrency: 1,
     timeoutSeconds: TASK_FUNCTION_TIMEOUT_SECONDS,
     memory: "2GiB",
     region: "us-central1",
@@ -548,6 +550,8 @@ export const studyGenerateTask = onTaskDispatched(
   {
     retryConfig: { maxAttempts: 1 },
     rateLimits: { maxConcurrentDispatches: 2 },
+    // One task per container: two 200 MB reads or two ffmpeg runs in one 2 GiB instance can run out of memory.
+    concurrency: 1,
     timeoutSeconds: TASK_FUNCTION_TIMEOUT_SECONDS,
     // The audio needs it: /tmp is memory, and holds every piece of it (about 1.5 MB a minute) while they are joined.
     memory: "2GiB",
@@ -2673,21 +2677,28 @@ export const reapStaleAiJobsCron = onSchedule(
     const { logCronStart, logCronEnd } = await import("./lib/cron-runs.js")
     const { reapStaleAiJobs } = await import("./reap-stale-ai-jobs.js")
 
+    const { reapStaleStudy } = await import("./study/reap-stale.js")
+
     const supabase = getSupabase()
     const runId = await logCronStart(supabase, "reapStaleAiJobsCron")
+    let result: Awaited<ReturnType<typeof reapStaleAiJobs>> | undefined
+    let failure: unknown
     try {
-      const result = await reapStaleAiJobs()
-      // Study files and write-ups stuck on a dead task ride the same schedule rather than a cron of their own.
-      const { reapStaleStudyFiles, reapStaleStudyOutputs } = await import("./study/reap-stale.js")
-      const study = await reapStaleStudyFiles(supabase)
-      const studyOutputs = await reapStaleStudyOutputs(supabase)
-      const summary = { ...result, study, studyOutputs } as unknown as Record<string, unknown>
-      await logCronEnd(supabase, runId, "success", summary)
-      console.log("[reapStaleAiJobsCron]", result)
+      result = await reapStaleAiJobs()
     } catch (err) {
-      await logCronEnd(supabase, runId, "failed", { message: (err as Error).message })
-      throw err
+      failure = err
+      console.error("[reapStaleAiJobsCron] reaping AI jobs failed", err)
     }
+    // Study files and write-ups stuck on a dead task ride the same schedule rather than a cron of their own. They run
+    // whether or not the AI jobs were reaped, and reapStaleStudy never throws: each failure is logged and noted in the
+    // summary. So this run is marked failed only when the AI-job reaper itself failed.
+    const study = await reapStaleStudy(supabase)
+    if (failure) {
+      await logCronEnd(supabase, runId, "failed", { message: (failure as Error).message, ...study })
+      throw failure
+    }
+    await logCronEnd(supabase, runId, "success", { ...result, ...study } as unknown as Record<string, unknown>)
+    console.log("[reapStaleAiJobsCron]", result)
   },
 )
 

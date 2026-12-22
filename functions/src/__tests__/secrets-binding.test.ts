@@ -185,3 +185,27 @@ describe("functions/src/index.ts — every model-calling function binds OPENROUT
     expect(owners).toContain("voiceDriftMonitor")
   })
 })
+
+// Not about secrets, but read from the same source text for the same reason: importing index.ts registers every trigger.
+describe("functions/src/index.ts — Study's own options", () => {
+  const code = codeOf(readFileSync(INDEX_PATH, "utf8"))
+  /** The code of one exported function, from its declaration to the next one. */
+  const block = (name: string) => {
+    const start = code.indexOf(`export const ${name} =`)
+    expect(start, `could not find ${name}`).toBeGreaterThan(-1)
+    const next = code.indexOf("\nexport const ", start + 1)
+    return code.slice(start, next === -1 ? undefined : next)
+  }
+
+  it.each(["studyProcessFileTask", "studyGenerateTask"])("%s runs one task per container", (name) => {
+    expect(block(name)).toMatch(/\bconcurrency: 1,/)
+  })
+
+  it("the stuck-work cron runs the Study reapers through reapStaleStudy, after the AI-job reaper's own try", () => {
+    const cron = block("reapStaleAiJobsCron")
+    // Called directly, one throwing would skip the other and mark the AI-job reaper's run failed.
+    expect(cron).not.toMatch(/reapStaleStudyFiles\(|reapStaleStudyOutputs\(/)
+    const tryEnd = cron.indexOf("}", cron.indexOf("await reapStaleAiJobs()"))
+    expect(cron.indexOf("await reapStaleStudy(supabase)")).toBeGreaterThan(tryEnd)
+  })
+})

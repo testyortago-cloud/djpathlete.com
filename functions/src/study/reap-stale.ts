@@ -70,3 +70,25 @@ export async function reapStaleStudyOutputs(
   }
   return { reaped: ids.length, ids }
 }
+
+/**
+ * Both Study reapers, each on its own: one that throws is logged and noted, and the other still runs. Never throws,
+ * so Study cannot mark the AI-job reaper's cron run failed (functions/src/index.ts, reapStaleAiJobsCron).
+ */
+export async function reapStaleStudy(
+  supabase: SupabaseClient,
+  now: Date = new Date(),
+): Promise<Record<"study" | "studyOutputs", { reaped: number; ids: string[] } | { error: string }>> {
+  const each = async (what: string, reap: typeof reapStaleStudyFiles) => {
+    try {
+      return await reap(supabase, now)
+    } catch (err) {
+      console.error(`[study] ${what} failed`, err)
+      return { error: (err as Error).message }
+    }
+  }
+  return {
+    study: await each("reaping stuck files", reapStaleStudyFiles),
+    studyOutputs: await each("reaping stuck write-ups", reapStaleStudyOutputs),
+  }
+}
