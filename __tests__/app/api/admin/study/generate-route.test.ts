@@ -196,6 +196,34 @@ describe("POST /courses/[id]/generate", () => {
     expect(claimMock).not.toHaveBeenCalled()
   })
 
+  // "Read files" sends only uploaded and failed files, so with nothing else it is not on the page to be pressed.
+  it("a course whose files could not all be read points at Try again, not at the Read files button that is gone", async () => {
+    const NONE_READABLE =
+      "None of this course's files could be read. Press Try again on a file, or add a copy that is easier to read."
+    planMock.mockResolvedValue({ parts: [], unreadFiles: 0 })
+    listFilesMock.mockResolvedValue([
+      { id: "f1", status: "unreadable" },
+      { id: "f2", status: "ready" },
+    ])
+    for (const res of [await get(), await post()]) {
+      expect(res.status).toBe(409)
+      expect(await errorOf(res)).toBe(NONE_READABLE)
+    }
+    expect(claimMock).not.toHaveBeenCalled()
+  })
+
+  it.each(["uploaded", "failed", "uploading", "processing"])(
+    "keeps 'Press Read files first' when a file is still %s next to one that could not be read",
+    async (status) => {
+      planMock.mockResolvedValue({ parts: [], unreadFiles: 1 })
+      listFilesMock.mockResolvedValue([
+        { id: "f1", status: "unreadable" },
+        { id: "f2", status },
+      ])
+      expect(await errorOf(await get())).toBe(NOTHING_READ)
+    },
+  )
+
   it("a course with no files at all says to add files first, not to press Read files (which is not there)", async () => {
     planMock.mockResolvedValue({ parts: [], unreadFiles: 0 })
     listFilesMock.mockResolvedValue([])
