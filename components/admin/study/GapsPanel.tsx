@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/data-table"
 import { GapBadge, timesAskedLine } from "@/components/admin/study/StateBadges"
 import { useNextRow } from "@/components/admin/study/next-row"
-import { GENERIC_ERROR, STUDY_API, messageOf, statusOf, studyApi } from "@/components/admin/study/study-api"
+import { STUDY_API, messageOf, refreshAfter, statusOf, studyApi } from "@/components/admin/study/study-api"
 import { SELECT, TAP } from "@/components/admin/study/WriteUpPanel"
 import { costLabel, MOST_QUESTION_PASSAGES, outlineCost } from "@/lib/study/estimate"
 import { BLOG_WRITER_WITH_OUTLINE, keepOutline } from "@/lib/study/outline-handover"
@@ -30,6 +30,11 @@ import { cn } from "@/lib/utils"
 const LIST_CHANGED = "This list has changed. Here is the new one."
 const NOT_KEPT =
   "Your browser did not keep the outline, so it cannot be opened. Let this site store data, then press Draft a post again."
+/**
+ * No whole answer came back. As in Ask (CONNECTION_LOST), the server went on without us: the outline was most likely
+ * made and the gap marked, but an outline is not kept anywhere, so the only way to it is to make it again.
+ */
+const OUTLINE_LOST = "The connection was lost before the outline came back. Press Draft a post again to make it again."
 const CLOSES_POST = "This closes the post you have open, and what you did not save is lost. Open the new outline?"
 /** Sonner's own buttons are 24 px high. */
 const TOAST_TAP = "max-md:h-11! max-md:px-4!"
@@ -67,9 +72,13 @@ export function GapsPanel({ gaps, canDraft }: { gaps: GapView[]; canDraft: boole
       if (statusOf(err) === 404) {
         toast.info(LIST_CHANGED)
         router.refresh()
+      } else if (statusOf(err)) toast.error(messageOf(err))
+      else {
+        // Without a status there was no whole answer. The gap may say "Post started" by now: show the list as it is,
+        // once the server can be reached (a refresh without a connection would take the page away).
+        toast.error(OUTLINE_LOST)
+        void refreshAfter(router)
       }
-      // Without a status there was no whole answer, and the browser's own words for that help nobody.
-      else toast.error(statusOf(err) ? messageOf(err) : GENERIC_ERROR)
       setDrafting(null)
     }
   }

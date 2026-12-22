@@ -273,6 +273,8 @@ describe("CourseHeader", () => {
     expect(dialog.textContent).toContain("This deletes the course and all 3 files in it. This can't be undone.")
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }))
     await waitFor(() => expect(push).toHaveBeenCalledWith("/admin/study"))
+    // Fetched again, not from the router's cache, which would still list the deleted course.
+    expect(refresh).toHaveBeenCalled()
     expect(calls.find((c) => c.method === "DELETE")!.url).toBe(`/api/admin/study/courses/${C}`)
   })
 

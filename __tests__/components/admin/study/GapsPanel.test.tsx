@@ -362,8 +362,6 @@ describe("draft a post", () => {
       () => new Response(JSON.stringify({ error: "It is empty." }), { status: 502 }),
       "It is empty.",
     ],
-    ["with no connection", () => Promise.reject(new TypeError("Failed to fetch")), "Something went wrong. Try again."],
-    ["with an answer that broke off half way", () => new Response('{"prom'), "Something went wrong. Try again."],
   ])("a failure %s is said, and the row stays as it was", async (_what, answer, words) => {
     stubFetch(answer)
     show([OPEN])
@@ -373,6 +371,25 @@ describe("draft a post", () => {
     expect(refresh).not.toHaveBeenCalled()
     expect(draft("a")).toHaveProperty("disabled", false)
     expect(draft("a").textContent).toBe("Draft a post")
+  })
+
+  // The server goes on without us: the outline was most likely made and paid for, and the gap marked "Post started".
+  it.each([
+    ["no connection", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["an answer that broke off half way", () => Promise.resolve(new Response('{"prom'))],
+  ])("with %s, says the outline was lost and shows the list as it is now", async (_what, answer) => {
+    // The look before the refresh (OPTIONS) gets through; only the outline's answer was lost.
+    stubFetch(() => (sent.at(-1)!.method === "OPTIONS" ? new Response(null, { status: 204 }) : answer()))
+    show([OPEN])
+    fireEvent.click(draft("a"))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        "The connection was lost before the outline came back. Press Draft a post again to make it again.",
+      ),
+    )
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+    expect(push).not.toHaveBeenCalled()
+    expect(draft("a")).toHaveProperty("disabled", false)
   })
 
   it("that was dismissed in another tab shows the new list, as Dismiss does", async () => {

@@ -116,6 +116,8 @@ export function CourseHeader({
               await studyApi(url, "DELETE")
               toast.success("Course deleted")
               router.push("/admin/study")
+              // The library may be in the router's cache (staleTimes.dynamic) and still list the course.
+              router.refresh()
             }}
             trigger={
               <Button variant="outline" size="sm" className="max-md:h-11">
