@@ -18,6 +18,11 @@ const fileMock = vi.fn()
 const resumableMock = vi.fn()
 const deleteFileMock = vi.fn()
 const courseMock = vi.fn()
+/** Loom's oEmbed endpoint. Unreachable unless a test says otherwise, so no test touches the network. */
+const fetchMock = vi.fn()
+vi.stubGlobal("fetch", (...a: unknown[]) => fetchMock(...a))
+const loomAnswers = (body: unknown, status = 200) =>
+  fetchMock.mockResolvedValue(new Response(JSON.stringify(body), { status }))
 
 vi.mock("@/lib/auth", async () => (await import("@/__tests__/helpers/study-route")).authModule())
 vi.mock("@/lib/permissions/guard", async () => (await import("@/__tests__/helpers/study-route")).guardModule())
@@ -65,6 +70,8 @@ beforeEach(() => {
   resumableMock.mockResolvedValue(["https://storage.example/session"])
   deleteFileMock.mockResolvedValue(null)
   courseMock.mockResolvedValue({ id: COURSE, terms_ok_at: "2026-12-20T10:00:00Z" })
+  fetchMock.mockReset()
+  fetchMock.mockRejectedValue(new TypeError("fetch failed"))
 })
 
 describe("POST /files/upload-url, guards", () => {
@@ -271,6 +278,51 @@ describe("POST /files/upload-url, a Loom link", () => {
     const [, input] = createFileMock.mock.calls[0]
     expect(input.original_name).toBe("Warm-up demo")
     expect(input.module_id).toBe(ID)
+  })
+
+  it("names the row by the video's title from Loom, asked about this link with a time limit", async () => {
+    loomAnswers({ type: "video", title: "  How to Train Serratus Anterior  " })
+    expect((await post(LOOM_BODY)).status).toBe(201)
+    expect(createFileMock.mock.calls[0][1].original_name).toBe("How to Train Serratus Anterior")
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe("https://www.loom.com/v1/oembed?url=https%3A%2F%2Fwww.loom.com%2Fshare%2Fabc123")
+    expect(init.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it("prefers Loom's title to the one sent, which for a saved link can end in _ Loom", async () => {
+    loomAnswers({ title: "How to Train Serratus Anterior" })
+    await post({ ...LOOM_BODY, title: "How to Train Serratus Anterior _ Loom" })
+    expect(createFileMock.mock.calls[0][1].original_name).toBe("How to Train Serratus Anterior")
+  })
+
+  it("cuts Loom's title to 200 characters", async () => {
+    loomAnswers({ title: "x".repeat(300) })
+    await post(LOOM_BODY)
+    expect(createFileMock.mock.calls[0][1].original_name).toBe("x".repeat(200))
+  })
+
+  it.each([
+    ["a 404 (private or deleted video)", () => loomAnswers({ title: "Not this" }, 404)],
+    ["no title", () => loomAnswers({ type: "video" })],
+    ["a blank title", () => loomAnswers({ title: "   " })],
+    ["a title that is not text", () => loomAnswers({ title: 42 })],
+    ["an answer that is not JSON", () => fetchMock.mockResolvedValue(new Response("<html>", { status: 200 }))],
+    ["no answer in time", () => fetchMock.mockRejectedValue(new DOMException("timed out", "TimeoutError"))],
+  ])("with %s from Loom, uses the title sent, else the link", async (_, answer) => {
+    answer()
+    await post({ ...LOOM_BODY, title: "Warm-up demo" })
+    expect(createFileMock.mock.calls[0][1].original_name).toBe("Warm-up demo")
+    answer()
+    await post(LOOM_BODY)
+    expect(createFileMock.mock.calls[1][1].original_name).toBe("https://www.loom.com/share/abc123")
+  })
+
+  it("does not ask Loom when the course has no keep-a-copy tick", async () => {
+    loomAnswers({ title: "How to Train Serratus Anterior" })
+    courseMock.mockResolvedValue({ id: COURSE, terms_ok_at: null })
+    expect((await post(LOOM_BODY)).status).toBe(409)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(createFileMock).not.toHaveBeenCalled()
   })
 
   it.each([

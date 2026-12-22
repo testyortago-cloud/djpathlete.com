@@ -6,7 +6,8 @@
 //            a resumable session URL (`resumable: true`, sent in pieces by lib/study/video-upload.ts). The row's
 //            audit entry is written when the upload is confirmed (PATCH /files/[id]), not here.
 //   loom: { course_id, module_id?, lesson_id?, kind: "loom", source_url, title? }
-//         -> creates the row already "uploaded" (there is nothing to upload) and audits it.
+//         -> creates the row already "uploaded" (there is nothing to upload) and audits it. The row is named by the
+//            video's title as Loom gives it, else by `title`, else by the link.
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { recordAudit } from "@/lib/audit/record"
@@ -37,6 +38,26 @@ function isLoomUrl(value: string): boolean {
     )
   } catch {
     return false
+  }
+}
+
+/** A slow answer from Loom only costs the video its title, so it is not waited on for long. */
+const LOOM_TITLE_MS = 3000
+
+/**
+ * The video's title from Loom's public oEmbed answer, or null when Loom does not give one (a private or deleted
+ * video, no answer in time). A pasted link has no name of its own, and a saved .webloc's name often ends "_ Loom".
+ */
+async function loomVideoTitle(sourceUrl: string): Promise<string | null> {
+  try {
+    const res = await fetch(`https://www.loom.com/v1/oembed?url=${encodeURIComponent(sourceUrl)}`, {
+      signal: AbortSignal.timeout(LOOM_TITLE_MS),
+    })
+    if (!res.ok) return null
+    const { title } = (await res.json()) as { title?: unknown }
+    return typeof title === "string" && title.trim() ? title.trim().slice(0, 200) : null
+  } catch {
+    return null
   }
 }
 
@@ -102,7 +123,7 @@ export async function POST(request: Request) {
         module_id,
         lesson_id,
         kind: "loom",
-        original_name: title || source_url,
+        original_name: (await loomVideoTitle(source_url)) || title || source_url,
         source_url,
         status: "uploaded",
       })
