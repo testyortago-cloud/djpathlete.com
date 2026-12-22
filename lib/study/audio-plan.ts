@@ -68,8 +68,12 @@ export async function loadAudioPlan(
 
 /** The price of VOICE in functions/src/study/speak.ts, for a minute. */
 export const USD_PER_MINUTE = 0.0136
-/** Slower than most voices, and with no words counted for the units and symbols that get longer when said. */
-const WORDS_PER_MINUTE = 120
+/**
+ * Slower than most voices, and with no words counted for the units and symbols that get longer when said. The
+ * slowest chapter heard so far ran at 111 words a minute (functions/src/study/speak.ts): at 120 a resumed audio
+ * could cost about 8% more than shown.
+ */
+const WORDS_PER_MINUTE = 110
 /** Rewording one line by Haiku (about 2,000 tokens read and 60 written, set high), and its check by Sonnet. */
 const USD_PER_LINE = 0.00025 + checkCost(1, MOST_PASSAGE_TOKENS)
 

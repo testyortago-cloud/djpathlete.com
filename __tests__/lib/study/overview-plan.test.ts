@@ -34,7 +34,8 @@ describe("loadOverviewPlan", () => {
       [24, 4],
       [12, 4],
     ])
-    expect(unreadFiles).toBe(2)
+    // f7 is being read; f8 failed, so it is not waiting and is not "not read yet".
+    expect(unreadFiles).toBe(1)
   })
 
   it("the hashes from the ids alone, as the course page works them out, are the same", async () => {

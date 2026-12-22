@@ -386,33 +386,35 @@ describe("files that have not been read", () => {
       ...[COURSE, COURSE2].map((c) => read(`file-${c}`, c)),
       ...unread.map((status) => file(status, COURSE, status)),
       file("other", COURSE2, "failed"),
+      file("other-waiting", COURSE2, "uploaded"),
     ])
-    expect((await (await ask()).json()).answer).toMatchObject({ covered: true, unreadFiles: 6 })
-    expect(saveMock.mock.calls[0][1].answer.unread_files).toBe(6)
+    // Only files still waiting are "not read yet": an unreadable or failed one is not waiting for anything.
+    expect((await (await ask()).json()).answer).toMatchObject({ covered: true, unreadFiles: 4 })
+    expect(saveMock.mock.calls[0][1].answer.unread_files).toBe(4)
     writes({ text: "Hold the neck stretch for 30 seconds.", cites: ["P1"] })
     const chosen = await ask({ question: QUESTION, course_ids: [COURSE] })
-    expect((await chosen.json()).answer).toMatchObject({ covered: true, unreadFiles: 5 })
+    expect((await chosen.json()).answer).toMatchObject({ covered: true, unreadFiles: 3 })
   })
 
   it.each([
-    ["processing", false],
-    ["uploading", true],
-    ["uploaded", true],
-    ["unreadable", true],
-    ["failed", true],
-  ])("with one that is %s, not covered is a gap: %j", async (status, gap) => {
+    ["processing", false, 1],
+    ["uploading", true, 1],
+    ["uploaded", true, 1],
+    ["unreadable", true, 0],
+    ["failed", true, 0],
+  ])("with one that is %s, not covered is a gap: %j", async (status, gap, unreadFiles) => {
     filesMock.mockResolvedValue([read(`file-${COURSE}`), file("late", COURSE2, status)])
     writes()
     expect((await (await ask()).json()).answer).toMatchObject({
       covered: false,
       filtered: false,
-      unreadFiles: 1,
+      unreadFiles,
       onGapList: gap,
     })
     expect(gapMock).toHaveBeenCalledTimes(gap ? 1 : 0)
     expect(saveMock).toHaveBeenCalledTimes(gap ? 0 : 1)
     const stored = (gap ? gapMock : saveMock).mock.calls[0][1]
-    expect(stored.answer).toEqual({ ...NO_ANSWER, unread_files: 1 })
+    expect(stored.answer).toEqual({ ...NO_ANSWER, unread_files: unreadFiles })
   })
 
   it("is not covered, not 409, when files were read and nothing at all is found in them", async () => {

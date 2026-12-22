@@ -1,6 +1,7 @@
 // lib/study/topic-plan.ts — what a topic's page costs, worked out without a search or a model: spends nothing. Server only.
 import { listStudyTopicPassages } from "@/lib/db/study-chunks"
 import { listStudyFileSummaries } from "@/lib/db/study-files"
+import { isWaitingToBeRead } from "@/lib/study/course-status"
 import { checkCost, costLabel, PRICES_PER_MILLION } from "@/lib/study/estimate"
 import { sourceHash, type WrittenSection } from "@/lib/study/overview-plan"
 import { createServiceRoleClient } from "@/lib/supabase"
@@ -106,7 +107,7 @@ export async function loadTopicPlan(businessId: string): Promise<TopicPlan> {
     courses: [...byCourse].map(([id, own]) => ({ id, source_hash: topicCourseHash(own.map((p) => p.id)) })),
     passages: counted.length,
     chars: counted.reduce((a, b) => a + b, 0),
-    unreadFiles: files.length - ready.size,
+    unreadFiles: files.filter(isWaitingToBeRead).length,
   }
 }
 

@@ -35,6 +35,16 @@ export function processRefusal(file: Pick<StudyFile, "kind" | "status">): string
 }
 
 /**
+ * What "Read files" (the whole course) claims from. Never an unreadable file: it would pay for the same reading and get
+ * the same answer, every press. Its own row's Try again still sends it.
+ */
+export const COURSE_READS_FROM: StudyFile["status"][] = ["uploaded", "failed"]
+
+/** Whether "Read files" sends this file; the button counts the same files. */
+export const readFilesSends = (file: Pick<StudyFile, "kind" | "status">): boolean =>
+  !processRefusal(file) && COURSE_READS_FROM.includes(file.status)
+
+/**
  * A claimed file that never reached the queue goes to "failed" with a plain reason, and loses the passages of an
  * earlier reading (a ready Loom pasted again has some): a failed file is not searchable. Each step has its own catch:
  * one failing must not stop the other, nor the rest of the files being sent. A file left "processing" here is never

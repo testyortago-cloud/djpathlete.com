@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { embedText } from "@/lib/ai/embeddings"
 import { listStudyCourses } from "@/lib/db/study-courses"
 import { listStudyFileSummaries } from "@/lib/db/study-files"
+import { isWaitingToBeRead } from "@/lib/study/course-status"
 import { resolveStudySources } from "@/lib/db/study-outputs"
 import { rateLimit } from "@/lib/shop/rate-limit"
 import { findPassages } from "@/lib/study/ask"
@@ -47,7 +48,7 @@ export async function POST(request: Request) {
     )
     return NextResponse.json({
       courses: toCourseResults(picked, courses, sources, words),
-      unreadFiles: files.length - ready.length,
+      unreadFiles: files.filter(isWaitingToBeRead).length,
     } satisfies SearchAnswer)
   } catch (err) {
     // Only what kind of failure: an error's message can hold his words.

@@ -112,14 +112,17 @@ export interface Output<C, D> {
 /** This run is no longer the row's run (replaced, or failed by the reaper): stop, and write nothing. */
 export class Replaced extends Error {}
 
-/** The course's files that are not ready, so are not in the write-up. */
+/**
+ * The course's files still waiting to be read, so not in the write-up: "N files were not read yet". A failed or
+ * unreadable file is not waiting, so it is not counted. TWIN of isWaitingToBeRead in lib/study/course-status.ts.
+ */
 async function countUnreadFiles(supabase: SupabaseClient, businessId: string, courseId: string): Promise<number> {
   const { count, error } = await supabase
     .from("study_files")
     .select("id", { count: "exact", head: true })
     .eq("business_id", businessId)
     .eq("course_id", courseId)
-    .neq("status", "ready")
+    .in("status", ["uploading", "uploaded", "processing"])
   if (error) throw new Error(`[study] could not count unread files: ${error.message}`)
   return count ?? 0
 }

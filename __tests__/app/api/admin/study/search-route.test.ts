@@ -144,7 +144,8 @@ describe("POST /search", () => {
     matchMock.mockResolvedValue([passage(ID2, COURSE, { file_id: "processing", page_number: 9 }), FOUND[1]])
     const { courses, unreadFiles } = await (await search()).json()
     expect(courses.map((c: { results: { id: string }[] }) => c.results.map((r) => r.id))).toEqual([[ID]])
-    expect(unreadFiles).toBe(5)
+    // Only the three still waiting: an unreadable or failed file is not "not read yet".
+    expect(unreadFiles).toBe(3)
   })
 
   it("is an answer too when nothing is found", async () => {

@@ -5,6 +5,14 @@ import type { DataTableBadgeTone } from "@/components/ui/data-table"
 
 export type CourseStatus = { label: string; tone: DataTableBadgeTone }
 
+/**
+ * A file still on its way to being read: what "not read yet" counts, on a write-up, in Ask and in Search. A failed or
+ * unreadable file is not waiting for anything, so it is not counted. TWIN of the list in countUnreadFiles,
+ * functions/src/study/run-write-up.ts.
+ */
+export const isWaitingToBeRead = (f: { status: StudyFileStatus }) =>
+  f.status === "uploading" || f.status === "uploaded" || f.status === "processing"
+
 export function courseStatus(files: { status: StudyFileStatus }[]): CourseStatus {
   if (files.some((f) => f.status === "failed" || f.status === "unreadable"))
     return { label: "Needs a look", tone: "danger" }

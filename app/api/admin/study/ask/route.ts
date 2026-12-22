@@ -6,6 +6,7 @@ import type { AuditAction } from "@/lib/audit/actions"
 import { withAudit } from "@/lib/audit/with-audit"
 import { listStudyCourses } from "@/lib/db/study-courses"
 import { listStudyFileSummaries } from "@/lib/db/study-files"
+import { isWaitingToBeRead } from "@/lib/study/course-status"
 import { resolveStudySources } from "@/lib/db/study-outputs"
 import { recordStudyGap, saveStudyQuestion } from "@/lib/db/study-questions"
 import { rateLimit } from "@/lib/shop/rate-limit"
@@ -101,7 +102,7 @@ export const POST = withAudit(
     }
 
     const { costUsd } = written
-    const answer = { ...written.answer, unread_files: askedOf.length - ready.length }
+    const answer = { ...written.answer, unread_files: askedOf.filter(isWaitingToBeRead).length }
     const asked = { asked_by: userId, question, body_areas, course_ids, answer, cost_usd: costUsd }
     const now = new Date().toISOString()
     const view = toQuestionView({ ...asked, last_asked_at: now, gap_status: null }, courses, sources)

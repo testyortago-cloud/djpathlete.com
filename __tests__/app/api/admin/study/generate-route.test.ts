@@ -340,7 +340,7 @@ describe("the audio, through the same route", () => {
     const body = await (await get("?kind=audio")).json()
     // 10 lines, and 121 words at 120 a minute.
     expect(body).toEqual({
-      estimate: { usd: expect.closeTo(10 * 0.00335 + (121 / 120) * 0.0136, 10), label: "up to about $0.05" },
+      estimate: { usd: expect.closeTo(10 * 0.00335 + (121 / 110) * 0.0136, 10), label: "up to about $0.05" },
       unreadFiles: 0,
       resumes: false,
     })

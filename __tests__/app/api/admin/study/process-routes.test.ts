@@ -179,7 +179,7 @@ describe("POST /courses/[id]/process", () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ queued: 2, failed: 0 })
     expect(listFilesMock).toHaveBeenCalledWith(BIZ, COURSE)
-    expect(claimMock).toHaveBeenCalledWith(BIZ, [ID, ID2])
+    expect(claimMock).toHaveBeenCalledWith(BIZ, [ID, ID2], ["uploaded", "failed"])
     expect(enqueueMock.mock.calls).toEqual([
       [BIZ, ID],
       [BIZ, ID2],
@@ -196,7 +196,29 @@ describe("POST /courses/[id]/process", () => {
       file({ id: F6, kind: "loom", status: "failed" }),
     ])
     expect(await (await postCourse()).json()).toEqual({ queued: 1, failed: 0 })
-    expect(claimMock).toHaveBeenCalledWith(BIZ, [F6])
+    expect(claimMock).toHaveBeenCalledWith(BIZ, [F6], ["uploaded", "failed"])
+  })
+
+  it("never sends an unreadable file: it would pay for the same answer again; only its own Try again does", async () => {
+    listFilesMock.mockResolvedValue([
+      file({ id: ID, status: "uploaded" }),
+      file({ id: ID2, status: "failed" }),
+      file({ id: F3, status: "unreadable" }),
+      file({ id: F6, kind: "loom", status: "unreadable" }),
+    ])
+    expect(await (await postCourse()).json()).toEqual({ queued: 2, failed: 0 })
+    // Claimed only from waiting or failed, so a file that turned unreadable since the list is not claimed either.
+    expect(claimMock).toHaveBeenCalledWith(BIZ, [ID, ID2], ["uploaded", "failed"])
+    expect(enqueueMock.mock.calls).toEqual([
+      [BIZ, ID],
+      [BIZ, ID2],
+    ])
+  })
+
+  it("a course whose only unread file is unreadable has nothing for Read files", async () => {
+    listFilesMock.mockResolvedValue([file({ id: F3, status: "unreadable" }), file({ id: ID, status: "ready" })])
+    expect(await (await postCourse()).json()).toEqual({ queued: 0, failed: 0 })
+    expect(claimMock).not.toHaveBeenCalled()
   })
 
   it("enqueues only what the claim actually moved", async () => {

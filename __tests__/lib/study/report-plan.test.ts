@@ -48,7 +48,8 @@ describe("loadReportPlan", () => {
     expect(parts).toEqual(await theirs())
     expect(parts.map((p) => p.file_ids)).toEqual([["f6"], ["f5"], ["f4"], ["f2", "f3"], ["f1"]])
     expect(parts.map((p) => p.words)).toEqual([12, 12, 12, 24, 12])
-    expect(unreadFiles).toBe(2)
+    // f7 is being read; f8 failed, so it is not waiting and is not "not read yet".
+    expect(unreadFiles).toBe(1)
   })
 
   it("also when the pictures have another file between them", async () => {

@@ -23,7 +23,7 @@ import { overviewChanges } from "@/lib/study/overview-changes"
 import { groupPassages } from "@/lib/study/overview-plan"
 import { citedIds, toOverviewView } from "@/lib/study/overview-view"
 import { toReportView } from "@/lib/study/report-view"
-import { processRefusal } from "@/lib/study/start-processing"
+import { readFilesSends } from "@/lib/study/start-processing"
 import { topicsOfCourse } from "@/lib/study/topic-view"
 import { createServiceRoleClient } from "@/lib/supabase"
 
@@ -67,7 +67,7 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
       <CourseHeader
         course={course}
         fileCount={files.length}
-        readableCount={files.filter((f) => !processRefusal(f)).length}
+        readableCount={files.filter(readFilesSends).length}
         foundIn={foundAreas(areas.map((p) => p.body_areas))}
       />
       <CourseOverview

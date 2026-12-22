@@ -51,7 +51,8 @@ describe("generateOverview", () => {
     expect(row.cost_usd).toBeCloseTo(0.033, 10)
     expect(Date.parse(row.generated_at as string)).not.toBeNaN()
     const content = contentOf(row)
-    expect(content.unread_files).toBe(2)
+    // Only f8, still being read: an unreadable file is not waiting for anything, so it is not "not read yet".
+    expect(content.unread_files).toBe(1)
     expect(content.modules.map((m) => [m.module_id, m.title, m.dropped])).toEqual([
       ["m1", "Module 1", 1],
       ["m2", "Module 2", 1],

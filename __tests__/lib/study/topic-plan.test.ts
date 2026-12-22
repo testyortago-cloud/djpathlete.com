@@ -71,7 +71,8 @@ describe("loadTopicPlan", () => {
     add("c2", 9, 400, "processing")
     add("c3", 4, 400, "failed")
     const plan = await loadTopicPlan(BIZ)
-    expect(plan).toMatchObject({ passages: 5, chars: 2_000, unreadFiles: 2 })
+    // c2's file is being read; c3's failed, so it is not waiting and is not "not read yet".
+    expect(plan).toMatchObject({ passages: 5, chars: 2_000, unreadFiles: 1 })
     expect(plan.courses).toEqual([
       { id: "c1", source_hash: ours.topicCourseHash(["f-c1-ready-0", "f-c1-ready-1", "f-c1-ready-2"]) },
       { id: "c2", source_hash: ours.topicCourseHash(["f-c2-ready-0", "f-c2-ready-1"]) },

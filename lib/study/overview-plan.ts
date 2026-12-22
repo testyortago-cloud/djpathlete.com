@@ -2,6 +2,7 @@
 // nothing. Server only (node:crypto).
 import { createHash } from "node:crypto"
 import { listStudyFiles, type StudyFile } from "@/lib/db/study-files"
+import { isWaitingToBeRead } from "@/lib/study/course-status"
 import { listStudyLessonsForCourse } from "@/lib/db/study-lessons"
 import { listStudyModules } from "@/lib/db/study-modules"
 import { listStudyPassageTexts } from "@/lib/db/study-chunks"
@@ -99,7 +100,7 @@ export async function loadCoursePassages(businessId: string, courseId: string) {
   return {
     files,
     modules: groupPassages({ modules, lessons, files }, passages),
-    unreadFiles: files.filter((f) => f.status !== "ready").length,
+    unreadFiles: files.filter(isWaitingToBeRead).length,
   }
 }
 
