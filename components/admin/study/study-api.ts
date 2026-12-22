@@ -23,7 +23,9 @@ export async function studyApi<T = unknown>(url: string, method: string, body?: 
   signedOut = res.status === 401
   const data = await res.json().catch(() => null)
   if (!res.ok) {
-    throw Object.assign(new Error((data as { error?: string } | null)?.error ?? GENERIC_ERROR), {
+    // Only words are shown. A route that answers with a list of what was wrong would read "[object Object]".
+    const said = (data as { error?: unknown } | null)?.error
+    throw Object.assign(new Error(typeof said === "string" && said.trim() ? said : GENERIC_ERROR), {
       status: res.status,
       data,
     })

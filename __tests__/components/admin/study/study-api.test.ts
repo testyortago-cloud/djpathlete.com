@@ -43,4 +43,13 @@ describe("studyApi", () => {
     const failed = (await ask()) as { err: unknown }
     expect([messageOf(failed.err), statusOf(failed.err)]).toEqual(["Something went wrong. Try again.", undefined])
   })
+
+  it.each([
+    ["a list of what was wrong", { fieldErrors: { title: ["Required"] } }],
+    ["nothing", ""],
+  ])("a refusal that gives %s instead of words says the usual sentence", async (_what, error) => {
+    answers(() => Response.json({ error }, { status: 400 }))
+    const { err } = (await ask()) as { err: unknown }
+    expect([messageOf(err), statusOf(err)]).toEqual(["Something went wrong. Try again.", 400])
+  })
 })
