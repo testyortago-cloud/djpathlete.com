@@ -6,10 +6,11 @@ import { useEffect, useRef, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { LoaderCircle, PenLine, Undo2, X } from "lucide-react"
+import { Archive, ListTodo, LoaderCircle, PenLine, Undo2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DataTable,
+  DataTableBadge,
   DataTableCard,
   DataTableCell,
   DataTableEmpty,
@@ -21,7 +22,8 @@ import {
 import { GapBadge, timesAskedLine } from "@/components/admin/study/StateBadges"
 import { useNextRow } from "@/components/admin/study/next-row"
 import { STUDY_API, messageOf, refreshAfter, statusOf, studyApi } from "@/components/admin/study/study-api"
-import { SELECT, TAP } from "@/components/admin/study/WriteUpPanel"
+import { SWITCH_FRAME, TAB_OPEN, TAB_SHUT } from "@/components/admin/study/StudySwitch"
+import { TAP } from "@/components/admin/study/WriteUpPanel"
 import { costLabel, MOST_QUESTION_PASSAGES, outlineCost } from "@/lib/study/estimate"
 import { BLOG_WRITER_WITH_OUTLINE, keepOutline } from "@/lib/study/outline-handover"
 import type { GapView } from "@/lib/study/question-view"
@@ -38,14 +40,19 @@ const OUTLINE_LOST = "The connection was lost before the outline came back. Pres
 const CLOSES_POST = "This closes the post you have open, and what you did not save is lost. Open the new outline?"
 /** Sonner's own buttons are 24 px high. */
 const TOAST_TAP = "max-md:h-11! max-md:px-4!"
+const LISTS = [
+  { value: "study", label: "To study next", icon: ListTodo },
+  { value: "dismissed", label: "Dismissed", icon: Archive },
+] as const
 
 /** `gaps` are in the order they are shown. `canDraft`: he may open the blog writer. */
 export function GapsPanel({ gaps, canDraft }: { gaps: GapView[]; canDraft: boolean }) {
   const router = useRouter()
-  const [show, setShow] = useState("study")
+  const [show, setShow] = useState<(typeof LISTS)[number]["value"]>("study")
   /** The gap whose outline is being written. Only one at a time: each costs money. */
   const [drafting, setDrafting] = useState<string | null>(null)
-  const filter = useRef<HTMLSelectElement>(null)
+  /** The open tab of the switch: where the keyboard goes when the last row has left. */
+  const filter = useRef<HTMLButtonElement>(null)
   const toNextRow = useNextRow(filter)
   const onThisPage = useRef(false)
   useEffect(() => {
@@ -53,7 +60,9 @@ export function GapsPanel({ gaps, canDraft }: { gaps: GapView[]; canDraft: boole
     return () => void (onThisPage.current = false)
   }, [])
   const dismissed = show === "dismissed"
-  const shown = gaps.filter((g) => (g.status === "dismissed") === dismissed)
+  const inList = (list: (typeof LISTS)[number]["value"]) =>
+    gaps.filter((g) => (g.status === "dismissed") === (list === "dismissed"))
+  const shown = inList(show)
 
   async function draft(id: string) {
     setDrafting(id)
@@ -90,16 +99,32 @@ export function GapsPanel({ gaps, canDraft }: { gaps: GapView[]; canDraft: boole
         {drafting && "Writing the outline"}
       </p>
       <DataTableToolbar className="sm:items-center">
-        <select
-          ref={filter}
-          aria-label="Which questions to show"
-          value={show}
-          onChange={(e) => setShow(e.target.value)}
-          className={SELECT}
-        >
-          <option value="study">To study next</option>
-          <option value="dismissed">Dismissed</option>
-        </select>
+        <div role="group" aria-label="Which questions to show" className={SWITCH_FRAME}>
+          {LISTS.map(({ value, label, icon: Icon }) => {
+            const open = value === show
+            const count = inList(value).length
+            return (
+              <button
+                key={value}
+                ref={open ? filter : undefined}
+                type="button"
+                aria-pressed={open}
+                aria-label={`${label}, ${count} ${count === 1 ? "question" : "questions"}`}
+                onClick={() => setShow(value)}
+                className={cn(
+                  "inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-md px-4 text-sm font-semibold transition-colors sm:flex-none",
+                  open ? TAB_OPEN : TAB_SHUT,
+                )}
+              >
+                <Icon className="size-4" aria-hidden="true" />
+                {label}
+                <DataTableBadge tone="info" className={cn("px-1.5", open && "bg-white")}>
+                  {count}
+                </DataTableBadge>
+              </button>
+            )
+          })}
+        </div>
         {canDraft && !dismissed && shown.length > 0 && (
           <p className="text-sm text-muted-foreground">
             Each outline costs {costLabel(outlineCost(MOST_QUESTION_PASSAGES))}.

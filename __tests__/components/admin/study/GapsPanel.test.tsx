@@ -44,11 +44,9 @@ const stubFetch = (answer: () => Response | Promise<Response>) =>
   })
 const done = () => new Response(null, { status: 204 })
 const show = (gaps: GapView[], canDraft = true) => render(<GapsPanel gaps={gaps} canDraft={canDraft} />)
-const choose = (value: "Dismissed" | "To study next") => {
-  const select = screen.getByLabelText("Which questions to show") as HTMLSelectElement
-  const option = within(select).getByRole("option", { name: value }) as HTMLOptionElement
-  fireEvent.change(select, { target: { value: option.value } })
-}
+const lists = () => within(screen.getByRole("group", { name: "Which questions to show" }))
+const choose = (value: "Dismissed" | "To study next") =>
+  fireEvent.click(lists().getByRole("button", { name: new RegExp(`^${value},`) }))
 const questions = () => screen.queryAllByText(/^Question .\?$/).map((q) => q.textContent)
 const row = (id: string) => within(screen.getByText(`Question ${id}?`).closest("tr")!)
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }))
@@ -75,12 +73,34 @@ describe("the list", () => {
       "Status",
       "Actions",
     ])
-    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["To study next", "Dismissed"])
     expect(questions()).toEqual(["Question a?", "Question b?"])
     choose("Dismissed")
     expect(questions()).toEqual(["Question c?"])
     choose("To study next")
     expect(questions()).toEqual(["Question a?", "Question b?"])
+  })
+
+  // A switch, not a dropdown: both lists, and how many are in each, can be seen without opening anything.
+  it("shows both lists side by side, the open one solid, with how many are in each", () => {
+    show([OPEN, DRAFTED, DISMISSED])
+    const tabs = () =>
+      lists()
+        .getAllByRole("button")
+        .map((b) => [
+          b.getAttribute("aria-label"),
+          b.textContent,
+          b.getAttribute("aria-pressed"),
+          b.classList.contains("bg-primary"),
+        ])
+    expect(tabs()).toEqual([
+      ["To study next, 2 questions", "To study next2", "true", true],
+      ["Dismissed, 1 question", "Dismissed1", "false", false],
+    ])
+    choose("Dismissed")
+    expect(tabs().map(([, , pressed, solid]) => [pressed, solid])).toEqual([
+      ["false", false],
+      ["true", true],
+    ])
   })
 
   it("says of each how often it was asked, when, and how it stands, also on a phone", () => {
@@ -234,7 +254,7 @@ describe("where the keyboard is when the row has gone", () => {
   const D = gap("d", "open")
   const E = gap("e", "open")
   const button = (name: string) => screen.getByRole("button", { name })
-  const filter = () => screen.getByLabelText("Which questions to show")
+  const filter = () => lists().getByRole("button", { pressed: true })
   /** Presses with the focus on it. The page is drawn once more before the row has gone. */
   async function leaves(name: string, gaps: GapView[], meanwhile = () => {}) {
     button(name).focus()

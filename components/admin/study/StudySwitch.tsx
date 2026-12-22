@@ -11,6 +11,11 @@ const PAGES = [
   { name: "Gaps", href: "/admin/study/gaps", icon: Puzzle },
 ] as const
 
+/** Every switch in Study looks like this one: a white frame, and the open tab solid dark with white text. */
+export const SWITCH_FRAME = "flex w-full gap-1 rounded-lg bg-white p-1 shadow-sm ring-1 ring-border sm:w-fit"
+export const TAB_OPEN = "bg-primary text-white shadow-sm hover:bg-primary hover:text-white"
+export const TAB_SHUT = "text-muted-foreground hover:bg-primary/10 hover:text-primary"
+
 export function StudySwitch({
   open,
   openGaps,
@@ -27,10 +32,7 @@ export function StudySwitch({
         <h1 className="font-heading text-xl font-semibold text-primary sm:text-2xl">Study</h1>
         <p className="mt-1 text-sm text-muted-foreground">{children}</p>
       </div>
-      <nav
-        aria-label="Study"
-        className="flex w-full gap-1 rounded-lg bg-white p-1 shadow-sm ring-1 ring-border sm:w-fit"
-      >
+      <nav aria-label="Study" className={SWITCH_FRAME}>
         {PAGES.map(({ name, href, icon: Icon }) => {
           const left = name === "Gaps" ? openGaps : 0
           return (
@@ -42,9 +44,7 @@ export function StudySwitch({
               className={cn(
                 // On a phone the icon and the number are above the name: beside it, four names do not fit.
                 "inline-flex h-14 flex-1 flex-wrap content-center items-center justify-center gap-1 rounded-md px-1 text-sm font-semibold transition-colors sm:h-10 sm:flex-none sm:flex-nowrap sm:gap-2 sm:px-4",
-                name === open
-                  ? "bg-primary text-white shadow-sm hover:bg-primary hover:text-white"
-                  : "text-muted-foreground hover:bg-primary/10 hover:text-primary",
+                name === open ? TAB_OPEN : TAB_SHUT,
               )}
             >
               <Icon className="size-4" aria-hidden="true" />
