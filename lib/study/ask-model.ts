@@ -27,6 +27,12 @@ export function costOfError(err: unknown): number {
   return typeof cost === "number" ? cost : 0
 }
 
+/**
+ * One try's limit for a short call: reading one picture, or tagging 20 passages. Each takes well under a minute; a
+ * provider that hangs then fails the read with a reason, instead of holding it until the task's 30 minutes are up.
+ */
+export const SHORT_TRY_MS = 120_000
+
 /** The waits before the second and the third try, when the provider does not say how long. */
 const WAITS_MS = [1_000, 4_000]
 const LONGEST_WAIT_MS = 20_000
@@ -51,10 +57,14 @@ function askedWaitMs(err: unknown): number | undefined {
  * A failure inside a whole 200 answer is not tried again: it is an answer, and may have cost money. An answer whose
  * connection breaks half way is sent again, so it may be paid for twice; what the broken one cost is not known.
  */
-async function send(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+async function send(body: Record<string, unknown>, signal?: AbortSignal, timeoutMs?: number): Promise<unknown> {
   for (let tries = 0; ; tries++) {
     try {
-      return await getOpenRouterClient().chat.completions.create(body as never, { signal, maxRetries: 0 })
+      return await getOpenRouterClient().chat.completions.create(body as never, {
+        signal,
+        maxRetries: 0,
+        ...(timeoutMs ? { timeout: timeoutMs } : {}),
+      })
     } catch (err) {
       if (signal?.aborted || tries === WAITS_MS.length || !mayWorkAgain(err)) throw err
       const ms = askedWaitMs(err) ?? WAITS_MS[tries]
@@ -70,9 +80,11 @@ export async function askStudyModel(
   price: { input: number; output: number },
   /** Stops a call that is under way, and every later one given the same signal. What a stopped call cost is not known. */
   signal?: AbortSignal,
+  /** How long one try may take. None by default: a long write-up chapter can take minutes. */
+  timeoutMs?: number,
 ): Promise<{ content: string; cutOff: boolean; costUsd: number }> {
   signal?.throwIfAborted()
-  const res = (await send(body, signal)) as {
+  const res = (await send(body, signal, timeoutMs)) as {
     usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number } | null
     choices?: { message?: { content?: string | null }; finish_reason?: string | null; error?: ProviderError }[]
     error?: ProviderError
@@ -88,6 +100,8 @@ export async function askStudyModel(
   if (error) {
     throw addCost(Object.assign(new Error(`OpenRouter: ${error.message}`), { status: error.code }), costUsd)
   }
+  // Nothing to read is a failed call too, never an empty answer: a picture read as "" would say the file has no words.
+  if (!choice) throw addCost(new Error("OpenRouter: the answer had nothing in it"), costUsd)
   return { content: choice?.message?.content ?? "", cutOff: choice?.finish_reason === "length", costUsd }
 }
 

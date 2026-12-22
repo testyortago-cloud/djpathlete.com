@@ -71,6 +71,22 @@ describe("tagBodyAreas", () => {
     expect(out.costUsd).toBeCloseTo(0.002 + 0.001 + 0.0005, 10)
   })
 
+  it("turns off the client's own tries and limits each try to 2 minutes", async () => {
+    createMock.mockResolvedValue(answer('{"0":["knee"]}'))
+    await tagBodyAreas(["a"])
+    expect(createMock.mock.calls[0][1]).toMatchObject({ maxRetries: 0, timeout: 120_000 })
+  })
+
+  it("a failure sent inside a 200 throws with the provider's code, never 'no tags'", async () => {
+    createMock.mockResolvedValue({ error: { code: 402, message: "Insufficient credits" }, usage: { cost: 0 } })
+    await expect(tagBodyAreas(["a", "b"])).rejects.toMatchObject({ status: 402 })
+  })
+
+  it("an answer with nothing in it throws, never 'no tags'", async () => {
+    createMock.mockResolvedValue({ usage: { cost: 0.0001 } })
+    await expect(tagBodyAreas(["a"])).rejects.toThrow(/nothing in it/)
+  })
+
   it("makes no call for no passages", async () => {
     expect(await tagBodyAreas([])).toEqual({ areas: [], costUsd: 0 })
     expect(createMock).not.toHaveBeenCalled()

@@ -114,4 +114,19 @@ describe("askStudyModel's tries", () => {
     await expect(ask()).rejects.toMatchObject({ status: 502, costUsd: 0.02 })
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+
+  it("a 200 with nothing in it is a failed call with its cost, never an empty answer", async () => {
+    answers(() => Response.json({ usage: { cost: 0.003 } }), good)
+    await expect(ask()).rejects.toMatchObject({ message: expect.stringMatching(/nothing in it/), costUsd: 0.003 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("a try that hangs is ended by the per-try limit when one is given, and tried again", async () => {
+    fetchMock.mockImplementation(
+      (_url, { signal }: { signal: AbortSignal }) =>
+        new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+    )
+    await expect(askStudyModel({ model: "m", messages: [] }, SONNET_PRICE, undefined, 30)).rejects.toThrow(/timed out/i)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
 })

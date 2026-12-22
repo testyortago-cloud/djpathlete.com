@@ -91,7 +91,9 @@ export async function runFramesStage(supabase: SupabaseClient, t: FramesTask): P
   }
   const dir = studyFileDir(file)
   try {
-    if (await hasFrames(dir)) {
+    // A passing Storage error is not "no pictures": take them. If they were there after all, the same names are
+    // written again with the same pictures.
+    if (await hasFrames(dir).catch(() => false)) {
       console.log(`[study] file ${t.fileId} already has its pictures, skipping`)
       return "skipped"
     }

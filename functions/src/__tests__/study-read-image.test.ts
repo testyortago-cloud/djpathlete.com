@@ -80,6 +80,12 @@ describe("readPictureWithVision", () => {
     createMock.mockResolvedValue(answer("x", { prompt_tokens: 4000, completion_tokens: 200 }))
     expect((await readPictureWithVision(png, "image/png")).costUsd).toBeCloseTo(0.0004 + 0.0001, 10)
   })
+
+  it("turns off the client's own tries and limits each try to 2 minutes", async () => {
+    createMock.mockResolvedValue(answer("x"))
+    await readPictureWithVision(png, "image/png")
+    expect(createMock.mock.calls[0][1]).toMatchObject({ maxRetries: 0, timeout: 120_000 })
+  })
 })
 
 describe("readPictureWithVision, a cut-off answer", () => {
@@ -153,6 +159,33 @@ describe("image files through the core", () => {
     expect(db.final().payload).toMatchObject({
       status: "failed",
       status_reason: "The AI balance is empty. Top it up, then press Try again.",
+    })
+  })
+
+  // OpenRouter can answer 200 with the provider's failure inside. Read as "", the file would say it has no words.
+  it.each([
+    ["at the top", { error: { code: 402, message: "Insufficient credits" }, usage: {} }],
+    [
+      "in the choice",
+      { choices: [{ message: { content: "" }, finish_reason: "error", error: { code: 402, message: "no credit" } }] },
+    ],
+  ])("a 402 sent inside a 200 (%s) ends failed with the top-up text, not 'not enough text'", async (_where, res) => {
+    createMock.mockResolvedValue(res)
+    const db = fakeDb({ ...row })
+    expect(await run(db)).toBe("failed")
+    expect(db.final().payload).toMatchObject({
+      status: "failed",
+      status_reason: "The AI balance is empty. Top it up, then press Try again.",
+    })
+  })
+
+  it("an answer with nothing in it ends failed with Try again, not 'not enough text'", async () => {
+    createMock.mockResolvedValue({ usage: { cost: 0.001 } })
+    const db = fakeDb({ ...row })
+    expect(await run(db)).toBe("failed")
+    expect(db.final().payload).toMatchObject({
+      status: "failed",
+      status_reason: "Something went wrong reading this file. Press Try again.",
     })
   })
 

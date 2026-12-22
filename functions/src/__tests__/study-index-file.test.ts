@@ -217,6 +217,17 @@ describe("processStudyFile with indexing", () => {
     expect(db.state.chunks).toHaveLength(0)
   })
 
+  it("an empty balance sent inside a 200 while tagging ends the file failed with the top-up text", async () => {
+    createMock.mockResolvedValue({ error: { code: 402, message: "Insufficient credits" } })
+    const db = processing()
+    await processStudyFile(db.client, { businessId: BIZ, fileId: FILE }, { pdf: async () => ({ words: 200 }) })
+    expect(db.state.row).toMatchObject({
+      status: "failed",
+      status_reason: "The AI balance is empty. Top it up, then press Try again.",
+    })
+    expect(db.state.chunks).toHaveLength(0)
+  })
+
   it("an embedding failure removes the earlier reading's passages", async () => {
     embedMock.mockRejectedValue(new Error("OpenRouter embeddings failed (500): boom"))
     const db = processing()
@@ -244,6 +255,42 @@ describe("processStudyFile with indexing", () => {
       status_reason: "Something went wrong reading this file. Press Try again.",
     })
     expect(db.state.chunks).toHaveLength(0)
+  })
+
+  // A run that outlived its claim (Try again, or the reaper) while a newer run read the file and marked it ready.
+  const newerRunFinished = (db: ReturnType<typeof fakeDb>) => {
+    Object.assign(db.state.row!, { status: "ready", processing_started_at: "2026-12-22T09:00:00.000Z" })
+    db.state.chunks.push({ business_id: BIZ, file_id: FILE, position: 0, text: "the newer run's passage" })
+  }
+
+  it("a run that was reset while reading leaves the newer run's passages alone, and records nothing", async () => {
+    const db = processing()
+    const reader = async () => (newerRunFinished(db), { words: 200 })
+    expect(await processStudyFile(db.client, { businessId: BIZ, fileId: FILE }, { pdf: reader })).toBe("skipped")
+    expect(db.state.chunks.map((c) => c.text)).toEqual(["the newer run's passage"])
+    expect(db.state.row).toMatchObject({ status: "ready", processing_started_at: "2026-12-22T09:00:00.000Z" })
+  })
+
+  it("a reset run whose tagging then fails does not clear the newer run's passages either", async () => {
+    createMock.mockRejectedValue(new Error("socket hang up"))
+    const db = processing()
+    const reader = async () => (newerRunFinished(db), { words: 200 })
+    expect(await processStudyFile(db.client, { businessId: BIZ, fileId: FILE }, { pdf: reader })).toBe("skipped")
+    expect(db.state.chunks.map((c) => c.text)).toEqual(["the newer run's passage"])
+  })
+
+  it("a reset run that found too few words does not clear the newer run's passages", async () => {
+    const db = processing()
+    const reader = async () => (newerRunFinished(db), { words: 3 })
+    expect(await processStudyFile(db.client, { businessId: BIZ, fileId: FILE }, { pdf: reader })).toBe("skipped")
+    expect(db.state.chunks.map((c) => c.text)).toEqual(["the newer run's passage"])
+  })
+
+  it("the re-index script, with no run, still replaces the passages", async () => {
+    const db = fakeDb(row())
+    db.state.chunks.push({ business_id: BIZ, file_id: FILE, position: 0, text: "old" })
+    await indexStudyFile(db.client, { businessId: BIZ, fileId: FILE })
+    expect(db.state.chunks.map((c) => c.text)).toEqual(["Knee rehab after ACL surgery.", "Shoulder impingement."])
   })
 
   it("an unreadable file gets no passages, and loses those of an earlier reading", async () => {

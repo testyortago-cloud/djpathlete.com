@@ -1,9 +1,11 @@
-// functions/src/study/tag-areas.ts — Haiku tags each passage with 0 to 3 body areas. OpenRouter only, same call
-// shape as read-image.ts. A bad tag never fails a file: unknown codes are dropped, and a missing or garbled answer
-// means no tags for that batch. A failed CALL (a 402, a network error) does throw, so an empty balance is reported.
+// functions/src/study/tag-areas.ts — Haiku tags each passage with 0 to 3 body areas. OpenRouter only, through the
+// same guarded call as read-image.ts. A bad tag never fails a file: unknown codes are dropped, and a garbled answer
+// means no tags for that batch (logged). A failed CALL does throw: a 402, a network error, a failure sent inside a
+// 200, an answer with nothing in it. The read then fails with the reason (process-file.ts), and Try again reads it
+// again. A file shown ready but silently untagged would drop out of every body-area page with nothing to say so.
 import { MODEL_HAIKU } from "../ai/anthropic.js"
-import { getOpenRouterClient, toOpenRouterModel } from "../ai/openrouter.js"
-import { parseJsonObject } from "./ask-model.js"
+import { toOpenRouterModel } from "../ai/openrouter.js"
+import { askStudyModel, HAIKU_PRICE, parseJsonObject, SHORT_TRY_MS } from "./ask-model.js"
 import { STUDY_BODY_AREA_CODES, type StudyBodyArea } from "./body-areas.js"
 
 /**
@@ -12,10 +14,6 @@ import { STUDY_BODY_AREA_CODES, type StudyBodyArea } from "./body-areas.js"
  */
 export const TAG_BATCH_SIZE = 20
 export const MAX_AREAS_PER_PASSAGE = 3
-
-/** Same Haiku 5.5 list price as read-image.ts, used only when the response carries no cost. */
-const USD_PER_INPUT_TOKEN = 0.1 / 1_000_000
-const USD_PER_OUTPUT_TOKEN = 0.5 / 1_000_000
 
 const AREA_LIST = `knee: knee
 ankle: ankle and foot
@@ -59,13 +57,9 @@ export async function tagBodyAreas(texts: string[]): Promise<{ areas: StudyBodyA
       reasoning: { enabled: false },
       messages: [{ role: "user", content: prompt(batch) }],
     }
-    const res = await getOpenRouterClient().chat.completions.create(body as never)
-    const usage = (res.usage ?? {}) as { prompt_tokens?: number; completion_tokens?: number; cost?: number }
-    costUsd +=
-      typeof usage.cost === "number"
-        ? usage.cost
-        : (usage.prompt_tokens ?? 0) * USD_PER_INPUT_TOKEN + (usage.completion_tokens ?? 0) * USD_PER_OUTPUT_TOKEN
-    const parsed = parseJsonObject(res.choices?.[0]?.message?.content ?? "")
+    const answer = await askStudyModel(body, HAIKU_PRICE, undefined, SHORT_TRY_MS)
+    costUsd += answer.costUsd
+    const parsed = parseJsonObject(answer.content)
     if (!parsed) console.warn(`[study] body-area answer for passages ${i}-${i + batch.length - 1} was not JSON`)
     batch.forEach((_, j) => areas.push(clean(parsed?.[String(j)])))
   }

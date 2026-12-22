@@ -45,14 +45,18 @@ export const STUDY_READERS: Partial<Record<StudyFileKind, StudyReader>> = {
   video: async (ctx) => (await import("./read-video.js")).readVideo(ctx),
 }
 
-/** Cuts a read file into passages (index-file.ts). Imported on use, like the readers. */
+/**
+ * Cuts a read file into passages (index-file.ts). Imported on use, like the readers. `token` is this run's: the
+ * passages are replaced or cleared only while it is still the file's run.
+ */
 export type StudyIndexer = (
   supabase: SupabaseClient,
   ids: { businessId: string; fileId: string },
+  token?: string,
 ) => Promise<{ passages: number; costUsd: number }>
 export const STUDY_INDEXER: StudyIndexer = async (...args) => (await import("./index-file.js")).indexStudyFile(...args)
-const clearChunks: StudyIndexer = async (supabase, ids) => {
-  await (await import("./index-file.js")).clearStudyChunks(supabase, ids)
+const clearChunks: StudyIndexer = async (supabase, ids, token) => {
+  await (await import("./index-file.js")).clearStudyChunks(supabase, ids, token)
   return { passages: 0, costUsd: 0 }
 }
 
@@ -136,10 +140,10 @@ export async function processStudyFile(
   // outcome clears the passages of an earlier reading: an unreadable or failed file has none.
   try {
     if (outcome === "ready") {
-      const indexed = await indexer(supabase, { businessId, fileId })
+      const indexed = await indexer(supabase, { businessId, fileId }, token)
       console.log(`[study] file ${fileId}: ${indexed.passages} passage(s), index cost $${indexed.costUsd.toFixed(5)}`)
     } else {
-      await clearChunks(supabase, { businessId, fileId })
+      await clearChunks(supabase, { businessId, fileId }, token)
     }
   } catch (err) {
     console.error(`[study] indexing file ${fileId} failed`, err)
@@ -148,7 +152,7 @@ export async function processStudyFile(
       reason = studyFailureReason(err)
       // A failed file has no passages: not the earlier reading's (embedding or tagging threw before the replace),
       // and not this one's (saving pages.json threw after the insert).
-      await clearChunks(supabase, { businessId, fileId }).catch((e) =>
+      await clearChunks(supabase, { businessId, fileId }, token).catch((e) =>
         console.error(`[study] clearing passages of failed file ${fileId} failed`, e),
       )
     }

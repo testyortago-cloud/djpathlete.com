@@ -99,6 +99,7 @@ describe("reading a Loom", () => {
     ])
     expect(doc.segments[1].text).toMatch(/^beta0 /)
     expect(final).toMatchObject({ status: "ready", status_reason: null, page_count: null, duration_seconds: 75 })
-    expect(indexMock).toHaveBeenCalledWith(expect.anything(), { businessId: BIZ, fileId: FILE })
+    // With this run's token, so a run that outlived its claim cannot replace a newer run's passages.
+    expect(indexMock).toHaveBeenCalledWith(expect.anything(), { businessId: BIZ, fileId: FILE }, expect.any(String))
   })
 })

@@ -18,18 +18,52 @@ export const WRONG_PAGES_JSON = "This file's reading belongs to another file. Pr
  */
 const EMBED_USD_PER_CHAR = 0.02 / 1_000_000 / 4
 
-/** Removes a file's passages. Scoped by business as well as file, like every Study write. */
+export const NOT_THIS_RUN = "is no longer this run's: it was reset or reaped while reading"
+
+/**
+ * Is `token` (process-file.ts stamps it on processing_started_at) still this file's run? A run that outlived its claim
+ * must not touch the passages: a newer run may already have read the file and marked it ready.
+ * ponytail: a check, then a write: two requests. It narrows the window to milliseconds; an RPC would close it.
+ */
+async function isThisRun(
+  supabase: SupabaseClient,
+  { businessId, fileId }: { businessId: string; fileId: string },
+  token: string,
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("study_files")
+    .select("id")
+    .eq("business_id", businessId)
+    .eq("id", fileId)
+    .eq("status", "processing")
+    .eq("processing_started_at", token)
+    .maybeSingle()
+  if (error) throw new Error(`[study] could not check the run of file ${fileId}: ${error.message}`)
+  return !!data
+}
+
+/**
+ * Removes a file's passages. Scoped by business as well as file, like every Study write. With a run's `token`, only
+ * while that run is still the file's: otherwise nothing is removed.
+ */
 export async function clearStudyChunks(
   supabase: SupabaseClient,
   { businessId, fileId }: { businessId: string; fileId: string },
+  token?: string,
 ): Promise<void> {
+  if (token && !(await isThisRun(supabase, { businessId, fileId }, token))) {
+    console.log(`[study] file ${fileId} ${NOT_THIS_RUN}; its passages are left alone`)
+    return
+  }
   const { error } = await supabase.from("study_chunks").delete().eq("business_id", businessId).eq("file_id", fileId)
   if (error) throw new Error(`[study] could not clear passages of file ${fileId}: ${error.message}`)
 }
 
+/** `token`: the run doing this (process-file.ts). None from the re-index script, which runs outside any read. */
 export async function indexStudyFile(
   supabase: SupabaseClient,
   { businessId, fileId }: { businessId: string; fileId: string },
+  token?: string,
 ): Promise<{ passages: number; costUsd: number }> {
   const { data, error } = await supabase
     .from("study_files")
@@ -69,6 +103,10 @@ export async function indexStudyFile(
   // row loaded above, never from the caller.
   // ponytail: delete-then-insert is two requests, not one transaction; a failed insert leaves the file with no
   // passages until it is indexed again (the processor then marks it failed). An RPC would make it atomic.
+  // Embedding and tagging took a while: a run reset or reaped meanwhile must not replace a newer run's passages.
+  if (token && !(await isThisRun(supabase, { businessId: file.business_id, fileId: file.id }, token))) {
+    throw new Error(`[study] file ${fileId} ${NOT_THIS_RUN}; its passages are left alone`)
+  }
   await clearStudyChunks(supabase, { businessId: file.business_id, fileId: file.id })
   if (passages.length) {
     const rows = passages.map((p, i) => ({

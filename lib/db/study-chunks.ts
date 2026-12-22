@@ -49,7 +49,10 @@ export async function matchStudyChunks(
   return (data ?? []) as StudyChunkMatch[]
 }
 
-/** TWIN of clearStudyChunks in functions/src/study/index-file.ts. Removes one file's passages. */
+/**
+ * TWIN of clearStudyChunks in functions/src/study/index-file.ts, without its run token: this runs when a claimed
+ * file never reached the queue, so no run exists. Removes one file's passages.
+ */
 export async function clearStudyChunksForFile(
   supabase: SupabaseClient,
   businessId: string,

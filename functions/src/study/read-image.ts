@@ -2,7 +2,8 @@
 // layer). OpenRouter only: no Anthropic fallback, which would hide an empty balance behind a second provider.
 import sharp from "sharp"
 import { MODEL_HAIKU } from "../ai/anthropic.js"
-import { getOpenRouterClient, toOpenRouterModel } from "../ai/openrouter.js"
+import { toOpenRouterModel } from "../ai/openrouter.js"
+import { askStudyModel, HAIKU_PRICE, SHORT_TRY_MS } from "./ask-model.js"
 import { StudyReadError } from "./failure-reason.js"
 import type { StudyReader } from "./process-file.js"
 import {
@@ -20,10 +21,6 @@ First transcribe all visible text, in reading order.
 Then describe any diagram, chart or photo in plain sentences: what it shows and how the parts relate.
 Only describe what is there. Do not invent content.
 Return plain text only, with no markdown and no preamble.`
-
-/** Haiku 5.5 list price on OpenRouter (2026-12-15), used only when the response carries no cost. */
-const USD_PER_INPUT_TOKEN = 0.1 / 1_000_000
-const USD_PER_OUTPUT_TOKEN = 0.5 / 1_000_000
 
 export const SNAPSHOT_WIDTH = 1280
 
@@ -54,15 +51,12 @@ export async function readPictureWithVision(
         },
       ],
     }
-    const res = await getOpenRouterClient().chat.completions.create(body as never)
-    const usage = (res.usage ?? {}) as { prompt_tokens?: number; completion_tokens?: number; cost?: number }
-    costUsd +=
-      typeof usage.cost === "number"
-        ? usage.cost
-        : (usage.prompt_tokens ?? 0) * USD_PER_INPUT_TOKEN + (usage.completion_tokens ?? 0) * USD_PER_OUTPUT_TOKEN
-    const choice = res.choices[0]
+    // Through the guarded call: bounded tries and waits, a limit on each try, and a failure sent inside a 200 (an
+    // empty balance, an outage) thrown with its code, so the file says why instead of "not enough text".
+    const answer = await askStudyModel(body, HAIKU_PRICE, undefined, SHORT_TRY_MS)
+    costUsd += answer.costUsd
     // A cut-off answer is never kept as if complete: search would silently miss its tail.
-    if (choice?.finish_reason !== "length") return { text: (choice?.message?.content ?? "").trim(), costUsd, model }
+    if (!answer.cutOff) return { text: answer.content.trim(), costUsd, model }
     console.warn(`[study] vision answer cut off at ${max_tokens} tokens`)
   }
   throw new StudyReadError(TOO_DENSE)

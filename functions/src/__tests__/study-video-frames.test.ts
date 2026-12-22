@@ -110,6 +110,25 @@ describe("taking a video's pictures", () => {
     ])
   })
 
+  it("a Storage read that fails once while checking for pictures still takes them, never 'No pictures'", async () => {
+    pictures(3)
+    const file = bucket.bucket.file
+    let failed = false
+    bucket.bucket.file = (path: string, at?: { generation?: number }) => {
+      const f = file(path, at)
+      return {
+        ...f,
+        download: async (...a: Parameters<typeof f.download>) => {
+          if (!failed) throw ((failed = true), Object.assign(new Error("503 backend error"), { code: 503 }))
+          return f.download(...a)
+        },
+      }
+    }
+    expect(await runFramesStage(db.client, TASK)).toBe("saved")
+    expect(framePaths()).toHaveLength(3)
+    expect(bucket.json(`${DIR}/pages.json`).framesError).toBeUndefined()
+  })
+
   it("a second copy of the same task leaves the first one's pictures alone", async () => {
     pictures(3)
     await runFramesStage(db.client, TASK)
