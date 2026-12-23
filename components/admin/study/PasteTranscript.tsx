@@ -64,8 +64,9 @@ export function PasteTranscript({
       </Button>
       <Dialog open={open} onOpenChange={(o) => !saving && setOpen(o)}>
         <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>{`Paste the transcript of: ${name}`}</DialogTitle>
+          {/* A long Loom name would run under the close button. */}
+          <DialogHeader className="pr-8">
+            <DialogTitle className="break-words">{`Paste the transcript of: ${name}`}</DialogTitle>
             <DialogDescription>
               Open the Loom, click Transcript, select all the text and copy it here. Keep the times.
             </DialogDescription>
