@@ -47,8 +47,11 @@ describe("study-files DAL", () => {
     expect(rec.queries).toHaveLength(1)
     expect(rec.queries[0].table).toBe("study_files")
     expect(hasOp(rec.queries[0], "eq", "business_id", BIZ)).toBe(true)
-    // created_at: the library tells an upload that stopped (uploadStopped in lib/study/course-status.ts).
-    expect(hasOp(rec.queries[0], "select", "id, course_id, module_id, status, processed_at, created_at")).toBe(true)
+    // created_at: the library tells an upload that stopped (uploadStopped in lib/study/course-status.ts). kind: a Loom
+    // waiting for its transcript (needsTranscript, same file).
+    expect(hasOp(rec.queries[0], "select", "id, course_id, module_id, kind, status, processed_at, created_at")).toBe(
+      true,
+    )
   })
 
   it("summaries: reads past PostgREST's 1000-row cap in pages, each page scoped", async () => {

@@ -56,31 +56,54 @@ it("says what its files are about, from this course's passages only: not his own
       ? [...passages(18, "shoulder"), ...passages(4, "neck"), ...passages(1, "elbow"), ...passages(8)]
       : passages(50, "hip"),
   )
-  expect(await show()).toContain(
-    "Found in its files: Shoulder · Neck and upper back. Press a body area to add another.",
-  )
+  const { container } = render(await Page({ params: Promise.resolve({ id: COURSE }) }))
+  const names = (sel: string) => [...container.querySelectorAll(sel)].map((b) => b.textContent)
+  // Knee is his own tag: pressed, but not found, so he can still switch it off.
+  expect(names('button[aria-pressed="true"]')).toEqual(["Knee", "Shoulder", "Neck and upper back"])
+  expect(names('button[aria-disabled="true"]')).toEqual(["Shoulder", "Neck and upper back"])
+  expect(container.textContent).toContain("Study found these in its files. Press another area to add it.")
 })
 
 it("says nothing when its files are about no area, or have not been read", async () => {
   passageAreas.mockResolvedValue(passages(5))
-  expect(await show()).not.toContain("Found in its files")
+  expect(await show()).not.toContain("Study found these in its files")
   passageAreas.mockResolvedValue([])
-  expect(await show()).not.toContain("Found in its files")
+  expect(await show()).not.toContain("Study found these in its files")
 })
 
-it("goes to the module that the link names, once: when he comes back, he is where he was", async () => {
+it("goes to the module that the link names, on its Files tab, once: when he comes back, he is where he was", async () => {
   passageAreas.mockResolvedValue([])
+  // A read file: nothing needs him, so without the link the page would open on Overview, with the module hidden.
+  listFiles.mockResolvedValue([
+    {
+      id: "f1",
+      business_id: BIZ,
+      course_id: COURSE,
+      module_id: "w1",
+      lesson_id: null,
+      kind: "pdf",
+      original_name: "a.pdf",
+      size_bytes: 10,
+      source_url: null,
+      status: "ready",
+      status_reason: null,
+      created_at: new Date().toISOString(),
+    },
+  ])
+  // jsdom has no layout: note whether the module could be seen when it was gone to.
   const went: string[] = []
   Element.prototype.scrollIntoView = function () {
-    went.push(this.id)
+    went.push(this.closest("[hidden]") ? `${this.id} (hidden)` : this.id)
   }
   history.replaceState(null, "", `/admin/study/courses/${COURSE}#module-w1`)
   const open = async () => render(await Page({ params: Promise.resolve({ id: COURSE }) }))
   const first = await open()
-  expect(went).toEqual(["module-w1"])
+  // GoToPlace tries first, while Files is still shut; then the page opens Files and goes there.
+  expect(went.at(-1)).toBe("module-w1")
+  const times = went.length
   first.unmount()
   await open()
-  expect(went).toEqual(["module-w1"])
+  expect(went).toHaveLength(times)
 })
 
 it("offers Read files only for files it would send: never for one that could not be read", async () => {
