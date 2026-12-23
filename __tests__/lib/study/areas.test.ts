@@ -129,6 +129,7 @@ const file = (id: string, course_id: string, module_id: string | null = null, st
   id,
   course_id,
   module_id,
+  kind: "pdf" as const,
   status,
 })
 const read = (file_id: string, tags: StudyBodyArea[][]) => tags.map((body_areas) => ({ file_id, body_areas }))

@@ -86,7 +86,7 @@ export interface StudyLibrary {
   courses: Pick<StudyCourse, "id" | "title" | "source" | "body_areas">[]
   modules: StudyModuleSummary[]
   /** created_at tells an upload that stopped (course-status.ts). */
-  files: (Pick<StudyFileSummary, "id" | "course_id" | "module_id" | "status"> & { created_at?: string })[]
+  files: (Pick<StudyFileSummary, "id" | "course_id" | "module_id" | "kind" | "status"> & { created_at?: string })[]
   passages: Pick<TopicPassage, "file_id" | "body_areas">[]
   /** As the Topics page lists them. */
   topics: TopicView[]

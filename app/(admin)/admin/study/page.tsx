@@ -3,7 +3,7 @@ import { Library } from "lucide-react"
 import { requirePermission } from "@/lib/permissions/guard"
 import { resolveAdminTenant } from "@/lib/tenancy/resolve"
 import { listStudyCourses } from "@/lib/db/study-courses"
-import { listStudyFileSummaries, type StudyFileStatus } from "@/lib/db/study-files"
+import { listStudyFileSummaries, type StudyFileSummary } from "@/lib/db/study-files"
 import { listStudyPassageAreas } from "@/lib/db/study-chunks"
 import { listStudyModuleSummaries } from "@/lib/db/study-modules"
 import { listStudyGaps } from "@/lib/db/study-questions"
@@ -58,7 +58,7 @@ export default async function AdminStudyPage() {
   })
   const anything = areas.some((a) => a.courses.length + a.topics.length + a.gaps.length > 0)
 
-  const filesByCourse = new Map<string, { status: StudyFileStatus; created_at: string }[]>()
+  const filesByCourse = new Map<string, Pick<StudyFileSummary, "status" | "kind" | "created_at">[]>()
   for (const s of summaries) {
     const list = filesByCourse.get(s.course_id) ?? []
     list.push(s)

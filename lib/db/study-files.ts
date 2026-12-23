@@ -32,7 +32,7 @@ export interface StudyFile {
 
 export type StudyFileSummary = Pick<
   StudyFile,
-  "id" | "course_id" | "module_id" | "status" | "processed_at" | "created_at"
+  "id" | "course_id" | "module_id" | "kind" | "status" | "processed_at" | "created_at"
 >
 
 export interface StudyFileInput {
@@ -96,7 +96,7 @@ export async function listStudyFileSummaries(businessId: string): Promise<StudyF
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await getClient()
       .from("study_files")
-      .select("id, course_id, module_id, status, processed_at, created_at")
+      .select("id, course_id, module_id, kind, status, processed_at, created_at")
       .eq("business_id", businessId)
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1)

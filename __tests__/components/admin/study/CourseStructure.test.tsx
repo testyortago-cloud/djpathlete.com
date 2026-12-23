@@ -506,6 +506,42 @@ describe("Reading files", () => {
         ...extra,
       })
 
+    it("with no transcript it reads Needs a transcript, not Waiting to be read", () => {
+      stubFetch(() => undefined)
+      render(<CourseStructure courseId={C} modules={[]} lessons={[]} files={[loomFile("a", { status: "uploaded" })]} />)
+      expect(screen.getByText("Needs a transcript")).toBeTruthy()
+      expect(screen.queryByText("Waiting to be read")).toBeNull()
+    })
+
+    it("a PDF not read yet still reads Waiting to be read, beside such a Loom", () => {
+      stubFetch(() => undefined)
+      render(
+        <CourseStructure
+          courseId={C}
+          modules={[]}
+          lessons={[]}
+          files={[loomFile("a", { status: "uploaded" }), f("p", "deck.pdf", null, null, { status: "uploaded" })]}
+        />,
+      )
+      expect(screen.getByText("Waiting to be read")).toBeTruthy()
+      expect(screen.getAllByText("Needs a transcript")).toHaveLength(1)
+    })
+
+    it("a ready or failed Loom keeps Ready and Failed", () => {
+      stubFetch(() => undefined)
+      render(
+        <CourseStructure
+          courseId={C}
+          modules={[]}
+          lessons={[]}
+          files={[loomFile("a", { status: "ready" }), loomFile("b", { status: "failed" })]}
+        />,
+      )
+      expect(screen.getByText("Ready")).toBeTruthy()
+      expect(screen.getByText("Failed")).toBeTruthy()
+      expect(screen.queryByText("Needs a transcript")).toBeNull()
+    })
+
     it("waiting: 'Paste the transcript' and Open in Loom, no Try again", () => {
       stubFetch(() => undefined)
       render(<CourseStructure courseId={C} modules={[]} lessons={[]} files={[loomFile("a", { status: "uploaded" })]} />)

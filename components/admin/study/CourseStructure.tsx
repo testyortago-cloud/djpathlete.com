@@ -59,7 +59,7 @@ import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-a
 import { FILE_NAME, formatSize } from "@/components/admin/study/StudyUploader"
 import { TAP, useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
 import type { StudyFileStatus } from "@/lib/db/study-files"
-import { UPLOAD_STOPPED } from "@/lib/study/course-status"
+import { needsTranscript, UPLOAD_STOPPED } from "@/lib/study/course-status"
 import type { StudyFileView as StudyFile } from "@/lib/study/file-view"
 import { cn } from "@/lib/utils"
 
@@ -76,6 +76,8 @@ const STATUS: Record<StudyFileStatus, { label: string; tone: DataTableBadgeTone 
 }
 /** An upload that died: only Delete helps, so it says so (UPLOAD_STOPPED). */
 const STOPPED = { label: "Upload stopped", tone: "warning" } as const
+/** A Loom with no transcript: only pasting one gets it read, so it is not "Waiting to be read". */
+const NO_TRANSCRIPT = { label: "Needs a transcript", tone: "warning" } as const
 
 const KIND_ICON = { pdf: FileText, document: FileIcon, image: ImageIcon, video: Video, loom: Video }
 
@@ -410,7 +412,7 @@ function FileRow({
         ? "Paste again"
         : null
   const Icon = KIND_ICON[file.kind] ?? FileIcon
-  const status = file.upload_stopped ? STOPPED : STATUS[file.status]
+  const status = file.upload_stopped ? STOPPED : needsTranscript(file) ? NO_TRANSCRIPT : STATUS[file.status]
   const showReason = file.upload_stopped
     ? UPLOAD_STOPPED
     : (file.status === "failed" || file.status === "unreadable") && file.status_reason
