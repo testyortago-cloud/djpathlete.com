@@ -6,11 +6,11 @@ import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { ArrowLeft, BookOpenText, Trash2 } from "lucide-react"
+import { ArrowLeft, BookOpenText, Check, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDelete, InlineText } from "@/components/admin/study/inline-controls"
 import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
-import { STUDY_BODY_AREAS, bodyAreaLabel, type StudyBodyArea } from "@/lib/study/body-areas"
+import { STUDY_BODY_AREAS, type StudyBodyArea } from "@/lib/study/body-areas"
 import type { StudyCourse } from "@/lib/db/study-courses"
 import { cn } from "@/lib/utils"
 
@@ -30,7 +30,10 @@ export function CourseHeader({
    * when its transcript is pasted.
    */
   readableCount: number
-  /** The areas its files are about, as its passages say. The buttons only show the ones he pressed. */
+  /**
+   * The areas its files are about, as its passages say. Their buttons show pressed, and can't be switched off: the
+   * course is under them whatever he presses. They are not saved into body_areas.
+   */
   foundIn?: StudyBodyArea[]
 }) {
   const router = useRouter()
@@ -153,30 +156,35 @@ export function CourseHeader({
         <dd className="space-y-2">
           <div className="flex flex-wrap gap-2">
             {STUDY_BODY_AREAS.map((a) => {
-              const on = areas.includes(a.code)
+              const found = foundIn.includes(a.code)
+              const under = found || areas.includes(a.code)
               return (
                 <button
                   key={a.code}
                   type="button"
-                  aria-pressed={on}
-                  disabled={savingAreas}
-                  onClick={() => void toggle(a.code)}
+                  aria-pressed={under}
+                  aria-disabled={found || undefined}
+                  title={found ? "Found in its files" : undefined}
+                  disabled={savingAreas && !found}
+                  onClick={() => {
+                    if (!found) void toggle(a.code)
+                  }}
                   className={cn(
-                    "rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-60 max-md:min-h-11",
-                    on
+                    "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-60 max-md:min-h-11",
+                    under
                       ? "border-primary bg-primary text-white"
                       : "border-border bg-white text-primary hover:bg-surface",
+                    found && "cursor-default",
                   )}
                 >
+                  {under && <Check className="size-3" aria-hidden="true" />}
                   {a.label}
                 </button>
               )
             })}
           </div>
           {foundIn.length > 0 && (
-            <p className="text-muted-foreground">
-              Found in its files: {foundIn.map(bodyAreaLabel).join(" · ")}. Press a body area to add another.
-            </p>
+            <p className="text-muted-foreground">Study found these in its files. Press another area to add it.</p>
           )}
         </dd>
       </dl>

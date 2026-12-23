@@ -295,19 +295,64 @@ describe("CourseHeader", () => {
     expect(hip.getAttribute("aria-pressed")).toBe("true")
   })
 
-  it("says which areas its files are about, also when no button is on", async () => {
+  const header = (over: Partial<StudyCourse>, foundIn: StudyBodyArea[] = []) =>
+    render(<CourseHeader course={{ ...course, ...over }} fileCount={3} readableCount={0} foundIn={foundIn} />)
+
+  it("a found area is pressed with a tick", () => {
+    header({ body_areas: [] }, ["shoulder"])
+    const shoulder = screen.getByRole("button", { name: "Shoulder" })
+    expect(shoulder.getAttribute("aria-pressed")).toBe("true")
+    expect(shoulder.querySelector("svg")).not.toBeNull()
+    const knee = screen.getByRole("button", { name: "Knee" })
+    expect(knee.getAttribute("aria-pressed")).toBe("false")
+    expect(knee.querySelector("svg")).toBeNull()
+  })
+
+  it("an area he added is pressed", () => {
+    header({ body_areas: ["knee"] })
+    const knee = screen.getByRole("button", { name: "Knee" })
+    expect(knee.getAttribute("aria-pressed")).toBe("true")
+    expect(knee.querySelector("svg")).not.toBeNull()
+    expect(knee.getAttribute("aria-disabled")).toBeNull()
+  })
+
+  it("pressing a found area sends nothing, and it stays pressed", async () => {
+    const calls = stubFetch(() => new Response(JSON.stringify({ course }), { status: 200 }))
+    header({ body_areas: [] }, ["shoulder"])
+    const shoulder = screen.getByRole("button", { name: "Shoulder" })
+    expect(shoulder.getAttribute("title")).toBe("Found in its files")
+    expect(shoulder.getAttribute("aria-disabled")).toBe("true")
+    fireEvent.click(shoulder)
+    // The same fake records a press that does send, so an empty list is not a fake that hears nothing.
+    fireEvent.click(screen.getByRole("button", { name: "Knee" }))
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Saved"))
+    expect(calls.filter((c) => c.method === "PATCH")).toEqual([
+      { method: "PATCH", url: `/api/admin/study/courses/${C}`, body: { body_areas: ["knee"] } },
+    ])
+    expect(shoulder.getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("pressing another area adds it, and a found one is not saved with it", async () => {
+    const calls = stubFetch(() => new Response(JSON.stringify({ course }), { status: 200 }))
+    header({ body_areas: [] }, ["shoulder"])
+    const knee = screen.getByRole("button", { name: "Knee" })
+    fireEvent.click(knee)
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Saved"))
+    expect(calls[0]).toMatchObject({ method: "PATCH", body: { body_areas: ["knee"] } })
+    expect(knee.getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("says Study found areas in its files only when it found some", () => {
     const say = (foundIn: StudyBodyArea[]) => {
-      const { container, unmount } = render(
-        <CourseHeader course={{ ...course, body_areas: [] }} fileCount={3} readableCount={0} foundIn={foundIn} />,
-      )
-      const line = container.textContent!.match(/Found in its files.*/)?.[0]
+      const { container, unmount } = header({ body_areas: [] }, foundIn)
+      const text = container.textContent!
       unmount()
-      return line
+      return text
     }
-    expect(say(["shoulder", "neck"])).toBe(
-      "Found in its files: Shoulder · Neck and upper back. Press a body area to add another.",
-    )
-    expect(say([])).toBeUndefined()
+    const line = "Study found these in its files. Press another area to add it."
+    expect(say(["shoulder", "neck"])).toContain(line)
+    expect(say([])).not.toContain(line)
+    expect(say([])).not.toContain("Found in its files")
   })
 
   it("with no files the delete-course sentence does not count them", async () => {
