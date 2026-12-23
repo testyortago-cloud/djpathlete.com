@@ -1,8 +1,13 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { fireEvent, render, screen, within } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+
+const refresh = vi.fn()
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }))
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 import { SourceViewer, lineAt } from "@/components/admin/study/SourceViewer"
 import type { StudyFilePages } from "@/lib/study/file-pages"
+import { THERE } from "./connection"
 
 const C = "00000000-0000-0000-0000-0000000000c1"
 const file = {
@@ -33,7 +38,7 @@ beforeEach(() => {
 
 describe("SourceViewer", () => {
   it("shows each page's picture beside its words, numbered, with the picture note only on vision pages", () => {
-    render(<SourceViewer courseId={C} fileName="Shoulder.pdf" data={pdf} initialPage={null} />)
+    render(<SourceViewer courseId={C} file={file} fileName="Shoulder.pdf" data={pdf} initialPage={null} />)
     expect(screen.getByRole("link", { name: /back to the course/i }).getAttribute("href")).toBe(
       `/admin/study/courses/${C}`,
     )
@@ -48,7 +53,7 @@ describe("SourceViewer", () => {
   })
 
   it("opens at ?page=N", () => {
-    render(<SourceViewer courseId={C} fileName="Shoulder.pdf" data={pdf} initialPage={2} />)
+    render(<SourceViewer courseId={C} file={file} fileName="Shoulder.pdf" data={pdf} initialPage={2} />)
     expect(scrolled).toEqual(["page-2"])
   })
 
@@ -59,7 +64,7 @@ describe("SourceViewer", () => {
       sections: [{ heading: "Cues", text: "Ribs down" }],
       segments: [],
     }
-    render(<SourceViewer courseId={C} fileName="Notes.docx" data={doc} initialPage={null} />)
+    render(<SourceViewer courseId={C} file={doc.file} fileName="Notes.docx" data={doc} initialPage={null} />)
     expect(screen.getByRole("heading", { name: "Cues" })).toBeTruthy()
     expect(screen.getByText("Ribs down")).toBeTruthy()
     expect(screen.queryByRole("combobox")).toBeNull()
@@ -78,7 +83,7 @@ describe("SourceViewer", () => {
   }
 
   it("a Loom shows Open in Loom and each line with its time, linking to that moment in a new tab", () => {
-    render(<SourceViewer courseId={C} fileName="Talk" data={loom} initialPage={null} />)
+    render(<SourceViewer courseId={C} file={loom.file} fileName="Talk" data={loom} initialPage={null} />)
     const open = screen.getByRole("link", { name: "Open in Loom" })
     expect(open.getAttribute("href")).toBe(`${LOOM}?sid=1`)
     const lines = within(screen.getByRole("list", { name: "Transcript" })).getAllByRole("listitem")
@@ -96,13 +101,24 @@ describe("SourceViewer", () => {
   })
 
   it("?t= scrolls to the line covering that second", () => {
-    render(<SourceViewer courseId={C} fileName="Talk" data={loom} initialPage={null} initialSecond={100} />)
+    render(
+      <SourceViewer courseId={C} file={loom.file} fileName="Talk" data={loom} initialPage={null} initialSecond={100} />,
+    )
     expect(scrolled).toEqual(["line-1"])
   })
 
   it("two lines at the same second are both shown, with ids of their own", () => {
     const twice = { ...loom, segments: [...loom.segments, { start: 250, end: 260, text: "Same second." }] }
-    render(<SourceViewer courseId={C} fileName="Talk" data={twice} initialPage={null} initialSecond={250} />)
+    render(
+      <SourceViewer
+        courseId={C}
+        file={twice.file}
+        fileName="Talk"
+        data={twice}
+        initialPage={null}
+        initialSecond={250}
+      />,
+    )
     const ids = screen.getAllByRole("listitem").map((l) => l.id)
     expect(new Set(ids).size).toBe(4)
     expect(scrolled).toEqual(["line-3"])
@@ -123,7 +139,7 @@ describe("SourceViewer", () => {
 
   it("a video plays above its transcript, and a time plays it from there", () => {
     const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue()
-    render(<SourceViewer courseId={C} fileName="Talk.mp4" data={talk} initialPage={null} />)
+    render(<SourceViewer courseId={C} file={talk.file} fileName="Talk.mp4" data={talk} initialPage={null} />)
     const player = screen.getByLabelText<HTMLVideoElement>("Talk.mp4")
     expect(player.getAttribute("src")).toBe("https://signed.example/talk.mp4?sig=1")
     expect(player.getAttribute("preload")).toBe("metadata")
@@ -138,19 +154,99 @@ describe("SourceViewer", () => {
   })
 
   it("?t= opens a video at that second and scrolls to its line", () => {
-    render(<SourceViewer courseId={C} fileName="Talk.mp4" data={talk} initialPage={null} initialSecond={100} />)
+    render(
+      <SourceViewer
+        courseId={C}
+        file={talk.file}
+        fileName="Talk.mp4"
+        data={talk}
+        initialPage={null}
+        initialSecond={100}
+      />,
+    )
     expect(screen.getByLabelText("Talk.mp4").getAttribute("src")).toBe("https://signed.example/talk.mp4?sig=1#t=100")
     expect(scrolled).toEqual(["line-1"])
   })
 
   it("a video with no pictures says so", () => {
     const framesError = "No pictures could be taken from this video."
-    render(<SourceViewer courseId={C} fileName="Talk.mp4" data={{ ...talk, framesError }} initialPage={null} />)
+    render(
+      <SourceViewer
+        courseId={C}
+        file={talk.file}
+        fileName="Talk.mp4"
+        data={{ ...talk, framesError }}
+        initialPage={null}
+      />,
+    )
     expect(screen.getByText(framesError)).toBeTruthy()
   })
 
-  it("a file not read yet says so", () => {
-    render(<SourceViewer courseId={C} fileName="Notes.docx" data={null} initialPage={null} />)
+  it("a file not read yet says so, and points at Read files, which reads it", () => {
+    render(
+      <SourceViewer
+        file={{ ...file, kind: "document", status: "uploaded" }}
+        courseId={C}
+        fileName="Notes.docx"
+        data={null}
+        initialPage={null}
+      />,
+    )
     expect(screen.getByText(/hasn't been read yet/)).toBeTruthy()
+    expect(screen.getByText(/Read files/)).toBeTruthy()
+  })
+
+  describe("a Loom with no transcript", () => {
+    const LOOM = "https://www.loom.com/share/abc123"
+    const loom = { ...file, id: "f9", kind: "loom" as const, status: "uploaded" as const, source_url: LOOM }
+    const view = () =>
+      render(<SourceViewer file={loom} courseId={C} fileName="Myth of Balancing" data={null} initialPage={null} />)
+
+    it("offers the transcript box and Open in Loom, not a Read files button that is not there", () => {
+      view()
+      expect(screen.getByText("Study reads a Loom from its transcript.")).toBeTruthy()
+      expect(screen.getByRole("button", { name: "Paste the transcript: Myth of Balancing" })).toBeTruthy()
+      expect(screen.getAllByRole("link", { name: /Open in Loom/ })[0].getAttribute("href")).toBe(LOOM)
+      expect(screen.queryByText(/Read files/)).toBeNull()
+    })
+
+    it("saving sends the transcript and refreshes the page", async () => {
+      const calls: { method: string; url: string; body: unknown }[] = []
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string, init?: RequestInit) => {
+          if (init?.method === "OPTIONS") return THERE()
+          calls.push({ method: init?.method ?? "GET", url, body: init?.body ? JSON.parse(String(init.body)) : null })
+          return new Response(JSON.stringify({ status: "processing" }), { status: 200 })
+        }),
+      )
+      view()
+      fireEvent.click(screen.getByRole("button", { name: "Paste the transcript: Myth of Balancing" }))
+      const dialog = await screen.findByRole("dialog")
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "Transcript" }), {
+        target: { value: "0:00 A made-up line." },
+      })
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save and read" }))
+      await waitFor(() =>
+        expect(calls).toEqual([
+          { method: "PUT", url: "/api/admin/study/files/f9/transcript", body: { text: "0:00 A made-up line." } },
+        ]),
+      )
+      await waitFor(() => expect(refresh).toHaveBeenCalled())
+    })
+  })
+
+  it("a file being read says so, and not to press Read files", () => {
+    render(
+      <SourceViewer
+        file={{ ...file, kind: "loom", status: "processing" }}
+        courseId={C}
+        fileName="Myth of Balancing"
+        data={null}
+        initialPage={null}
+      />,
+    )
+    expect(screen.getByText("Study is reading this file.")).toBeTruthy()
+    expect(screen.queryByText(/Read files/)).toBeNull()
   })
 })

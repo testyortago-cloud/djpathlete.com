@@ -5,9 +5,15 @@
 // Loom or a video at ?t=<seconds> (search results will link there).
 import { useEffect, useRef } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { ArrowLeft, ExternalLink, Eye } from "lucide-react"
+import { PasteTranscript } from "@/components/admin/study/PasteTranscript"
+import { STUDY_API, studyApi } from "@/components/admin/study/study-api"
+import { useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
+import type { StudyFileStatus } from "@/lib/db/study-files"
 import type { StudyFilePages, StudySegment } from "@/lib/study/file-pages"
 import { formatLoomTime, loomAtUrl } from "@/lib/study/loom"
+import type { StudyFileKind } from "@/lib/validators/study"
 
 const pageId = (n: number) => `page-${n}`
 /** By position, not by time: two lines can start at the same second. */
@@ -30,14 +36,51 @@ function goToPage(n: number) {
   window.history.replaceState(null, "", url)
 }
 
+const UNREAD = "rounded-xl border border-border bg-white p-6 text-sm text-muted-foreground shadow-sm"
+
+/** A Loom is read from its transcript, so its page offers the box itself; saving starts the read. */
+function LoomNeedsTranscript({
+  fileId,
+  fileName,
+  sourceUrl,
+}: {
+  fileId: string
+  fileName: string
+  sourceUrl: string | null
+}) {
+  const router = useRouter()
+  return (
+    <div className={`${UNREAD} space-y-3`}>
+      <p>Study reads a Loom from its transcript.</p>
+      <PasteTranscript
+        label="Paste the transcript"
+        name={fileName}
+        sourceUrl={sourceUrl}
+        onSave={async (text) => {
+          await studyApi(`${STUDY_API}/files/${fileId}/transcript`, "PUT", { text })
+          router.refresh()
+        }}
+      />
+    </div>
+  )
+}
+
+/** Being read: the page refreshes until the words are there. */
+function BeingRead() {
+  useRefreshWhile(true)
+  return <p className={UNREAD}>Study is reading this file.</p>
+}
+
 export function SourceViewer({
   courseId,
+  file,
   fileName,
   data,
   initialPage,
   initialSecond = null,
 }: {
   courseId: string
+  file: { id: string; kind: StudyFileKind; status: StudyFileStatus; source_url: string | null }
   fileName: string
   /** Null when the file has not been read yet. */
   data: StudyFilePages | null
@@ -45,7 +88,7 @@ export function SourceViewer({
   /** ?t= of a Loom or a video: the line covering that second is scrolled to. */
   initialSecond?: number | null
 }) {
-  const isLoom = data?.file.kind === "loom"
+  const isLoom = file.kind === "loom"
   const video = useRef<HTMLVideoElement>(null)
   const segments = data?.segments ?? []
   const current = initialSecond !== null ? lineAt(segments, initialSecond) : null
@@ -90,9 +133,9 @@ export function SourceViewer({
             </p>
           )}
         </div>
-        {isLoom && data.file.source_url && (
+        {isLoom && file.source_url && (
           <a
-            href={data.file.source_url}
+            href={file.source_url}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex h-11 items-center gap-2 rounded-md border border-border bg-white px-4 text-sm font-medium text-primary shadow-sm hover:bg-surface md:h-10"
@@ -120,11 +163,16 @@ export function SourceViewer({
         )}
       </div>
 
-      {!data && (
-        <p className="rounded-xl border border-border bg-white p-6 text-sm text-muted-foreground shadow-sm">
-          This file hasn&apos;t been read yet. Go back to the course and press &quot;Read files&quot;.
-        </p>
-      )}
+      {!data &&
+        (isLoom && file.status === "uploaded" ? (
+          <LoomNeedsTranscript fileId={file.id} fileName={fileName} sourceUrl={file.source_url} />
+        ) : file.status === "processing" ? (
+          <BeingRead />
+        ) : (
+          <p className={UNREAD}>
+            This file hasn&apos;t been read yet. Go back to the course and press &quot;Read files&quot;.
+          </p>
+        ))}
 
       {pages.map((p) => (
         <section
@@ -187,7 +235,7 @@ export function SourceViewer({
           className="divide-y divide-border rounded-xl border border-border bg-white shadow-sm"
         >
           {segments.map((s, i) => {
-            const at = isLoom ? loomAtUrl(data.file.source_url, s.start) : null
+            const at = isLoom ? loomAtUrl(file.source_url, s.start) : null
             return (
               <li
                 key={i}

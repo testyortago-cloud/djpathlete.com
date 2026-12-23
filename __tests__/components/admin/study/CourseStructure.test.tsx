@@ -542,6 +542,17 @@ describe("Reading files", () => {
       expect(screen.queryByText("Needs a transcript")).toBeNull()
     })
 
+    it("the transcript box names its Loom, and opens it in Loom", async () => {
+      stubFetch(() => undefined)
+      render(<CourseStructure courseId={C} modules={[]} lessons={[]} files={[loomFile("a", { status: "uploaded" })]} />)
+      fireEvent.click(screen.getByRole("button", { name: "Paste the transcript: Talk a" }))
+      const dialog = await screen.findByRole("dialog")
+      expect(within(dialog).getByRole("heading", { name: "Paste the transcript of: Talk a" })).toBeTruthy()
+      const open = within(dialog).getByRole("link", { name: /Open in Loom/ })
+      expect(open.getAttribute("href")).toBe(URL1)
+      expect(open.getAttribute("rel")).toBe("noopener noreferrer")
+    })
+
     it("waiting: 'Paste the transcript' and Open in Loom, no Try again", () => {
       stubFetch(() => undefined)
       render(<CourseStructure courseId={C} modules={[]} lessons={[]} files={[loomFile("a", { status: "uploaded" })]} />)

@@ -30,6 +30,7 @@ export default async function AdminStudyFilePage({
   return (
     <SourceViewer
       courseId={id}
+      file={{ id: file.id, kind: file.kind, status: file.status, source_url: file.source_url }}
       fileName={file.original_name}
       data={data}
       initialPage={Number.isInteger(page) && page > 0 ? page : null}
