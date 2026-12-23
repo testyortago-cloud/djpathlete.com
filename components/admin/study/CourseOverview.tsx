@@ -92,9 +92,13 @@ export function CourseOverview({
   // The module a #module-<id> address is for, until Files is open and it has been gone to. Read before GoToPlace
   // takes the # out of the address: GoToPlace cannot go there itself, the module is out of sight. Before paint on a
   // move within the app; on a full load the server can't see the #, so the first tab shows for a moment. Without one,
-  // the tab he last had open on this course.
+  // the tab he last had open on this course. Chosen once: run again (React does in development), the # is gone by then
+  // and the kept tab would win over the module.
   const toModule = useRef<string | null>(null)
+  const chosen = useRef(false)
   useLayoutEffect(() => {
+    if (chosen.current) return
+    chosen.current = true
     const place = MODULE_PLACE.exec(window.location.hash)?.[1]
     if (place) {
       toModule.current = place

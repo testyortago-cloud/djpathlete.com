@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import type { ComponentProps } from "react"
+import { StrictMode, type ComponentProps } from "react"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 const toastError = vi.fn()
@@ -11,6 +11,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }))
 vi.mock("next/link", () => ({ default: (props: ComponentProps<"a">) => <a data-by-next="" {...props} /> }))
 
 import { CourseOverview } from "@/components/admin/study/CourseOverview"
+import { GoToPlace } from "@/components/admin/study/GoToPlace"
 import type { AudioView } from "@/lib/study/audio-view"
 import type { OverviewChange } from "@/lib/study/overview-changes"
 import type { OverviewView } from "@/lib/study/overview-view"
@@ -475,6 +476,27 @@ describe("the switch", () => {
       withFiles({ files: <div id="module-m1" /> })
       expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Files3")
       await waitFor(() => expect(went.map((e) => e.id)).toEqual(["module-m1"]))
+    })
+
+    it("as on the real page: GoToPlace beside it, effects run twice, Overview left open last time", async () => {
+      sessionStorage.setItem("study-course-tab:c1", "overview")
+      window.location.hash = "#module-m1"
+      render(
+        <StrictMode>
+          <GoToPlace />
+          <CourseOverview
+            {...BASE}
+            overview={view()}
+            changes={[]}
+            report={null}
+            reportChanges={[]}
+            files={<div id="module-m1" />}
+          />
+        </StrictMode>,
+      )
+      await act(async () => {})
+      expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Files3")
+      expect(document.getElementById("module-m1")!.closest("[hidden]")).toBeNull()
     })
 
     it("another # leaves the tab alone", async () => {
