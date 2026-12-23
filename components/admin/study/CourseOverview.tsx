@@ -3,10 +3,11 @@
 // components/admin/study/CourseOverview.tsx — the ways to study a course, at the top of its page. The overview, with the
 // picture and the sources of each point; the report, in CourseReport.tsx; that report read aloud, in CourseAudio.tsx; and
 // the slides, in CourseSlides.tsx, drawn from the overview. Making any of the first three, and how that is going, is in
-// WriteUpPanel.tsx.
-import { useRef, useState } from "react"
-import { FileText, GraduationCap, Headphones, Presentation, ScrollText } from "lucide-react"
+// WriteUpPanel.tsx. The course's files and modules, and adding more, are the last tab.
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { FileText, FolderOpen, GraduationCap, Headphones, Presentation, ScrollText } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { DataTableBadge } from "@/components/ui/data-table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CourseAudio } from "@/components/admin/study/CourseAudio"
 import { CourseReport } from "@/components/admin/study/CourseReport"
@@ -18,6 +19,7 @@ import { REPORT_FIRST, type AudioView } from "@/lib/study/audio-view"
 import type { OverviewChange } from "@/lib/study/overview-changes"
 import type { OverviewView } from "@/lib/study/overview-view"
 import type { ReportView } from "@/lib/study/report-view"
+import { cn } from "@/lib/utils"
 
 type Finished = NonNullable<OverviewView["finished"]>
 type Sections = Finished["course"]
@@ -27,13 +29,18 @@ const TABS = [
   { value: "report", name: "Report", icon: FileText },
   { value: "listen", name: "Listen", icon: Headphones },
   { value: "slides", name: "Slides", icon: Presentation },
+  { value: "files", name: "Files", icon: FolderOpen },
 ]
 
-// Two by two on a phone, one row above that. The colours are spelled out so the open tab never takes the default look.
+/** A link to a module (an area page has them) is to #module-<id>, which is on the Files tab. */
+const MODULE_PLACE = /^#(module-.+)$/
+
+// Two by two on a phone, Files across the bottom; one row above that, wrapping if it must. The colours are spelled out
+// so the open tab never takes the default look.
 const SWITCH =
-  "grid w-full grid-cols-2 gap-1 rounded-lg bg-white p-1 shadow-sm ring-1 ring-border group-data-[orientation=horizontal]/tabs:h-auto sm:inline-flex sm:w-fit"
+  "grid w-full grid-cols-2 gap-1 rounded-lg bg-white p-1 shadow-sm ring-1 ring-border group-data-[orientation=horizontal]/tabs:h-auto sm:flex sm:w-fit sm:flex-wrap"
 const TAB =
-  "h-11 gap-2 md:h-10 px-4 font-semibold text-muted-foreground hover:bg-primary/10 hover:text-primary data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-sm data-[state=active]:hover:bg-primary data-[state=active]:hover:text-white"
+  "h-11 gap-2 md:h-10 px-4 font-semibold max-sm:last:col-span-2 text-muted-foreground hover:bg-primary/10 hover:text-primary data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-sm data-[state=active]:hover:bg-primary data-[state=active]:hover:text-white"
 
 export function CourseOverview({
   courseId,
@@ -43,6 +50,9 @@ export function CourseOverview({
   report,
   reportChanges,
   audio,
+  files,
+  fileCount,
+  filesNeedHim,
 }: {
   courseId: string
   courseTitle: string
@@ -53,8 +63,27 @@ export function CourseOverview({
   /** The same since the finished report was made. */
   reportChanges: OverviewChange[]
   audio: AudioView | null
+  /** The modules and files, and the box to add more. Kept on the page on every tab, so uploads carry on. */
+  files: ReactNode
+  fileCount: number
+  /** A file waits on him (fileNeedsHim): the page opens on Files. So it does with no files, to add some. */
+  filesNeedHim: boolean
 }) {
-  const [tab, setTab] = useState("overview")
+  const [tab, setTab] = useState(filesNeedHim || fileCount === 0 ? "files" : "overview")
+  // The module a #module-<id> address is for, until Files is open and it has been gone to. Read before paint, and
+  // before GoToPlace takes the # out of the address: GoToPlace cannot go there itself, the module is out of sight.
+  const toModule = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const place = MODULE_PLACE.exec(window.location.hash)?.[1]
+    if (!place) return
+    toModule.current = place
+    setTab("files")
+  }, [])
+  useEffect(() => {
+    if (tab !== "files" || !toModule.current) return
+    document.getElementById(toModule.current)?.scrollIntoView()
+    toModule.current = null
+  }, [tab])
   const overviewTab = useRef<HTMLButtonElement>(null)
   const reportTab = useRef<HTMLButtonElement>(null)
   const deck = useRef<HTMLDivElement>(null)
@@ -81,6 +110,11 @@ export function CourseOverview({
               >
                 <Icon aria-hidden="true" />
                 {name}
+                {value === "files" && (
+                  <DataTableBadge tone="info" className={cn("px-1.5 py-0", tab === "files" && "bg-white")}>
+                    {fileCount}
+                  </DataTableBadge>
+                )}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -150,6 +184,10 @@ export function CourseOverview({
             // Focusing a tab opens it, and the keyboard is not left on a button that has gone.
             onOpenOverview={() => overviewTab.current?.focus()}
           />
+        </TabsContent>
+        {/* Always on the page: an upload or the 5 s refresh of a file being read carries on while another tab is open. */}
+        <TabsContent value="files" forceMount hidden={tab !== "files"} className="space-y-6 px-4 py-4 text-sm sm:px-6">
+          {files}
         </TabsContent>
       </Tabs>
     </section>

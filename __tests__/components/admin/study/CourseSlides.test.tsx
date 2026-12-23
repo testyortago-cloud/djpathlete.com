@@ -37,6 +37,9 @@ const page = (overview: OverviewView | null) => (
       report={null}
       reportChanges={[]}
       audio={null}
+      files={null}
+      fileCount={3}
+      filesNeedHim={false}
     />
   </>
 )

@@ -17,6 +17,7 @@ import { CourseTopics } from "@/components/admin/study/CourseTopics"
 import { GoToPlace } from "@/components/admin/study/GoToPlace"
 import { StudyUploader } from "@/components/admin/study/StudyUploader"
 import { foundAreas } from "@/lib/study/areas"
+import { fileNeedsHim } from "@/lib/study/course-status"
 import { toStudyFileView } from "@/lib/study/file-view"
 import { toAudioView } from "@/lib/study/audio-view"
 import { overviewChanges } from "@/lib/study/overview-changes"
@@ -60,6 +61,7 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
     made || madeReport ? listStudyPassageIds(createServiceRoleClient(), businessId, id) : [],
   ])
   const now = groupPassages({ modules, lessons, files }, passages)
+  const fileViews = files.map((f) => toStudyFileView(f))
 
   return (
     <div className="space-y-6">
@@ -78,26 +80,32 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
         report={reportOutput && toReportView(reportOutput, reportSources)}
         reportChanges={madeReport ? overviewChanges(madeReport.modules, now, modules) : []}
         audio={audioOutput && toAudioView(audioOutput, audioSources, reportOutput)}
+        fileCount={files.length}
+        filesNeedHim={fileViews.some(fileNeedsHim)}
+        files={
+          <>
+            <CourseStructure
+              courseId={course.id}
+              modules={modules.map(({ id, title }) => ({ id, title }))}
+              lessons={lessons.map(({ id, module_id, title }) => ({ id, module_id, title }))}
+              files={fileViews}
+            />
+            <div className="rounded-xl border border-border bg-white shadow-sm">
+              <div className="border-b border-border px-6 py-4">
+                <h3 className="flex items-center gap-2 text-base font-semibold text-primary">
+                  <FolderUp className="size-5 text-muted-foreground" aria-hidden="true" />
+                  Add files
+                </h3>
+                <p className="mt-1 max-w-xl text-sm text-muted-foreground">
+                  Files go into this course. A folder&apos;s folders become modules.
+                </p>
+              </div>
+              <StudyUploader courseId={course.id} />
+            </div>
+          </>
+        }
       />
       <CourseTopics topics={topicsOfCourse(id, topics, drawnOn)} />
-      <CourseStructure
-        courseId={course.id}
-        modules={modules.map(({ id, title }) => ({ id, title }))}
-        lessons={lessons.map(({ id, module_id, title }) => ({ id, module_id, title }))}
-        files={files.map((f) => toStudyFileView(f))}
-      />
-      <div className="rounded-xl border border-border bg-white shadow-sm">
-        <div className="border-b border-border px-6 py-4">
-          <h2 className="flex items-center gap-2 text-base font-semibold text-primary">
-            <FolderUp className="size-5 text-muted-foreground" aria-hidden="true" />
-            Add files
-          </h2>
-          <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-            Files go into this course. A folder&apos;s folders become modules.
-          </p>
-        </div>
-        <StudyUploader courseId={course.id} />
-      </div>
     </div>
   )
 }

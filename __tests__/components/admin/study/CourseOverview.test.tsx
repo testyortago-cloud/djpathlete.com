@@ -40,7 +40,14 @@ const finished: NonNullable<OverviewView["finished"]> = {
   ],
 }
 const view = (extra: Partial<OverviewView> = {}): OverviewView => ({ state: "ready", reason: null, finished, ...extra })
-const BASE = { courseId: "c1", courseTitle: "Shoulder rehab", audio: null }
+const BASE = {
+  courseId: "c1",
+  courseTitle: "Shoulder rehab",
+  audio: null,
+  files: null,
+  fileCount: 3,
+  filesNeedHim: false,
+}
 const show = (overview: OverviewView | null, changes: OverviewChange[] = []) =>
   render(<CourseOverview {...BASE} overview={overview} changes={changes} report={null} reportChanges={[]} />)
 
@@ -368,7 +375,13 @@ describe("the switch", () => {
 
   it("opens on Overview, and Listen says what it needs first", () => {
     show(view())
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Report", "Listen", "Slides"])
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Overview",
+      "Report",
+      "Listen",
+      "Slides",
+      "Files3",
+    ])
     expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Overview")
     open("Listen")
     expect(screen.getByRole("tabpanel").textContent).toContain("Make the report first. The audio is made from it.")
@@ -376,6 +389,70 @@ describe("the switch", () => {
     expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Report")
     open("Overview")
     expect(screen.getByRole("tabpanel").textContent).toContain("Course point.")
+  })
+
+  const withFiles = (over: Partial<ComponentProps<typeof CourseOverview>>) =>
+    render(<CourseOverview {...BASE} overview={view()} changes={[]} report={null} reportChanges={[]} {...over} />)
+
+  it("has a Files tab with the file count", () => {
+    withFiles({ fileCount: 24 })
+    expect(screen.getByRole("tab", { name: /Files\s*24/ })).toBeTruthy()
+  })
+
+  it("opens on Files when a file needs him", () => {
+    withFiles({ filesNeedHim: true, files: <p>The file list</p> })
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Files3")
+    expect(screen.getByRole("tabpanel").textContent).toBe("The file list")
+  })
+
+  it("opens on Files when the course has no files yet, since nothing else can be made", () => {
+    withFiles({ fileCount: 0, overview: null, files: <p>Add files</p> })
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Files0")
+  })
+
+  it("opens on Overview otherwise", () => {
+    withFiles({ filesNeedHim: false, files: <p>The file list</p> })
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Overview")
+    expect(screen.getByRole("tabpanel").textContent).toContain("Course point.")
+  })
+
+  it("keeps the files mounted, out of sight, on another tab", () => {
+    withFiles({ files: <div data-testid="files" /> })
+    const files = screen.getByTestId("files")
+    expect(files.closest("[hidden]")).not.toBeNull()
+    open("Files3")
+    expect(screen.getByTestId("files")).toBe(files)
+    expect(files.closest("[hidden]")).toBeNull()
+  })
+
+  describe("a #module- address", () => {
+    // jsdom has no scrollIntoView: this one notes what was gone to.
+    let went: Element[] = []
+    beforeEach(() => {
+      went = []
+      Element.prototype.scrollIntoView = function (this: Element) {
+        went.push(this)
+      }
+    })
+    afterEach(() => {
+      window.history.replaceState(null, "", window.location.pathname)
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    })
+
+    it("opens Files and goes to the module", async () => {
+      window.location.hash = "#module-m1"
+      withFiles({ files: <div id="module-m1" /> })
+      expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Files3")
+      await waitFor(() => expect(went.map((e) => e.id)).toEqual(["module-m1"]))
+    })
+
+    it("another # leaves the tab alone", async () => {
+      window.location.hash = "#point-3"
+      withFiles({ files: <div id="module-m1" /> })
+      expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Overview")
+      await act(async () => {})
+      expect(went).toEqual([])
+    })
   })
 
   it.each([
