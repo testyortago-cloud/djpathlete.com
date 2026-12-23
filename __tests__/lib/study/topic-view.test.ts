@@ -99,6 +99,18 @@ describe("how each page stands", () => {
     expect(stands([page("generating")], [])).toEqual(["writing", false])
   })
 
+  it("a page that found nothing is uncovered", () => {
+    expect(stands([page("ready", { ...content, covered: false })])).toEqual(["uncovered", false])
+  })
+
+  it("a covered page is ready", () => {
+    expect(stands([page("ready", { ...content, covered: true })])).toEqual(["ready", false])
+  })
+
+  it("a page being rewritten is writing, even after an empty one", () => {
+    expect(stands([page("generating", { ...content, covered: false })])).toEqual(["writing", false])
+  })
+
   it("is not compared without the library", () => {
     const [view] = toTopicViews([topic("t", { status: "kept" })], courses, [page("ready")], null)
     expect([view.page, view.outOfDate]).toEqual(["ready", false])

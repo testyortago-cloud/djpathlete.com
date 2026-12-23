@@ -110,6 +110,13 @@ describe("how each page stands", () => {
     expect(screen.getByRole("link", { name: "ACL tear" }).getAttribute("href")).toBe("/admin/study/topics/t1")
   })
 
+  it("an uncovered topic reads Not covered", () => {
+    show([{ ...KEPT, id: "u", title: "Hip flexor strain", page: "uncovered" }])
+    const said = screen.getByRole("link", { name: "Hip flexor strain" }).parentElement!.textContent
+    expect(said).toBe("Hip flexor strainKeptNot covered")
+    expect(said).not.toContain("Page ready")
+  })
+
   it("refreshes while one is being written", async () => {
     vi.useFakeTimers()
     stubFetch({})

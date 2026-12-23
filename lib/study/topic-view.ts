@@ -4,8 +4,11 @@ import type { StudyTopic } from "@/lib/db/study-topics"
 import { STUDY_BODY_AREA_CODES, bodyAreaLabel, type StudyBodyArea } from "@/lib/study/body-areas"
 import { isTopicOutOfDate, type TopicLibrary } from "@/lib/study/topic-page"
 
-/** How a kept topic's page stands. One that can be read is "ready", also when making it again did not work. */
-export type TopicPageState = "ready" | "writing" | "failed" | "none"
+/**
+ * How a kept topic's page stands. One that can be read is "ready", also when making it again did not work; one
+ * that was made and found nothing in the courses is "uncovered".
+ */
+export type TopicPageState = "ready" | "uncovered" | "writing" | "failed" | "none"
 
 export interface TopicView {
   id: string
@@ -32,6 +35,7 @@ const isWriting = (page: StudyTopicPage) => page.status === "queued" || page.sta
 function pageState(page: StudyTopicPage | undefined): TopicPageState {
   if (!page) return "none"
   if (isWriting(page)) return "writing"
+  if (page.content?.covered === false) return "uncovered"
   return page.content ? "ready" : "failed"
 }
 

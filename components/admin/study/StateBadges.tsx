@@ -8,6 +8,7 @@ type Says = { says: string; tone: DataTableBadgeTone }
 
 const PAGE_STATES: Record<TopicPageState, Says> = {
   ready: { says: "Page ready", tone: "success" },
+  uncovered: { says: "Not covered", tone: "neutral" },
   writing: { says: "Being written", tone: "info" },
   failed: { says: "Could not be written", tone: "danger" },
   none: { says: "Not written yet", tone: "neutral" },
