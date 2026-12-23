@@ -65,7 +65,11 @@ const COST = { estimate: { usd: 0.08, label: "up to about $0.08" }, unreadFiles:
 const press = (name: string, within_: { getByRole: typeof screen.getByRole } = screen) =>
   fireEvent.click(within_.getByRole("button", { name }))
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  // The tab he last opened on a course is kept for the browser tab: each test starts with none.
+  sessionStorage.clear()
+})
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -425,6 +429,32 @@ describe("the switch", () => {
     expect(files.closest("[hidden]")).toBeNull()
   })
 
+  describe("coming back to the course", () => {
+    it("opens on the tab he left, as Back from a file does", () => {
+      const first = withFiles({})
+      open("Files3")
+      first.unmount()
+      withFiles({})
+      expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Files3")
+    })
+
+    it("only for that course", () => {
+      const first = withFiles({})
+      open("Files3")
+      first.unmount()
+      withFiles({ courseId: "c2" })
+      expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Overview")
+    })
+
+    it("over the Files a file that needs him would open", () => {
+      const first = withFiles({ filesNeedHim: true })
+      open("Report")
+      first.unmount()
+      withFiles({ filesNeedHim: true })
+      expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Report")
+    })
+  })
+
   describe("a #module- address", () => {
     // jsdom has no scrollIntoView: this one notes what was gone to.
     let went: Element[] = []
@@ -439,7 +469,8 @@ describe("the switch", () => {
       delete (Element.prototype as Partial<Element>).scrollIntoView
     })
 
-    it("opens Files and goes to the module", async () => {
+    it("opens Files and goes to the module, also when he last had another tab open", async () => {
+      sessionStorage.setItem("study-course-tab:c1", "report")
       window.location.hash = "#module-m1"
       withFiles({ files: <div id="module-m1" /> })
       expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Files3")

@@ -67,6 +67,8 @@ const openTab = () => screen.getByRole("tab", { selected: true }).textContent
 vi.useFakeTimers()
 afterEach(() => {
   Reflect.deleteProperty(document, "fullscreenEnabled")
+  // CourseOverview keeps the last open tab per course for the browser tab.
+  sessionStorage.clear()
 })
 
 describe("the Slides tab", () => {

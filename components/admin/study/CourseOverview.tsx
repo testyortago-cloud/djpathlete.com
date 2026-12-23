@@ -35,6 +35,25 @@ const TABS = [
 /** A link to a module (an area page has them) is to #module-<id>, which is on the Files tab. */
 const MODULE_PLACE = /^#(module-.+)$/
 
+/**
+ * The tab last open on a course, kept for the browser tab, so Back from one of its files comes back to it. Storage
+ * that can't be used (blocked, full) only means the page opens on its usual tab.
+ */
+const tabKey = (courseId: string) => `study-course-tab:${courseId}`
+function keptTab(courseId: string): string | null {
+  try {
+    const kept = sessionStorage.getItem(tabKey(courseId))
+    return TABS.some((t) => t.value === kept) ? kept : null
+  } catch {
+    return null
+  }
+}
+function keepTab(courseId: string, tab: string) {
+  try {
+    sessionStorage.setItem(tabKey(courseId), tab)
+  } catch {}
+}
+
 // Two by two on a phone, Files across the bottom; one row above that, wrapping if it must. The colours are spelled out
 // so the open tab never takes the default look.
 const SWITCH =
@@ -70,15 +89,21 @@ export function CourseOverview({
   filesNeedHim: boolean
 }) {
   const [tab, setTab] = useState(filesNeedHim || fileCount === 0 ? "files" : "overview")
-  // The module a #module-<id> address is for, until Files is open and it has been gone to. Read before paint, and
-  // before GoToPlace takes the # out of the address: GoToPlace cannot go there itself, the module is out of sight.
+  // The module a #module-<id> address is for, until Files is open and it has been gone to. Read before GoToPlace
+  // takes the # out of the address: GoToPlace cannot go there itself, the module is out of sight. Before paint on a
+  // move within the app; on a full load the server can't see the #, so the first tab shows for a moment. Without one,
+  // the tab he last had open on this course.
   const toModule = useRef<string | null>(null)
   useLayoutEffect(() => {
     const place = MODULE_PLACE.exec(window.location.hash)?.[1]
-    if (!place) return
-    toModule.current = place
-    setTab("files")
-  }, [])
+    if (place) {
+      toModule.current = place
+      setTab("files")
+      return
+    }
+    const kept = keptTab(courseId)
+    if (kept) setTab(kept)
+  }, [courseId])
   useEffect(() => {
     if (tab !== "files" || !toModule.current) return
     document.getElementById(toModule.current)?.scrollIntoView()
@@ -92,7 +117,14 @@ export function CourseOverview({
   const finished = overview?.finished ?? null
   return (
     <section aria-labelledby="study-ways" className="rounded-xl border border-border bg-white shadow-sm">
-      <Tabs value={tab} onValueChange={setTab} className="gap-0">
+      <Tabs
+        value={tab}
+        onValueChange={(next) => {
+          setTab(next)
+          keepTab(courseId, next)
+        }}
+        className="gap-0"
+      >
         <div className="space-y-3 border-b border-border px-4 py-4 sm:px-6">
           <h2 id="study-ways" className="flex items-center gap-2 text-base font-semibold text-primary">
             <GraduationCap className="size-5 text-muted-foreground" aria-hidden="true" />
