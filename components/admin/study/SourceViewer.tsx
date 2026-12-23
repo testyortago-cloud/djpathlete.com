@@ -38,22 +38,29 @@ function goToPage(n: number) {
 
 const UNREAD = "rounded-xl border border-border bg-white p-6 text-sm text-muted-foreground shadow-sm"
 
-/** A Loom is read from its transcript, so its page offers the box itself; saving starts the read. */
-function LoomNeedsTranscript({
+/**
+ * A Loom is read from its transcript, so its page offers the box itself: to paste one, or another after one that
+ * could not be read. Saving starts the read.
+ */
+function LoomTranscript({
   fileId,
   fileName,
   sourceUrl,
+  says,
+  label,
 }: {
   fileId: string
   fileName: string
   sourceUrl: string | null
+  says: string
+  label: string
 }) {
   const router = useRouter()
   return (
     <div className={`${UNREAD} space-y-3`}>
-      <p>Study reads a Loom from its transcript.</p>
+      <p>{says}</p>
       <PasteTranscript
-        label="Paste the transcript"
+        label={label}
         name={fileName}
         sourceUrl={sourceUrl}
         onSave={async (text) => {
@@ -80,7 +87,13 @@ export function SourceViewer({
   initialSecond = null,
 }: {
   courseId: string
-  file: { id: string; kind: StudyFileKind; status: StudyFileStatus; source_url: string | null }
+  file: {
+    id: string
+    kind: StudyFileKind
+    status: StudyFileStatus
+    status_reason: string | null
+    source_url: string | null
+  }
   fileName: string
   /** Null when the file has not been read yet. */
   data: StudyFilePages | null
@@ -163,9 +176,24 @@ export function SourceViewer({
         )}
       </div>
 
-      {!data &&
+      {/* Nothing to show yet: not read, or a Loom whose saved transcript had no lines in it. */}
+      {(!data || (isLoom && segments.length === 0)) &&
         (isLoom && file.status === "uploaded" ? (
-          <LoomNeedsTranscript fileId={file.id} fileName={fileName} sourceUrl={file.source_url} />
+          <LoomTranscript
+            fileId={file.id}
+            fileName={fileName}
+            sourceUrl={file.source_url}
+            says="Study reads a Loom from its transcript."
+            label="Paste the transcript"
+          />
+        ) : isLoom && (file.status === "unreadable" || file.status === "failed") ? (
+          <LoomTranscript
+            fileId={file.id}
+            fileName={fileName}
+            sourceUrl={file.source_url}
+            says={file.status_reason ?? "Study couldn't read this transcript."}
+            label="Paste again"
+          />
         ) : file.status === "processing" ? (
           <BeingRead />
         ) : (
