@@ -230,6 +230,21 @@ describe("the search box on the Study page", () => {
   })
 })
 
+// H1: the upload box is last on the page, two screens down on a phone with his seven courses above it.
+describe("the Add a course button on the Study page", () => {
+  it("is at the top, beside the page's name, and jumps to the upload box on the same page", async () => {
+    await openStudy()
+    const add = screen.getByRole("link", { name: "Add a course" })
+    expect(add.getAttribute("href")).toBe("#add-a-course")
+    // A plain anchor: a Next link to a place on the page lands at the top instead (a-loading-page-eats-the-hash-jump).
+    expect(add.closest("header, div")!.contains(screen.getByRole("heading", { level: 1, name: "Study" }))).toBe(true)
+    expect(add.compareDocumentPosition(screen.getByRole("navigation", { name: "Study" }))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+    expect(document.getElementById("add-a-course")!.textContent).toContain("Drop a course folder or files here")
+  })
+})
+
 describe("the courses table", () => {
   it("says the same areas as the cards, General last", async () => {
     await openStudy()

@@ -1,4 +1,5 @@
 // components/admin/study/StudySwitch.tsx — the top of the four Study pages: its name, and the switch between them.
+import type { ReactNode } from "react"
 import Link from "next/link"
 import { Library, ListChecks, MessageCircleQuestionMark, Puzzle } from "lucide-react"
 import { DataTableBadge } from "@/components/ui/data-table"
@@ -20,17 +21,23 @@ export function StudySwitch({
   open,
   openGaps,
   children,
+  action,
 }: {
   open: (typeof PAGES)[number]["name"]
   /** How many questions are left to study. */
   openGaps: number
   children: string
+  /** A button beside the page's name, on the first screen of a phone too. */
+  action?: ReactNode
 }) {
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="font-heading text-xl font-semibold text-primary sm:text-2xl">Study</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{children}</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="font-heading text-xl font-semibold text-primary sm:text-2xl">Study</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{children}</p>
+        </div>
+        {action}
       </div>
       <nav aria-label="Study" className={SWITCH_FRAME}>
         {PAGES.map(({ name, href, icon: Icon }) => {

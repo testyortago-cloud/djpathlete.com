@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { Library } from "lucide-react"
+import { Library, Plus } from "lucide-react"
 import { requirePermission } from "@/lib/permissions/guard"
 import { resolveAdminTenant } from "@/lib/tenancy/resolve"
 import { listStudyCourses } from "@/lib/db/study-courses"
@@ -18,6 +18,7 @@ import { GoToPlace } from "@/components/admin/study/GoToPlace"
 import { HomeSearch } from "@/components/admin/study/SearchBox"
 import { StudySwitch } from "@/components/admin/study/StudySwitch"
 import { StudyUploader } from "@/components/admin/study/StudyUploader"
+import { Button } from "@/components/ui/button"
 import {
   DataTable,
   DataTableBadge,
@@ -68,7 +69,20 @@ export default async function AdminStudyPage() {
   return (
     <div className="space-y-6">
       <GoToPlace />
-      <StudySwitch open="Courses" openGaps={gaps.filter((g) => g.gap_status === "open").length}>
+      <StudySwitch
+        open="Courses"
+        openGaps={gaps.filter((g) => g.gap_status === "open").length}
+        action={
+          // A plain anchor, not a Link: a Next link to a place on the page lands at the top (audit H1: the box is
+          // last on the page, two screens down on a phone).
+          // h-11 md:h-9 is WriteUpPanel's TAP, written out: a constant from a client file is no string here.
+          <Button asChild className="h-11 md:h-9">
+            <a href="#add-a-course">
+              <Plus /> Add a course
+            </a>
+          </Button>
+        }
+      >
         Your courses in one place, summed up and easy to find.
       </StudySwitch>
 
