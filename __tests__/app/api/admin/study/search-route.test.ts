@@ -110,6 +110,8 @@ describe("POST /search", () => {
         { text: "wing", marked: true },
         { text: ".", marked: false },
       ],
+      // His second word is not in "The wing.", and the row says so.
+      missing: ["Zebulon"],
     })
     expect(await res.json()).toEqual({
       courses: [

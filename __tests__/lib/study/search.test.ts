@@ -4,7 +4,7 @@
 import { describe, it, expect } from "vitest"
 import type { StudyChunkMatch } from "@/lib/db/study-chunks"
 import type { StudySource } from "@/lib/db/study-outputs"
-import { excerpt, NEAR_ENOUGH, pickResults, toCourseResults } from "@/lib/study/search"
+import { excerpt, missingWords, NEAR_ENOUGH, pickResults, toCourseResults } from "@/lib/study/search"
 
 const FAR = NEAR_ENOUGH - 0.01
 const NEAR = NEAR_ENOUGH + 0.1
@@ -31,7 +31,8 @@ describe("which passages are shown", () => {
       passage("neither", { similarity: FAR }),
       passage("just near enough", { similarity: NEAR_ENOUGH }),
     ]
-    expect(pick(found)).toEqual(["near", "has it", "just near enough"])
+    // The one with his word first (S1), then the others in the order they were found in.
+    expect(pick(found)).toEqual(["has it", "near", "just near enough"])
     expect(pick(found, "elbow")).toEqual(["near", "just near enough"])
     expect(pick([found[2]])).toEqual([])
     expect(pickResults({ together: [], apart: [] }, "wing")).toEqual([])
@@ -140,6 +141,50 @@ describe("which passages are shown", () => {
       ["b-0", "b-1"],
       ["a-0", "a-1", "a-2"],
     ])
+  })
+})
+
+// S1: "zebra stripes" showed 3 places in 2 courses, each with only "stripes" in it, above any with both.
+describe("a passage with every word of his", () => {
+  const BOTH = "Zebra stripes on the slide."
+  const ONE = "Stripes on the slide."
+
+  it("comes first in its course, before the five-a-course limit can keep it out", () => {
+    const found = [...many("c", 6, { text: ONE }), passage("both", { text: BOTH, similarity: FAR })]
+    expect(pick(found, "zebra stripes")).toEqual(["both", "c-0", "c-1", "c-2", "c-3"])
+  })
+
+  it("is the one shown for its page, over one with fewer of his words found before it", () => {
+    const one = passage("one", { text: ONE, page_number: 1 })
+    const both = passage("both", { text: BOTH, page_number: 1 })
+    expect(pick([one, both], "zebra stripes")).toEqual(["both"])
+  })
+
+  it("puts its course first, whatever the order of the search over all", () => {
+    const partial = many("partial", 1, { text: ONE })
+    const whole = many("whole", 1, { text: BOTH, similarity: FAR })
+    const found = { together: [...partial, ...whole], apart: [partial, whole] }
+    expect(pickResults(found, "zebra stripes").map((own) => own[0].course_id)).toEqual(["whole", "partial"])
+  })
+
+  it("changes nothing when no passage has them all, or none of his words count", () => {
+    const found = [passage("near"), passage("one", { text: ONE, similarity: FAR })]
+    expect(pick(found, "zebra stripes")).toEqual(["near", "one"])
+    expect(pick([passage("a"), passage("b", { text: BOTH })], "the")).toEqual(["a", "b"])
+  })
+})
+
+describe("the words a result does not have", () => {
+  it("are his, as he typed them, once each, without the small ones", () => {
+    expect(missingWords("Stripes on the slide.", "The Zebra stripes zebra")).toEqual(["Zebra"])
+    expect(missingWords("A zebra in stripes.", "zebra stripes")).toEqual([])
+    // Found by meaning only: none of his words are in it.
+    expect(missingWords("The shoulder blade.", "shoudler")).toEqual(["shoudler"])
+    expect(missingWords("Anything.", "the")).toEqual([])
+  })
+
+  it("count a word with another ending as there, as the marking does", () => {
+    expect(missingWords("She wings it.", "wing")).toEqual([])
   })
 })
 
@@ -289,7 +334,7 @@ describe("what the browser gets", () => {
         results: [
           {
             ...{ id: "p2", label: "talk.mp4, 3:24", href: "/admin/study/courses/b/files/f2?t=204" },
-            ...{ pictureUrl: "/api/admin/study/passages/p2/picture", words },
+            ...{ pictureUrl: "/api/admin/study/passages/p2/picture", words, missing: [] },
           },
         ],
       },
@@ -299,7 +344,7 @@ describe("what the browser gets", () => {
         results: [
           {
             ...{ id: "p1", label: "neck.pdf, page 4", href: "/admin/study/courses/a/files/f1?page=4" },
-            ...{ pictureUrl: "/api/admin/study/passages/p1/picture", words },
+            ...{ pictureUrl: "/api/admin/study/passages/p1/picture", words, missing: [] },
           },
         ],
       },

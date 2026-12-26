@@ -21,7 +21,13 @@ const ABOUT = 240
 
 export type MarkedText = { text: string; marked: boolean }[]
 /** `id` is the passage's. */
-export type SearchResult = Omit<OverviewSource, "href"> & { id: string; href: string; words: MarkedText }
+/** `missing`: his words that are not in it, as he typed them (audit S1). */
+export type SearchResult = Omit<OverviewSource, "href"> & {
+  id: string
+  href: string
+  words: MarkedText
+  missing: string[]
+}
 export interface CourseResults {
   id: string
   title: string
@@ -81,6 +87,23 @@ const hitsIn = (text: string, his: ReadonlySet<string>): Hit[] =>
 /** How many different words of his are in them. */
 const different = (hits: Hit[]) => new Set(hits.map((h) => h.key)).size
 
+/** His words that count, each as he first typed it. */
+function typedWords(words: string): Map<string, string> {
+  const typed = new Map<string, string>()
+  for (const word of words.match(WORD) ?? []) {
+    const key = keyOf(word)
+    if (key !== null && !typed.has(key)) typed.set(key, word)
+  }
+  return typed
+}
+
+/** His words that are not in a text, as he typed them: "zebra stripes" in a passage about stripes is ["zebra"]. */
+export function missingWords(text: string, words: string): string[] {
+  const typed = typedWords(words)
+  const there = new Set(hitsIn(text, new Set(typed.keys())).map((h) => h.key))
+  return [...typed].filter(([key]) => !there.has(key)).map(([, word]) => word)
+}
+
 /** The page or the moment a passage is on. A part of a document has neither, so it is a place of its own. */
 const placeOf = ({ id, file_id, page_number, start_seconds }: StudyChunkMatch) =>
   page_number === null && start_seconds === null
@@ -100,6 +123,7 @@ export function pickResults({ together, apart }: FoundPassages, words: string): 
   // ponytail: every word counts the same, so a long phrase with one rare word that matters finds nothing when its page
   // is not near. Let a rare word weigh more if he misses things by it.
   const hasHalf = (text: string) => his.size > 0 && different(hitsIn(text, his)) >= his.size / 2
+  const hasAll = (p: StudyChunkMatch) => his.size > 0 && different(hitsIn(p.text, his)) === his.size
   // Written so that a passage whose similarity is missing counts as near.
   const matches = (p: StudyChunkMatch) => !(p.similarity < NEAR_ENOUGH) || hasHalf(p.text)
   const rank = (own: StudyChunkMatch[]) => {
@@ -107,14 +131,21 @@ export function pickResults({ together, apart }: FoundPassages, words: string): 
     return best < 0 ? together.length : best
   }
   const nearest = (own: StudyChunkMatch[]) => Math.max(...own.map((p) => p.similarity))
-  return (apart.length ? apart : [together])
-    .map((own) => {
-      const places = new Map<string, StudyChunkMatch>()
-      for (const p of own.filter(matches)) if (!places.has(placeOf(p))) places.set(placeOf(p), p)
-      return [...places.values()].slice(0, MOST_PER_COURSE)
-    })
-    .filter((own) => own.length > 0)
-    .sort((a, b) => rank(a) - rank(b) || nearest(b) - nearest(a))
+  return (
+    (apart.length ? apart : [together])
+      .map((own) => {
+        // Those with every word of his first (audit S1: "zebra stripes" showed only "stripes"), before one-a-place and
+        // the limit, so that neither keeps one out. Otherwise in the order they were found in.
+        const shown = own.filter(matches)
+        const places = new Map<string, StudyChunkMatch>()
+        for (const p of [...shown.filter(hasAll), ...shown.filter((p) => !hasAll(p))])
+          if (!places.has(placeOf(p))) places.set(placeOf(p), p)
+        return [...places.values()].slice(0, MOST_PER_COURSE)
+      })
+      .filter((own) => own.length > 0)
+      // A course's first passage has every word when any of its passages does.
+      .sort((a, b) => Number(hasAll(b[0])) - Number(hasAll(a[0])) || rank(a) - rank(b) || nearest(b) - nearest(a))
+  )
 }
 
 /**
@@ -164,7 +195,9 @@ export function toCourseResults(
     const results = own.flatMap((p) => {
       const { href, ...source } = toSource(sources.get(p.id))
       // Its file was deleted just now.
-      return href === null ? [] : [{ id: p.id, ...source, href, words: excerpt(p.text, words) }]
+      return href === null
+        ? []
+        : [{ id: p.id, ...source, href, words: excerpt(p.text, words), missing: missingWords(p.text, words) }]
     })
     return course && results.length > 0 ? [{ id: course.id, title: course.title, results }] : []
   })

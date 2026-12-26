@@ -138,7 +138,7 @@ export function SearchPanel() {
   )
 }
 
-function ResultRow({ result: { id, words, ...source } }: { result: SearchResult }) {
+function ResultRow({ result: { id, words, missing, ...source } }: { result: SearchResult }) {
   return (
     <li
       className="@container p-4 text-sm"
@@ -167,6 +167,10 @@ function ResultRow({ result: { id, words, ...source } }: { result: SearchResult 
               ),
             )}
           </p>
+          {/* Found by some of his words, or by meaning alone (audit S1). */}
+          {missing.length > 0 && (
+            <p className="mt-1 text-xs text-muted-foreground">Doesn&apos;t mention: {missing.join(", ")}</p>
+          )}
         </div>
       </div>
     </li>

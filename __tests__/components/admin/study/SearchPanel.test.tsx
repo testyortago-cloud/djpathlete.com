@@ -20,6 +20,7 @@ const result = (id: string, over: Partial<SearchResult> = {}): SearchResult => (
     { text: "Winging", marked: true },
     { text: " <b>blade</b>", marked: false },
   ],
+  missing: [],
   ...over,
 })
 const course = (id: string, title: string, ...results: SearchResult[]): CourseResults => ({ id, title, results })
@@ -178,6 +179,15 @@ describe("the search page", () => {
     expect(screen.getByRole("listitem").textContent).toBe("neck.pdf, page 4…a Winging <b>blade</b>")
     expect([...document.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["Winging"])
     expect(document.querySelector("b")).toBeNull()
+  })
+
+  // S1: "zebra stripes" showed results with only "stripes" in them, and nothing said so.
+  it("says under a result which of his words are not in it, and nothing under one that has them all", async () => {
+    arrive("zebra stripes")
+    await answer([course("c1", "Neck basics", result("4", { missing: ["zebra"] }), result("9"))])
+    const [some, all] = screen.getAllByRole("listitem")
+    expect(within(some).getByText("Doesn't mention: zebra")).toBeTruthy()
+    expect(all.textContent).not.toContain("Doesn't mention")
   })
 
   it.each([
