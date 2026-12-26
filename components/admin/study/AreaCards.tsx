@@ -33,7 +33,7 @@ export function AreaCards({ areas }: { areas: StudyArea[] }) {
             <li key={code} className={cn(code === GENERAL && "max-sm:col-span-2")}>
               <Link
                 href={`/admin/study/areas/${code}`}
-                className="flex h-full flex-col items-start gap-1 rounded-xl border border-border bg-white p-4 text-sm shadow-sm transition-colors hover:border-primary hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className="flex h-full flex-col items-start gap-1 rounded-xl border border-border bg-white p-4 text-sm shadow-sm max-sm:px-3 transition-colors hover:border-primary hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <p className="text-base font-semibold text-primary">{topicAreaLabel(own.area)}</p>
                 {there.length > 0 && (
@@ -47,7 +47,10 @@ export function AreaCards({ areas }: { areas: StudyArea[] }) {
                   </p>
                 )}
                 {own.toStudy > 0 && (
-                  <DataTableBadge tone="info">{count(own.toStudy, "question")} to study</DataTableBadge>
+                  // On one line on most phones. On a narrow one it takes two, for which a pill is too round.
+                  <DataTableBadge tone="info" className="max-sm:rounded-lg max-sm:px-1.5">
+                    {count(own.toStudy, "question")} to study
+                  </DataTableBadge>
                 )}
               </Link>
             </li>
