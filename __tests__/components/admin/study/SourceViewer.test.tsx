@@ -58,7 +58,13 @@ describe("SourceViewer", () => {
   it("puts the PDF's broken lines back together, and leaves the lines of a page read from its picture", () => {
     const text = "•\nMedial border of \nscapula\n(especially inferiorly)"
     const labels = "Ilium\nlacunar ligament\npubis"
-    const data = { ...pdf, pages: [{ ...pdf.pages[0], text }, { ...pdf.pages[1], text: labels }] }
+    const data = {
+      ...pdf,
+      pages: [
+        { ...pdf.pages[0], text },
+        { ...pdf.pages[1], text: labels },
+      ],
+    }
     render(<SourceViewer courseId={C} file={file} fileName="Shoulder.pdf" data={data} initialPage={null} />)
     const words = (name: string) => screen.getByRole("region", { name }).querySelector("img + div")!.textContent
     expect(words("Page 1 of 2")).toBe("• Medial border of scapula (especially inferiorly)")
