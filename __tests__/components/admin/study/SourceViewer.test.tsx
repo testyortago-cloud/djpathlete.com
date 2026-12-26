@@ -55,6 +55,16 @@ describe("SourceViewer", () => {
     expect(scrolled).toEqual([])
   })
 
+  it("puts the PDF's broken lines back together, and leaves the lines of a page read from its picture", () => {
+    const text = "•\nMedial border of \nscapula\n(especially inferiorly)"
+    const labels = "Ilium\nlacunar ligament\npubis"
+    const data = { ...pdf, pages: [{ ...pdf.pages[0], text }, { ...pdf.pages[1], text: labels }] }
+    render(<SourceViewer courseId={C} file={file} fileName="Shoulder.pdf" data={data} initialPage={null} />)
+    const words = (name: string) => screen.getByRole("region", { name }).querySelector("img + div")!.textContent
+    expect(words("Page 1 of 2")).toBe("• Medial border of scapula (especially inferiorly)")
+    expect(words("Page 2 of 2")).toBe(labels)
+  })
+
   it("opens at ?page=N", () => {
     render(<SourceViewer courseId={C} file={file} fileName="Shoulder.pdf" data={pdf} initialPage={2} />)
     expect(scrolled).toEqual(["page-2"])

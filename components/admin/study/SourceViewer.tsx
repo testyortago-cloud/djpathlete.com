@@ -13,6 +13,7 @@ import { useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
 import type { StudyFileStatus } from "@/lib/db/study-files"
 import type { StudyFilePages, StudySegment } from "@/lib/study/file-pages"
 import { formatLoomTime, loomAtUrl } from "@/lib/study/loom"
+import { joinPageLines } from "@/lib/study/page-lines"
 import type { StudyFileKind } from "@/lib/validators/study"
 
 const pageId = (n: number) => `page-${n}`
@@ -233,7 +234,10 @@ export function SourceViewer({
               <div />
             )}
             <div className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
-              {p.text || <span className="text-muted-foreground">No words on this page.</span>}
+              {/* The lines of a page read from its picture are the reader's own, one label to a line. */}
+              {(p.readBy === "text" ? joinPageLines(p.text) : p.text) || (
+                <span className="text-muted-foreground">No words on this page.</span>
+              )}
             </div>
           </div>
         </section>
