@@ -275,6 +275,15 @@ describe("CourseStructure", () => {
     expect(refresh).toHaveBeenCalled()
   })
 
+  // With no module left the list under it is called "Files".
+  it("deleting the only module does not name a list that will not be there", async () => {
+    render(<CourseStructure courseId={C} modules={[modules[0]]} lessons={[]} files={files.slice(0, 1)} />)
+    fireEvent.click(screen.getByRole("button", { name: "Delete Week 1" }))
+    const dialog = await screen.findByRole("alertdialog")
+    expect(dialog.textContent).toContain("This deletes the module and its lessons. Its files stay in the course.")
+    expect(dialog.textContent).not.toContain("Not in a module")
+  })
+
   it("deleting a lesson keeps its files in the module, and refreshes the page", async () => {
     const calls = stubFetch(() => new Response(null, { status: 204 }))
     render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)

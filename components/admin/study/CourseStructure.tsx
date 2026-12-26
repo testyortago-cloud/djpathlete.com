@@ -261,7 +261,7 @@ export function CourseStructure({
                       <ConfirmDelete
                         name={m.title}
                         title="Delete this module?"
-                        description="This deletes the module and its lessons. Files in it move to 'Not in a module'."
+                        description={`This deletes the module and its lessons. ${modules.length > 1 ? "Files in it move to 'Not in a module'." : "Its files stay in the course."}`}
                         onConfirm={() => deleteModule(m.id)}
                       />
                     </div>
