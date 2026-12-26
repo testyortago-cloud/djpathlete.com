@@ -45,9 +45,11 @@ type Task = {
 }
 type Ids = { courseId: string; moduleId?: string }
 
-/** One cut-off line on a computer; on a phone the whole name, beside the icon (1rem and a 0.75rem gap). */
-export const FILE_NAME =
-  "min-w-0 flex-1 truncate max-sm:basis-[calc(100%-1.75rem)] max-sm:whitespace-normal max-sm:wrap-anywhere"
+/**
+ * The whole name, wrapped, at every width: cut to one line, a long Loom name lost its end and hovering showed nothing
+ * more (audit L4). On a phone it takes the line beside the icon (1rem and a 0.75rem gap).
+ */
+export const FILE_NAME = "min-w-0 flex-1 wrap-anywhere max-sm:basis-[calc(100%-1.75rem)]"
 
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`

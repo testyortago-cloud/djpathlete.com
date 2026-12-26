@@ -246,7 +246,9 @@ describe("StudyUploader", () => {
     fireEvent.click(uploadButton())
     const name = await screen.findByText("b.pdf")
     expect(name.className).toContain("max-sm:basis-[calc(100%-1.75rem)]")
-    expect(name.className).toContain("max-sm:whitespace-normal")
+    // Wrapped at every width now (L4), so no phone-only undoing of a cut-off line is needed.
+    expect(name.className.split(" ")).toContain("wrap-anywhere")
+    expect(name.className.split(" ")).not.toContain("truncate")
     expect(name.closest("li")!.className).toContain("max-sm:flex-wrap")
   })
 

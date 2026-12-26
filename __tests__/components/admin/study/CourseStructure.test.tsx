@@ -164,6 +164,18 @@ describe("CourseStructure", () => {
     expect(screen.queryByRole("link", { name: "loose.pdf" })).toBeNull()
   })
 
+  // L4: on a computer a long Loom name was cut off, and hovering it showed nothing more. jsdom lays nothing out, so
+  // this checks the classes: wrapped, never cut to one line, for a ready file's link and a plain name alike.
+  it("a file's whole name shows: it wraps, it is never cut off", () => {
+    stubFetch(() => undefined)
+    render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)
+    for (const name of [screen.getByRole("link", { name: "intro.pdf" }), screen.getByText("loose.pdf")]) {
+      const classes = name.className.split(" ")
+      expect(classes).toContain("wrap-anywhere")
+      expect(classes).not.toContain("truncate")
+    }
+  })
+
   it("Move to… sends the chosen module and lesson", async () => {
     const calls = stubFetch(() => undefined)
     render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)
