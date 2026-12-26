@@ -10,7 +10,7 @@ import { rateLimit } from "@/lib/shop/rate-limit"
 import { findPassages } from "@/lib/study/ask"
 import { AI_BALANCE_EMPTY, isPaymentRequired } from "@/lib/study/failure-reason"
 import { parseBody, studyGate } from "@/lib/study/route-guard"
-import { pickResults, toCourseResults, type SearchAnswer } from "@/lib/study/search"
+import { pickResults, toCourseResults, withBothForms, type SearchAnswer } from "@/lib/study/search"
 import { studySearchSchema } from "@/lib/validators/study"
 
 /** The embedding at its slowest, and 15 s to search; a test holds them together. */
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     if (!ready.length) return NextResponse.json({ error: NOTHING_READ }, { status: 409 })
 
     const embedding = await embedText(words)
-    const found = await findPassages(businessId, embedding, { question: words, body_areas: [] }, ready)
+    const found = await findPassages(businessId, embedding, { question: withBothForms(words), body_areas: [] }, ready)
     const picked = pickResults(found, words)
     const sources = await resolveStudySources(
       businessId,

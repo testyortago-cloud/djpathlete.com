@@ -61,6 +61,10 @@ describe("which passages are shown", () => {
     ["speeding", "Top speed"],
     ["where is the (wing)", "on-the-wing"],
     ["90 degrees", "Above 90 of them"],
+    ["scapula", "Scapular tilt"],
+    ["scapulae", "Scapular tilt"],
+    ["scapular", "The scapula tilts"],
+    ["scapular", "Both scapulae tilt"],
   ])("a search for %j finds %j by its words", (words, text) => {
     expect(pick([passage("p", { similarity: FAR, text })], words)).toEqual(["p"])
   })
@@ -68,6 +72,7 @@ describe("which passages are shown", () => {
   it.each([
     ["only in a longer word", "cap", "The scapula and the capsule"],
     ["only in a shorter word", "capsule", "A cap"],
+    ["only in a word that begins with it", "scapula", "Scapulothoracic rhythm"],
     ["only small words", "how does it do that when the arm is up", "This is how the ball does that when it is not up"],
     ["only the how many of a question", "how many sets, how much rest", "Many rooms. Much of it is old."],
     ["only the s or the t after an apostrophe", "Murphy's", "It’s the T1's"],
@@ -216,7 +221,7 @@ describe("the words of a result", () => {
 
   it("are all of a short text, on one line, with his words marked", () => {
     expect(read("Scapular winging\n\n• The WING lifts,\n  wings-first", "wings of the scapula")).toBe(
-      "Scapular [winging] • The [WING] lifts, [wings]-first",
+      "[Scapular] [winging] • The [WING] lifts, [wings]-first",
     )
   })
 

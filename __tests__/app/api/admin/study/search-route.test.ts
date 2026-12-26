@@ -130,6 +130,29 @@ describe("POST /search", () => {
     )
   })
 
+  // The database's own word search keeps the two apart, so a big course would lose the passages with the other one.
+  it.each([
+    ["Serratus scapula", "Serratus or scapula or scapular"],
+    ["Scapular tilt", "scapula or scapular or tilt"],
+    ["scapulothoracic", "scapulothoracic"],
+  ])("a search for %j asks the database for %j, and for what he means as he typed it", async (words, query) => {
+    await search({ words })
+    expect(matchMock.mock.calls.map(([, o]) => o.query)).toEqual([query, query, query])
+    expect(embedMock).toHaveBeenCalledWith(words)
+  })
+
+  it("does not say that a page about the scapula lacks it when the page says scapular", async () => {
+    matchMock.mockResolvedValue([passage(ID, COURSE, { text: "Scapular tilt." })])
+    const { courses } = await (await search({ words: "scapula" })).json()
+    expect(courses[0].results[0]).toMatchObject({
+      words: [
+        { text: "Scapular", marked: true },
+        { text: " tilt.", marked: false },
+      ],
+      missing: [],
+    })
+  })
+
   it("has nothing of another business", async () => {
     resolveTenantMock.mockResolvedValue({ businessId: OTHER_BIZ, choices: [], isOperator: false })
     expect(await (await search()).json()).toEqual({ courses: [], unreadFiles: 0 })
