@@ -53,19 +53,51 @@ describe("toTopicViews", () => {
   })
 })
 
+// T3: under "Courses" a topic he added himself said "You added this", which is no course.
 it.each([
-  [["A"], false, "A"],
-  [["A", "B"], false, "A, B"],
-  [["A", "B", "C", "D"], false, "A, B and 2 more"],
-  [[], true, "You added this"],
-  [[], false, "Its course was deleted"],
-])("%j is %s", (names, typed, line) => {
-  expect(coursesLine({ courses: names, typed })).toBe(line)
+  [["A"], false, "none", "A"],
+  [["A", "B"], false, "none", "A, B"],
+  [["A", "B", "C", "D"], false, "none", "A, B and 2 more"],
+  [["A"], true, "ready", "A"],
+  [[], false, "none", "Its course was deleted"],
+  [[], false, "uncovered", "Its course was deleted"],
+  [[], true, "ready", "Its course was deleted"],
+  [[], true, "uncovered", "No course covers it yet"],
+  // Nobody has looked in the courses for it, so it is not said that none covers it.
+  [[], true, "none", "Shown when its page is written"],
+  [[], true, "writing", "Shown when its page is written"],
+  [[], true, "failed", "Shown when its page is written"],
+] as const)("the courses %j, typed %s, with a page that is %s: %s", (names, typed, page, line) => {
+  expect(coursesLine({ courses: [...names], typed, page })).toBe(line)
+})
+
+it("has the courses its page draws on too, once each and in the order of the courses, and none that was deleted", () => {
+  const page = (topic_id: string, ...ids: string[]) =>
+    ({
+      ...{ topic_id, status: "ready" },
+      content: { covered: ids.length > 0, courses: ids.map((course_id) => ({ course_id, title: "Then" })) },
+    }) as unknown as StudyTopicPage
+  const views = toTopicViews(
+    [
+      topic("a typed", { course_ids: [], status: "kept" }),
+      topic("b typed, found nothing", { course_ids: [], status: "kept" }),
+      topic("c found in one", { status: "kept", course_ids: ["c2"] }),
+    ],
+    courses,
+    [page("a typed", "gone", "c2"), page("b typed, found nothing"), page("c found in one", "c2", "c1")],
+    null,
+  )
+  expect(views.map((v) => [v.courses, v.typed])).toEqual([
+    [["Hip rehab"], true],
+    [[], true],
+    [["Shoulder rehab", "Hip rehab"], false],
+  ])
 })
 
 describe("how each page stands", () => {
   const content = {
     covered: true,
+    courses: [{ course_id: "c1", title: "Shoulder rehab" }],
     read_at: "2026-12-18T10:00:00Z",
     sections: {
       summary: [{ text: "A.", cites: ["p1"], course_ids: ["c1"] }],

@@ -92,7 +92,7 @@ const MINE: Library = {
     // Written the day before its files were read.
     {
       ...{ topic_id: "t4", status: "ready" },
-      content: { covered: true, sections: { differ: [] }, read_at: "2026-12-17T09:00:00+00:00" },
+      content: { covered: true, courses: [], sections: { differ: [] }, read_at: "2026-12-17T09:00:00+00:00" },
     },
   ],
   gaps: [
@@ -152,11 +152,11 @@ describe("the cards on the Study page", () => {
   it("are nine, the areas in their order and then General, each with what is there", async () => {
     await openStudy()
     expect(cards().map((c) => c.href)).toEqual(SLUGS.map((s) => `/admin/study/areas/${s}`))
-    expect(card("knee")).toEqual(["Knee", "2 courses · 2 topics", "2 to study"])
+    expect(card("knee")).toEqual(["Knee", "2 courses · 2 topics", "2 questions to study"])
     expect(card("ankle")).toEqual(["Ankle and foot", "1 course"])
-    expect(card("hip")).toEqual(["Hip and groin", "1 to study"])
+    expect(card("hip")).toEqual(["Hip and groin", "1 question to study"])
     expect(card("neck")).toEqual(["Neck and upper back", "1 course"])
-    expect(card("general")).toEqual(["General", "1 course · 1 topic", "1 to study"])
+    expect(card("general")).toEqual(["General", "1 course · 1 topic", "1 question to study"])
     expect(card("shoulder")).toEqual(["Shoulder", "Nothing yet"])
   })
 
@@ -190,7 +190,7 @@ describe("the cards on the Study page", () => {
   it("are there when there is only a question", async () => {
     fill({ gaps: [MINE.gaps[0]] })
     await openStudy()
-    expect(card("knee")).toEqual(["Knee", "1 to study"])
+    expect(card("knee")).toEqual(["Knee", "1 question to study"])
   })
 
   it("has a number that is the length of the list behind it, for every area", async () => {
@@ -206,7 +206,7 @@ describe("the cards on the Study page", () => {
         slug,
         number(slug, "course"),
         number(slug, "topic"),
-        number(slug, "to study"),
+        number(slug, "questions? to study"),
       ])
       cleanup()
     }

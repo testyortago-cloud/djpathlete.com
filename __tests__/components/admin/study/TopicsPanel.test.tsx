@@ -89,6 +89,18 @@ describe("the list", () => {
   })
 })
 
+// T3
+it("says by the name that he added it, and under Courses only what is about courses", () => {
+  show([KEPT, TYPED, { ...TYPED, id: "t4", title: "Found", page: "ready", courses: ["Neck basics"] }])
+  const cells = (name: string) =>
+    [...screen.getByRole("link", { name }).closest("tr")!.querySelectorAll("td")].slice(0, 2).map((c) => c.textContent)
+  // On a phone the courses are under the name, so the first cell has them as well.
+  const [soon, found] = ["Shown when its page is written", "Neck basics"]
+  expect(cells("Loading plan")).toEqual(["Loading planKeptNot written yetShoulder rehab", "Shoulder rehab"])
+  expect(cells("My topic")).toEqual([`My topicKeptAdded by youNot written yet${soon}`, soon])
+  expect(cells("Found")).toEqual([`FoundKeptAdded by youPage ready${found}`, found])
+})
+
 describe("how each page stands", () => {
   it("every topic opens its page, and only a kept one says how that stands", () => {
     const kept = (id: string, over: Partial<TopicView>) => ({ ...KEPT, id, title: id, ...over })

@@ -46,7 +46,9 @@ export function AreaCards({ areas }: { areas: StudyArea[] }) {
                     ))}
                   </p>
                 )}
-                {own.toStudy > 0 && <DataTableBadge tone="info">{own.toStudy} to study</DataTableBadge>}
+                {own.toStudy > 0 && (
+                  <DataTableBadge tone="info">{count(own.toStudy, "question")} to study</DataTableBadge>
+                )}
               </Link>
             </li>
           )

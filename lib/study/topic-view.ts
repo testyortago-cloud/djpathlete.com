@@ -17,7 +17,7 @@ export interface TopicView {
   kept: boolean
   /** Typed by the coach, not found in a course. */
   typed: boolean
-  /** The courses it was found in that are still here. */
+  /** The courses that cover it and are still here: those it was found in, and those its page draws on. */
   courses: string[]
   page: TopicPageState
   /** The files have changed since its page was made. */
@@ -59,7 +59,9 @@ export function toTopicViews(
       area: t.body_area,
       kept: t.status === "kept",
       typed: t.course_ids.length === 0,
-      courses: courses.filter((c) => t.course_ids.includes(c.id)).map((c) => c.title),
+      courses: courses
+        .filter(({ id }) => t.course_ids.includes(id) || page?.content?.courses.some((c) => c.course_id === id))
+        .map((c) => c.title),
       page: pageState(page),
       outOfDate:
         !!library && !!page?.content && !isWriting(page) && isTopicOutOfDate(t.body_area, page.content, library),
@@ -72,9 +74,12 @@ export function toTopicViews(
     )
 }
 
-export function coursesLine({ courses, typed }: Pick<TopicView, "courses" | "typed">): string {
-  if (typed) return "You added this"
-  if (!courses.length) return "Its course was deleted"
+export function coursesLine({ courses, typed, page }: Pick<TopicView, "courses" | "typed" | "page">): string {
+  if (!courses.length) {
+    // One he added himself is looked for in the courses only when its page is written.
+    if (typed && page === "uncovered") return "No course covers it yet"
+    return typed && page !== "ready" ? "Shown when its page is written" : "Its course was deleted"
+  }
   const more = courses.length - 2
   return courses.slice(0, 2).join(", ") + (more > 0 ? ` and ${more} more` : "")
 }

@@ -28,11 +28,12 @@ const Badge = ({ says, tone, note }: Says & { note?: string }) => (
 
 const OUT_OF_DATE = "Your courses changed since this page was made. Open it and press Make again."
 
-export function TopicBadges({ topic: { kept, page, outOfDate } }: { topic: TopicView }) {
+export function TopicBadges({ topic: { kept, typed, page, outOfDate } }: { topic: TopicView }) {
   if (!kept) return <Badge says="Suggested" tone="info" />
   return (
     <>
       <Badge says="Kept" tone="success" />
+      {typed && <Badge says="Added by you" tone="neutral" />}
       <Badge {...PAGE_STATES[page]} />
       {outOfDate && <Badge says="Out of date" tone="warning" note={OUT_OF_DATE} />}
     </>
