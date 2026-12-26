@@ -676,11 +676,12 @@ describe("recent questions", () => {
     expect(screen.getByText("No questions yet. Each one you ask is kept here with its answer.")).toBeTruthy()
   })
 
-  it("shows a question of 500 characters whole when it is open", () => {
+  // A1: on a phone a long question stopped after 2 lines. It is cut to 2 lines only from md, where the row is wide.
+  it("shows a question of 500 characters whole on a phone, cut to 2 lines from md until it is opened", () => {
     const long = "Why ".repeat(125)
     show([before("a", { question: long })])
     const words = screen.getByText(long.trim())
-    expect(words.className).toContain("line-clamp-2")
+    expect(words.className.split(" ")).toEqual(["md:line-clamp-2"])
     fireEvent.click(words.closest("button")!)
     expect(words.className).not.toContain("line-clamp")
   })

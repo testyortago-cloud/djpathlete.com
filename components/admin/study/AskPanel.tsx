@@ -395,7 +395,8 @@ function RecentRow({ asked, off, onAskAgain }: { asked: RecentQuestion; off: boo
               className={cn("size-4 shrink-0 transition-transform", open && "rotate-90")}
               aria-hidden="true"
             />
-            <span className={cn(!open && "line-clamp-2")}>{asked.question}</span>
+            {/* Whole on a phone: there it is the only thing on its line (audit A1). */}
+            <span className={cn(!open && "md:line-clamp-2")}>{asked.question}</span>
           </button>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-xs text-muted-foreground">
             <OnlyIn parts={asked.askedOf} />
