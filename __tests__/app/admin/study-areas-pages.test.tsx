@@ -178,7 +178,7 @@ describe("the cards on the Study page", () => {
     expect(screen.queryByText("Start from a body area")).toBeNull()
     expect(screen.queryByText("All courses")).toBeNull()
     expect(
-      screen.getByText("No courses yet. Add your first course below, then open it and press Read files."),
+      screen.getByText("No courses yet. Add your first course below. Study reads its files once they are uploaded."),
     ).toBeTruthy()
     expect(screen.getByRole("heading", { name: "Add a course" })).toBeTruthy()
   })

@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils"
 
 const AT_A_TIME = 3
 const NOT_CONFIRMED = "Your file is uploaded, but we couldn't finish adding it. Press Try again."
+const READ_NOT_STARTED = "Your files are added, but reading didn't start. Open the course and press Read files."
 /** Answers to a confirm that are about the file itself: it is too big, gone, or never arrived. */
 const REFUSED = [400, 404, 409]
 const LOOM_PATH = /^Loom link (\d+)\.webloc$/
@@ -352,7 +353,7 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
         }
       }),
     )
-    for (const [ci, n] of done) toast.success(`${plural(n, "file")} added to ${courseTitles.current[ci]}`)
+    for (const [ci, n] of done) await added(ci, n)
     setRunning(false)
     void refreshAfter(router)
   }
@@ -360,9 +361,26 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
   async function retry(key: string) {
     const t = tasks.current.get(key)!
     setRunning(true)
-    if (await runTask(t)) toast.success(`1 file added to ${courseTitles.current[t.course]}`)
+    if (await runTask(t)) await added(t.course, 1)
     setRunning(false)
     void refreshAfter(router)
+  }
+
+  /**
+   * Starts reading the course's files, as its Read files button does, and says how many went up. Reading never had a
+   * price box: it costs about $0.0001 a page (audit H2). The route sends no Loom without a transcript, so a course of
+   * Looms starts nothing, and the toast says nothing about reading.
+   */
+  async function added(ci: number, n: number) {
+    let reading = 0
+    try {
+      const id = await memo.current.get(`c${ci}`)!
+      reading = (await api<{ queued: number }>(`${BASE}/courses/${id}/process`, "POST")).queued
+    } catch {
+      toast.error(READ_NOT_STARTED)
+    }
+    const being = reading ? `. Study is reading ${reading === 1 ? "it" : "them"} now.` : ""
+    toast.success(`${plural(n, "file")} added to ${courseTitles.current[ci]}${being}`)
   }
 
   function startOver() {

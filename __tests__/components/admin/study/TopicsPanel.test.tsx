@@ -79,7 +79,7 @@ describe("the list", () => {
     expect(button).toHaveProperty("disabled", true)
     // He may have no course at all yet.
     expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toBe(
-      "Topics are suggested from your files, and none have been read yet. On the Courses tab, add or open a course, then press Read files.",
+      "Topics are suggested from your files, and none have been read yet. On the Courses tab, open a course to see how its files are doing.",
     )
   })
 

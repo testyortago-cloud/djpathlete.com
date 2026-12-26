@@ -203,7 +203,7 @@ describe("the box", () => {
       .getAttribute("aria-describedby")!
       .split(" ")
       .map((id) => document.getElementById(id)!.textContent)
-    expect(why[0]).toContain("none have been read yet. Open a course and press Read files.")
+    expect(why[0]).toContain("none have been read yet. Open a course to see how its files are doing.")
     fireEvent.click(button("Question a"))
     expect(button("Ask again").disabled).toBe(true)
   })

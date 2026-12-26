@@ -14,7 +14,10 @@ vi.mock("@/lib/study/video-upload", () => ({
   retryWhileDown: (fn: () => unknown) => fn(), // its waiting has its own tests
 }))
 const toastSuccess = vi.fn()
-vi.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => toastSuccess(...a), error: vi.fn() } }))
+const toastError = vi.fn()
+vi.mock("sonner", () => ({
+  toast: { success: (...a: unknown[]) => toastSuccess(...a), error: (...a: unknown[]) => toastError(...a) },
+}))
 const refresh = vi.fn()
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }))
 
@@ -28,7 +31,16 @@ function file(path: string, bytes = 10) {
 }
 
 // Answers every study route the way the real one does and records "METHOD url" in order.
-function stubFetch(opts: { failUploadUrlFor?: string; confirmStatus?: number; resumable?: boolean } = {}) {
+// `read` is what "Read files" (POST courses/[id]/process) answers. By default it sends nothing, as for a course of
+// Looms with no transcript, so the toast is only "N files added".
+function stubFetch(
+  opts: {
+    failUploadUrlFor?: string
+    confirmStatus?: number
+    resumable?: boolean
+    read?: { queued: number } | { status: number }
+  } = {},
+) {
   const calls: string[] = []
   const bodies: Record<string, unknown>[] = []
   let n = 0
@@ -46,6 +58,12 @@ function stubFetch(opts: { failUploadUrlFor?: string; confirmStatus?: number; re
       if (url === "/api/admin/study/courses") return json({ course: { id: "c1" } }, 201)
       if (url === "/api/admin/study/courses/c1") return json({ course: { id: "c1" } })
       if (url === "/api/admin/study/courses/c9") return json({ course: { id: "c9" } })
+      if (/^\/api\/admin\/study\/courses\/c[19]\/process$/.test(url)) {
+        const read = opts.read ?? { queued: 0 }
+        return "status" in read
+          ? json({ error: "We couldn't start reading this file. Press Try again." }, read.status)
+          : json({ queued: read.queued, failed: 0 })
+      }
       if (/^\/api\/admin\/study\/courses\/c[19]\/modules$/.test(url)) return json({ module: { id: `m${n}` } }, 201)
       if (url === "/api/admin/study/files/upload-url") {
         if (opts.failUploadUrlFor && body.filename === opts.failUploadUrlFor)
@@ -128,6 +146,8 @@ describe("StudyUploader", () => {
       "POST /api/admin/study/courses/c1/modules",
       "POST /api/admin/study/files/upload-url",
       expect.stringMatching(/^PATCH \/api\/admin\/study\/files\/f\d+$/),
+      // Read files, as the course page's button would: once the file is in (H2).
+      "POST /api/admin/study/courses/c1/process",
     ])
     expect(calls.some((c) => c.includes("/lessons"))).toBe(false)
     const sent = calls.bodies.find((b) => b.url === "/api/admin/study/files/upload-url")!
@@ -135,6 +155,73 @@ describe("StudyUploader", () => {
     expect(sent).not.toHaveProperty("lesson_id")
     expect(uploadToSignedUrl).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+  })
+
+  // H2: nothing was read until he opened the course and pressed Read files. Reading never had a price box.
+  describe("reading starts when the files are in", () => {
+    const upload = async (files: File[], props: { courseId?: string } = {}) => {
+      render(<StudyUploader {...props} />)
+      pick(files, props.courseId ? "Files to add" : "Folder to add")
+      await screen.findByText(/files?$/)
+      tick()
+      await waitFor(() => expect((uploadButton() as HTMLButtonElement).disabled).toBe(false))
+      fireEvent.click(uploadButton())
+    }
+    const reads = (calls: string[]) => calls.filter((c) => c.endsWith("/process"))
+
+    it("once for the course, after its last file, and the toast says it is being read", async () => {
+      const calls = stubFetch({ read: { queued: 2 } })
+      await upload([file("Course/Week 1/a.pdf"), file("Course/Week 1/b.pdf")])
+      await waitFor(() =>
+        expect(toastSuccess).toHaveBeenCalledWith("2 files added to Course. Study is reading them now."),
+      )
+      expect(reads(calls)).toEqual(["POST /api/admin/study/courses/c1/process"])
+      expect(calls.at(-1)).toBe("POST /api/admin/study/courses/c1/process")
+      expect(toastError).not.toHaveBeenCalled()
+    })
+
+    it("says it for one file too", async () => {
+      stubFetch({ read: { queued: 1 } })
+      await upload([file("Course/Week 1/a.pdf")])
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("1 file added to Course. Study is reading it now."))
+    })
+
+    it("of the course it was added to, when there is one", async () => {
+      const calls = stubFetch({ read: { queued: 1 } })
+      await upload([file("a.pdf")], { courseId: "c9" })
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalled())
+      expect(reads(calls)).toEqual(["POST /api/admin/study/courses/c9/process"])
+    })
+
+    it("not for a course none of whose files went up", async () => {
+      const calls = stubFetch({ failUploadUrlFor: "a.pdf", read: { queued: 1 } })
+      await upload([file("Course/Week 1/a.pdf")])
+      await screen.findByRole("button", { name: "Try again" })
+      expect(reads(calls)).toEqual([])
+    })
+
+    it("when it cannot start, the files stay added and he is told to press Read files", async () => {
+      stubFetch({ read: { status: 502 } })
+      await upload([file("Course/Week 1/a.pdf")])
+      await waitFor(() =>
+        expect(toastError).toHaveBeenCalledWith(
+          "Your files are added, but reading didn't start. Open the course and press Read files.",
+        ),
+      )
+      expect(toastSuccess).toHaveBeenCalledWith("1 file added to Course")
+      expect(screen.getByText("Done")).toBeTruthy()
+    })
+
+    it("after a file that failed goes up on Try again", async () => {
+      const calls = stubFetch({ failUploadUrlFor: "a.pdf", read: { queued: 1 } })
+      await upload([file("Course/Week 1/a.pdf")])
+      const again = await screen.findByRole("button", { name: "Try again" })
+      const retried = stubFetch({ read: { queued: 1 } })
+      fireEvent.click(again)
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("1 file added to Course. Study is reading it now."))
+      expect(reads(calls)).toEqual([])
+      expect(reads(retried)).toEqual(["POST /api/admin/study/courses/c1/process"])
+    })
   })
 
   it("asks before the tab is closed while a file is uploading, and not once it is done", async () => {
@@ -295,7 +382,11 @@ describe("StudyUploader", () => {
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("1 file added to Course"))
     expect(uploadResumable.mock.calls[0][0]).toBe("https://signed")
     expect(uploadToSignedUrl).not.toHaveBeenCalled()
-    expect(calls.at(-1)).toMatch(/^PATCH \/api\/admin\/study\/files\/f\d+$/)
+    // Then Read files, once it is in (H2).
+    expect(calls.slice(-2)).toEqual([
+      expect.stringMatching(/^PATCH \/api\/admin\/study\/files\/f\d+$/),
+      "POST /api/admin/study/courses/c1/process",
+    ])
   })
 
   describe("a big file that is in, when the confirm fails", () => {
@@ -325,7 +416,8 @@ describe("StudyUploader", () => {
       opts.confirmStatus = undefined // the server is back
       fireEvent.click(screen.getByRole("button", { name: "Try again" }))
       await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("1 file added to Course"))
-      expect(calls.slice(before)).toEqual([confirmed]) // the same file, nothing sent again
+      // The same file, nothing sent again; then Read files, now that it is in (H2).
+      expect(calls.slice(before)).toEqual([confirmed, "POST /api/admin/study/courses/c1/process"])
       expect(uploadResumable).toHaveBeenCalledTimes(1)
     })
 

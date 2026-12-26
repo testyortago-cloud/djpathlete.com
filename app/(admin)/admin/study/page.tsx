@@ -149,7 +149,7 @@ export default async function AdminStudyPage() {
             })}
             {courses.length === 0 && (
               <DataTableEmpty colSpan={5}>
-                No courses yet. Add your first course below, then open it and press Read files.
+                No courses yet. Add your first course below. Study reads its files once they are uploaded.
               </DataTableEmpty>
             )}
           </tbody>
@@ -164,7 +164,7 @@ export default async function AdminStudyPage() {
           </h2>
           <p className="mt-1 max-w-xl text-sm text-muted-foreground">
             Upload a course&apos;s PDFs, documents, pictures and videos. A folder becomes a course, and each folder
-            inside it becomes a module.
+            inside it becomes a module. Study starts reading each file once it is uploaded.
           </p>
         </div>
         <StudyUploader />
