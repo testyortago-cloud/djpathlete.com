@@ -23,6 +23,7 @@ vi.mock("@/lib/supabase", () => ({
 
 import {
   countOpenStudyGaps,
+  deleteStudyQuestion,
   getStudyGapQuestion,
   listStudyGaps,
   listStudyQuestions,
@@ -184,4 +185,16 @@ it("throws when one fails", async () => {
   await expect(setStudyGapStatus(BIZ, "g1", "open")).rejects.toThrow("setStudyGapStatus failed (23514): nope")
   await expect(getStudyGapQuestion(BIZ, "g1")).rejects.toThrow("getStudyGapQuestion failed (23514): nope")
   await expect(markStudyGapDrafted(BIZ, "g1")).rejects.toThrow("markStudyGapDrafted failed (23514): nope")
+})
+
+// A gap is the same row, so this takes it off both lists. No table points at study_questions.
+it("deletes one question of its business by id, and says whether there was one", async () => {
+  reply = { data: [{ id: "q1" }], error: null }
+  expect(await deleteStudyQuestion(BIZ, "q1")).toBe(true)
+  expect(queries.map((q) => q.table)).toEqual(["study_questions"])
+  expectAllScoped(queries, BIZ)
+  expect(hasOp(queries[0], "delete")).toBe(true)
+  expect(hasOp(queries[0], "eq", "id", "q1")).toBe(true)
+  reply = { data: [], error: null }
+  expect(await deleteStudyQuestion(BIZ, "q1")).toBe(false)
 })

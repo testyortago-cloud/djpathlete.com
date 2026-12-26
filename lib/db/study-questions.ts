@@ -177,3 +177,18 @@ export async function markStudyGapDrafted(businessId: string, id: string): Promi
     .in("gap_status", ON_THE_LIST)
   if (error) fail("markStudyGapDrafted", error)
 }
+
+/**
+ * Deletes one question with its answer. A gap is the same row, so it leaves the gap list too. No table points at
+ * study_questions (00311). False when there is no such question in this business.
+ */
+export async function deleteStudyQuestion(businessId: string, id: string): Promise<boolean> {
+  const { data, error } = await getClient()
+    .from("study_questions")
+    .delete()
+    .eq("business_id", businessId)
+    .eq("id", id)
+    .select("id")
+  if (error) fail("deleteStudyQuestion", error)
+  return ((data ?? []) as { id: string }[]).length > 0
+}

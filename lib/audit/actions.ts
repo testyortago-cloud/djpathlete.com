@@ -770,6 +770,11 @@ export const AUDIT_ACTIONS = [
   { slug: "study.gap_dismissed", category: "admin_write", description: "Study gap dismissed" },
   { slug: "study.gap_reopened", category: "admin_write", description: "Study gap put back on the list" },
   { slug: "study.gap_outline_made", category: "admin_write", description: "Post outline made from a Study gap" },
+  {
+    slug: "study.question_deleted",
+    category: "admin_write",
+    description: "Study question deleted, with its answer (and its gap, if it was one)",
+  },
 ] as const satisfies readonly AuditActionDef[]
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]["slug"]
