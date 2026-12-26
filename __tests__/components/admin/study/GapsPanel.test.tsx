@@ -70,7 +70,6 @@ describe("the list", () => {
       "Times asked",
       "First asked",
       "Last asked",
-      "Status",
       "Actions",
     ])
     expect(questions()).toEqual(["Question a?", "Question b?"])
@@ -103,7 +102,8 @@ describe("the list", () => {
     ])
   })
 
-  it("says of each how often it was asked, when, and how it stands, also on a phone", () => {
+  // G1: a Status column read "To study" on every row of its tab. Only "Post started" says anything, so only it shows.
+  it("says of each how often it was asked and when, and only a started post says how it stands, also on a phone", () => {
     show([OPEN, DRAFTED, DISMISSED])
     const cells = (id: string) =>
       row(id)
@@ -113,21 +113,19 @@ describe("the list", () => {
     const narrow = "First asked 17 Dec 2026Last asked 19 Dec 2026"
     const days = ["17 Dec 2026", "19 Dec 2026"]
     expect(cells("a")).toEqual([
-      `Question a?To studyAsked 3 times${narrow}`,
+      `Question a?Asked 3 times${narrow}`,
       "3",
       ...days,
-      "To study",
       "Draft a post Dismiss",
     ])
     expect(cells("b")).toEqual([
       `Question b?Post startedAsked once${narrow}`,
       "1",
       ...days,
-      "Post started",
       "Draft a post Dismiss",
     ])
     choose("Dismissed")
-    expect(cells("c")).toEqual([`Question c?DismissedAsked once${narrow}`, "1", ...days, "Dismissed", "Put back"])
+    expect(cells("c")).toEqual([`Question c?Asked once${narrow}`, "1", ...days, "Put back"])
   })
 })
 

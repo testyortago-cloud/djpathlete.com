@@ -139,7 +139,6 @@ export function GapsPanel({ gaps, canDraft }: { gaps: GapView[]; canDraft: boole
           </DataTableHead>
           <DataTableHead className="hidden xl:table-cell">First asked</DataTableHead>
           <DataTableHead className="hidden xl:table-cell">Last asked</DataTableHead>
-          <DataTableHead className="hidden xl:table-cell">Status</DataTableHead>
           <DataTableHead align="right" className="max-md:hidden">
             <span className="sr-only">Actions</span>
           </DataTableHead>
@@ -155,7 +154,7 @@ export function GapsPanel({ gaps, canDraft }: { gaps: GapView[]; canDraft: boole
             />
           ))}
           {shown.length === 0 && (
-            <DataTableEmpty colSpan={6}>
+            <DataTableEmpty colSpan={5}>
               {dismissed ? (
                 "Nothing dismissed."
               ) : gaps.length > 0 ? (
@@ -249,8 +248,13 @@ function GapRow({
     <DataTableRow className="max-md:block">
       <DataTableCell className="wrap-anywhere max-md:block">
         <p className="font-medium text-primary">{gap.question}</p>
+        {/* Every row on a tab is "To study" or "Dismissed", so only a started post says how it stands (audit G1). */}
+        {gap.status === "drafted" && (
+          <div className="mt-1">
+            <GapBadge gap={gap} />
+          </div>
+        )}
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground xl:hidden">
-          <GapBadge gap={gap} />
           <p>{timesAskedLine(gap)}</p>
           <p>
             First asked <span className="whitespace-nowrap">{gap.firstAsked}</span>
@@ -268,9 +272,6 @@ function GapRow({
       </DataTableCell>
       <DataTableCell muted className="hidden whitespace-nowrap xl:table-cell">
         {gap.lastAsked}
-      </DataTableCell>
-      <DataTableCell className="hidden whitespace-nowrap xl:table-cell">
-        <GapBadge gap={gap} />
       </DataTableCell>
       <DataTableCell align="right" className="max-md:block max-md:pt-0">
         <div className="flex justify-end gap-2">
