@@ -1,6 +1,17 @@
 import "@testing-library/jest-dom/vitest"
 import { vi } from "vitest"
 
+// Node 25 and later have a sessionStorage and a localStorage of their own, and vitest's jsdom environment leaves a global
+// alone that Node already has. A test then gets Node's storage beside jsdom's `Storage`: a spy on `Storage.prototype`
+// never reaches the code, and localStorage is undefined. So a test with a page gets that page's own. On Node 24 (CI and
+// production) it has them already.
+const page = (globalThis as { jsdom?: { window: Window } }).jsdom?.window
+if (page) {
+  for (const name of ["sessionStorage", "localStorage"] as const) {
+    Object.defineProperty(globalThis, name, { get: () => page[name], configurable: true })
+  }
+}
+
 // Default no-op mock for Resend so tests that forget vi.mock("resend", ...)
 // cannot hit the live API. Per-file vi.mock("resend", ...) still wins.
 vi.mock("resend", () => ({
