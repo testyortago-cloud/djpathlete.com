@@ -12,7 +12,7 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 import { recordAudit } from "@/lib/audit/record"
 import type { AuditAction } from "@/lib/audit/actions"
-import { getStudyCourse } from "@/lib/db/study-courses"
+import { getStudyCourse, updateStudyCourse } from "@/lib/db/study-courses"
 import { createStudyFile, deleteStudyFile } from "@/lib/db/study-files"
 import { getAdminStorage } from "@/lib/firebase-admin"
 import { classifyStudyFile, STUDY_RESUMABLE_OVER_BYTES, studySizeRefusal } from "@/lib/study/file-kinds"
@@ -78,6 +78,16 @@ async function notAllowed(businessId: string, courseId: string) {
   return course.terms_ok_at ? null : NextResponse.json({ error: NOT_ALLOWED }, { status: 409 })
 }
 
+/**
+ * A course that gets a file goes to the top of the list, with today as its "Updated". The file has its row by now, so
+ * a date that can't be written does not stop it.
+ */
+async function moveCourseDate(businessId: string, courseId: string) {
+  await updateStudyCourse(businessId, courseId, {}).catch((e) =>
+    console.error("[study] could not move the date of the course", e),
+  )
+}
+
 const needsModule = (v: { module_id?: string; lesson_id?: string }) => !v.lesson_id || !!v.module_id
 const NEEDS_MODULE = { message: "Pick a module for that lesson.", path: ["lesson_id"] }
 
@@ -127,6 +137,7 @@ export async function POST(request: Request) {
         source_url,
         status: "uploaded",
       })
+      await moveCourseDate(businessId, course_id)
       await recordAudit({
         action: FILE_UPLOADED,
         category: "admin_write",
@@ -163,6 +174,7 @@ export async function POST(request: Request) {
       size_bytes,
       storage_path: storagePath,
     })
+    await moveCourseDate(businessId, course_id)
 
     const object = getAdminStorage().bucket().file(storagePath)
     if (size_bytes > STUDY_RESUMABLE_OVER_BYTES) {

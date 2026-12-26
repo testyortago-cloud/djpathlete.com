@@ -18,6 +18,7 @@ const fileMock = vi.fn()
 const resumableMock = vi.fn()
 const deleteFileMock = vi.fn()
 const courseMock = vi.fn()
+const updateCourseMock = vi.fn()
 /** Loom's oEmbed endpoint. Unreachable unless a test says otherwise, so no test touches the network. */
 const fetchMock = vi.fn()
 vi.stubGlobal("fetch", (...a: unknown[]) => fetchMock(...a))
@@ -30,6 +31,7 @@ vi.mock("@/lib/audit/record", async () => (await import("@/__tests__/helpers/stu
 vi.mock("@/lib/tenancy/resolve", async () => (await import("@/__tests__/helpers/study-route")).tenantModule())
 vi.mock("@/lib/db/study-courses", () => ({
   getStudyCourse: (...a: unknown[]) => courseMock(...a),
+  updateStudyCourse: (...a: unknown[]) => updateCourseMock(...a),
 }))
 vi.mock("@/lib/db/study-files", () => ({
   createStudyFile: (...a: unknown[]) => createFileMock(...a),
@@ -70,12 +72,13 @@ beforeEach(() => {
   resumableMock.mockResolvedValue(["https://storage.example/session"])
   deleteFileMock.mockResolvedValue(null)
   courseMock.mockResolvedValue({ id: COURSE, terms_ok_at: "2026-12-20T10:00:00Z" })
+  updateCourseMock.mockResolvedValue({ id: COURSE })
   fetchMock.mockReset()
   fetchMock.mockRejectedValue(new TypeError("fetch failed"))
 })
 
 describe("POST /files/upload-url, guards", () => {
-  expectGuards(() => post(FILE_BODY), [createFileMock, signedUrlMock, courseMock])
+  expectGuards(() => post(FILE_BODY), [createFileMock, signedUrlMock, courseMock, updateCourseMock])
 })
 
 // The uploader saves the tick first; without it, nothing is kept, whoever sends the request.
@@ -101,6 +104,38 @@ describe("POST /files/upload-url, a course he has not said he may keep a copy of
     courseMock.mockResolvedValue(null)
     expect((await post(body)).status).toBe(404)
     expect(createFileMock).not.toHaveBeenCalled()
+  })
+})
+
+// The list of courses goes by this date, and shows it as "Updated".
+describe("POST /files/upload-url, the date of the course", () => {
+  const BODIES = [
+    ["a file", FILE_BODY],
+    ["a Loom link", LOOM_BODY],
+  ] as const
+
+  it.each(BODIES)(
+    "moves when %s is added, and his answer about keeping a copy stays as it was",
+    async (_what, body) => {
+      expect((await post(body)).status).toBe(201)
+      // Nothing in the change but the date, which the DAL sets.
+      expect(updateCourseMock.mock.calls).toEqual([[BIZ, COURSE, {}]])
+    },
+  )
+
+  it.each(BODIES)("does not stop %s when it can't be moved", async (_what, body) => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    updateCourseMock.mockRejectedValue(new Error("updateStudyCourse failed (57014): timeout"))
+    expect((await post(body)).status).toBe(201)
+    expect(logged).toHaveBeenCalledTimes(1)
+    logged.mockRestore()
+  })
+
+  it("does not move when the file is refused", async () => {
+    await post({ ...FILE_BODY, filename: "deck.pptx" })
+    createFileMock.mockRejectedValue(new Error("createStudyFile failed: module not found"))
+    await post({ ...FILE_BODY, module_id: ID })
+    expect(updateCourseMock).not.toHaveBeenCalled()
   })
 })
 
