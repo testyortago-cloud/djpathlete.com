@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest"
 import { render, screen } from "@testing-library/react"
+import { TourButton } from "@/components/admin/TourButton"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 
 const show = (props: { className?: string; showCloseButton?: boolean } = {}) =>
@@ -29,5 +30,11 @@ describe("the X of a dialog", () => {
     show({ showCloseButton: false })
     expect(screen.getByRole("dialog")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull()
+  })
+
+  // A long title pushes the help button to the edge of the box, under the X's area: a press for help closed the box.
+  it("leaves the help button beside a title alone: that keeps 32 px of the edge free on a phone", () => {
+    render(<TourButton onClick={() => {}} />)
+    expect(screen.getByRole("button", { name: "Field guide" }).className.split(" ")).toContain("max-md:mr-8")
   })
 })
