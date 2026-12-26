@@ -279,6 +279,18 @@ describe("CourseHeader", () => {
     updated_at: "2026-12-15T00:00:00Z",
   }
 
+  // C4: the pencil came only under a mouse, so on a phone nothing said that these can be filled in.
+  it("shows a pencil on everything that can be changed, filled in or not, without a mouse on it", () => {
+    render(<CourseHeader course={{ ...course, source: null, notes: "Two parts" }} fileCount={0} readableCount={0} />)
+    const changeable = screen.getAllByRole("button", { name: /Click to change/ })
+    expect(changeable.map((b) => b.textContent)).toEqual([course.title, "Add where this course came from", "Two parts"])
+    for (const button of changeable) {
+      const pencil = button.querySelector("svg.lucide-pencil")!
+      expect(pencil.getAttribute("class")).toContain("text-muted-foreground")
+      expect(pencil.getAttribute("class")).not.toMatch(/opacity|hidden|invisible/)
+    }
+  })
+
   it("the delete-course confirm says how many files go with it", async () => {
     const calls = stubFetch(() => new Response(null, { status: 204 }))
     render(<CourseHeader course={course} fileCount={3} readableCount={0} />)

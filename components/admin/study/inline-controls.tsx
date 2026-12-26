@@ -24,8 +24,9 @@ import { TAP } from "@/components/admin/study/WriteUpPanel"
 import { cn } from "@/lib/utils"
 
 /**
- * Shows the value; a click turns it into a box. Enter (or leaving the box) saves, Escape cancels. `onSave` throws
- * the route's error, which is shown, and what he typed stays in the box. `required` refuses an empty value without asking.
+ * Shows the value and a pencil; a click turns it into a box. Enter (or leaving the box) saves, Escape cancels.
+ * `onSave` throws the route's error, which is shown, and what he typed stays in the box. `required` refuses an empty
+ * value without asking.
  */
 export function InlineText({
   value,
@@ -117,17 +118,15 @@ export function InlineText({
         setEditing(true)
       }}
       className={cn(
-        "group inline-flex max-w-full items-center gap-1.5 rounded-md px-1 -mx-1 text-left hover:bg-surface max-md:min-h-11",
+        // As wide as its place plus the two margins: at `max-w-full` a name was 8 px short and broke in two.
+        "group inline-flex max-w-[calc(100%+0.5rem)] items-center gap-1.5 rounded-md px-1 -mx-1 text-left hover:bg-surface max-md:min-h-11",
         className,
       )}
     >
       <span className={cn("min-w-0 whitespace-pre-wrap break-words", !value && "text-muted-foreground")}>
         {saving ? draft : value || placeholder}
       </span>
-      <Pencil
-        className="size-3.5 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100"
-        aria-hidden="true"
-      />
+      <Pencil className="size-3.5 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden="true" />
     </button>
   )
 }
