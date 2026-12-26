@@ -487,6 +487,34 @@ describe("StudyUploader", () => {
       expect(sent.some((b) => b.kind === "loom" && b.source_url === "https://www.loom.com/share/abc123")).toBe(true)
     })
 
+    // C6: the box came back empty, as if his answer was lost.
+    it("does not ask again on a course he said it for, and leaves the day he said it as it is", async () => {
+      const calls = stubFetch()
+      render(<StudyUploader courseId="c9" saidAllowed />)
+      expect(screen.queryByRole("checkbox")).toBeNull()
+      expect(screen.getByText("You said you may keep a copy of this course.")).toBeTruthy()
+      expect((uploadButton() as HTMLButtonElement).disabled).toBe(true)
+      pick([file("a.pdf")], "Files to add")
+      await waitFor(() => expect((uploadButton() as HTMLButtonElement).disabled).toBe(false))
+      fireEvent.click(uploadButton())
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("1 file added to this course"))
+      expect(calls).not.toContain("PATCH /api/admin/study/courses/c9")
+      fireEvent.click(screen.getByRole("button", { name: "Add more files" }))
+      expect(screen.getByText("You said you may keep a copy of this course.")).toBeTruthy()
+    })
+
+    it("asks on a course he has not said it for, and saves that he did", async () => {
+      const calls = stubFetch()
+      render(<StudyUploader courseId="c9" saidAllowed={false} />)
+      pick([file("a.pdf")], "Files to add")
+      await screen.findByText("0 modules · 1 file")
+      expect((uploadButton() as HTMLButtonElement).disabled).toBe(true)
+      tick()
+      fireEvent.click(uploadButton())
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalled())
+      expect(calls).toContain("PATCH /api/admin/study/courses/c9")
+    })
+
     it("says how to get the link when what he pasted is not one, and keeps it in the box", () => {
       render(<StudyUploader courseId="c9" />)
       const box = screen.getByLabelText("Paste a Loom link") as HTMLInputElement

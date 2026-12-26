@@ -8,6 +8,8 @@ import { renderToStaticMarkup } from "react-dom/server"
 const BIZ = "22222222-2222-2222-2222-222222222222"
 const COURSE = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
 const passageAreas = vi.fn()
+/** When he ticked that he may keep a copy. */
+let saidOn: string | null = null
 const listFiles = vi.fn()
 
 vi.mock("next/navigation", () => ({
@@ -20,7 +22,14 @@ vi.mock("@/lib/permissions/guard", () => ({ requirePermission: async () => ({ us
 vi.mock("@/lib/tenancy/resolve", () => ({ resolveAdminTenant: async () => ({ businessId: BIZ }) }))
 vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => "the client" }))
 vi.mock("@/lib/db/study-courses", () => ({
-  getStudyCourse: async () => ({ id: COURSE, title: "Upper body", source: null, notes: null, body_areas: ["knee"] }),
+  getStudyCourse: async () => ({
+    id: COURSE,
+    title: "Upper body",
+    source: null,
+    notes: null,
+    body_areas: ["knee"],
+    terms_ok_at: saidOn,
+  }),
 }))
 vi.mock("@/lib/db/study-modules", () => ({ listStudyModules: async () => [{ id: "w1", title: "Week 1" }] }))
 vi.mock("@/lib/db/study-lessons", () => ({ listStudyLessonsForCourse: async () => [] }))
@@ -104,6 +113,17 @@ it("goes to the module that the link names, on its Files tab, once: when he come
   first.unmount()
   await open()
   expect(went).toHaveLength(times)
+})
+
+// C6. The server refuses a file for a course he has not said it for, so then the box must be there.
+it("asks if he may keep a copy only on a course he has not said it for", async () => {
+  passageAreas.mockResolvedValue([])
+  saidOn = null
+  expect(await show()).toContain("allowed to keep a copy of this course")
+  saidOn = "2026-12-22T10:00:00Z"
+  const html = await show()
+  expect(html).not.toContain("allowed to keep a copy of this course")
+  expect(html).toContain("You said you may keep a copy of this course.")
 })
 
 it("offers Read files only for files it would send: never for one that could not be read", async () => {

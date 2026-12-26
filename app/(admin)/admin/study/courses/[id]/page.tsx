@@ -100,7 +100,7 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
                   Files go into this course. A folder&apos;s folders become modules.
                 </p>
               </div>
-              <StudyUploader courseId={course.id} />
+              <StudyUploader courseId={course.id} saidAllowed={!!course.terms_ok_at} />
             </div>
           </>
         }

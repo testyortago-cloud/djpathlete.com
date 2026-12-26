@@ -2,8 +2,8 @@
 
 // components/admin/study/StudyUploader.tsx — drop a course folder (or files, or a Loom link), see the plan, then send it.
 // Folder = course, sub-folder = module, file goes straight into its module (lib/study/folder-map.ts decides). Nothing is sent until the
-// owner has ticked the "allowed to keep a copy" box. With `courseId` everything goes into that course instead: no
-// course is made, and a dropped folder's sub-folders become modules of it.
+// owner has ticked the "allowed to keep a copy" box, once for a course. With `courseId` everything goes into that course
+// instead: no course is made, and a dropped folder's sub-folders become modules of it.
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -97,7 +97,14 @@ async function collectDropped(dt: DataTransfer): Promise<Picked[]> {
   return (await Promise.all(entries.map(walk))).flat()
 }
 
-export function StudyUploader({ courseId }: { courseId?: string } = {}) {
+export function StudyUploader({
+  courseId,
+  saidAllowed = false,
+}: {
+  courseId?: string
+  /** He has ticked the box for this course before: it is not asked again, and the day he did stays as it is. */
+  saidAllowed?: boolean
+} = {}) {
   const router = useRouter()
   const fixedCourseId = courseId
   const filesInput = useRef<HTMLInputElement>(null)
@@ -148,7 +155,11 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
 
   const needsName = !courseId && plan.courses.some((c) => c.title === "")
   const canUpload =
-    allowed && !running && checking === 0 && plan.courses.length > 0 && (!needsName || courseName.trim() !== "")
+    (saidAllowed || allowed) &&
+    !running &&
+    checking === 0 &&
+    plan.courses.length > 0 &&
+    (!needsName || courseName.trim() !== "")
 
   async function addPicked(picked: Picked[]) {
     const texts = await Promise.all(
@@ -212,10 +223,12 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
       })
       return created.course.id
     })
-    await once(`t${t.course}`, async () => {
-      await api(`${BASE}/courses/${courseId}`, "PATCH", { terms_ok: true })
-      return courseId
-    })
+    if (!saidAllowed) {
+      await once(`t${t.course}`, async () => {
+        await api(`${BASE}/courses/${courseId}`, "PATCH", { terms_ok: true })
+        return courseId
+      })
+    }
     if (t.module === undefined) return { courseId }
     const moduleId = await once(`m${t.course}.${t.module}`, async () => {
       const created = await api<{ module: { id: string } }>(`${BASE}/courses/${courseId}/modules`, "POST", {
@@ -583,11 +596,15 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {/* The box is in its label, so that the whole line can be pressed. */}
-        <Label htmlFor="study-allowed" className="max-md:min-h-11 max-md:leading-snug">
-          <Checkbox id="study-allowed" checked={allowed} onCheckedChange={(v) => setAllowed(v === true)} />
-          I&apos;m allowed to keep a copy of this course
-        </Label>
+        {saidAllowed ? (
+          <p className="text-sm text-muted-foreground">You said you may keep a copy of this course.</p>
+        ) : (
+          // The box is in its label, so that the whole line can be pressed.
+          <Label htmlFor="study-allowed" className="max-md:min-h-11 max-md:leading-snug">
+            <Checkbox id="study-allowed" checked={allowed} onCheckedChange={(v) => setAllowed(v === true)} />
+            I&apos;m allowed to keep a copy of this course
+          </Label>
+        )}
         <Button className={TAP} disabled={!canUpload} onClick={() => void start()}>
           <Upload /> Upload
         </Button>
