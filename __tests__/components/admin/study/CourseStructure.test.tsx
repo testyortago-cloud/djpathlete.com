@@ -125,6 +125,29 @@ describe("CourseStructure", () => {
     expect(screen.getByText("Every file is in a module.")).toBeTruthy()
   })
 
+  // C5: modules mean nothing on a course that is one file.
+  it.each([
+    ["no file", [], ["Files"], false],
+    ["one file", [files[2]], ["Files"], false],
+    ["two files", [files[2], f("f4", "more.pdf", null, null)], ["Files"], true],
+  ])(
+    "with no modules and %s, calls the list Files, and offers a module from the second file on",
+    (_n, own, h3, add) => {
+      render(<CourseStructure courseId={C} modules={[]} lessons={[]} files={own} />)
+      expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(h3)
+      expect(!!screen.queryByRole("button", { name: "Add module" })).toBe(add)
+      // Its only choice would be "Not in a module", where the file already is.
+      expect(screen.queryByRole("button", { name: /^Move / })).toBeNull()
+    },
+  )
+
+  it("with a module, one file is enough for all of it", () => {
+    render(<CourseStructure courseId={C} modules={[modules[0]]} lessons={[]} files={[files[2]]} />)
+    expect(screen.getByRole("heading", { name: "Not in a module" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Add module" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Move loose.pdf" })).toBeTruthy()
+  })
+
   it("shows modules, then their lessons and files, in order, then 'Not in a module'", () => {
     stubFetch(() => undefined)
     render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)

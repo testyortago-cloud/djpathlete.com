@@ -312,10 +312,13 @@ export function CourseStructure({
         </SortableContext>
       </DndContext>
 
-      <AddByName label="Add module" onAdd={addModule} />
+      {/* Modules mean nothing on a course that is one file. */}
+      {(modules.length > 0 || files.length > 1) && <AddByName label="Add module" onAdd={addModule} />}
 
       <div className="rounded-xl border border-border bg-white shadow-sm">
-        <h3 className="border-b border-border px-4 py-3 font-semibold text-primary">Not in a module</h3>
+        <h3 className="border-b border-border px-4 py-3 font-semibold text-primary">
+          {modules.length > 0 ? "Not in a module" : "Files"}
+        </h3>
         {loose.length ? (
           <FileList>{loose.map(fileRow)}</FileList>
         ) : (
@@ -462,39 +465,41 @@ function FileRow({
         </Button>
       )}
       <span className="flex items-center gap-3 max-sm:ml-auto">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={`Move ${file.original_name}`}
-              className="text-muted-foreground max-md:h-11"
-            >
-              <FolderInput className="size-4" /> Move to…
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto max-md:[&_[role=menuitem]]:min-h-11">
-            {modules.map((m) => (
-              <Fragment key={m.id}>
-                <DropdownMenuItem onSelect={() => onMove(m.id, null)}>{m.title}</DropdownMenuItem>
-                {lessons
-                  .filter((l) => l.module_id === m.id)
-                  .map((l) => (
-                    <DropdownMenuItem
-                      key={l.id}
-                      className="pl-6"
-                      aria-label={`${l.title} in ${m.title}`}
-                      onSelect={() => onMove(m.id, l.id)}
-                    >
-                      {l.title}
-                    </DropdownMenuItem>
-                  ))}
-              </Fragment>
-            ))}
-            {modules.length > 0 && <DropdownMenuSeparator />}
-            <DropdownMenuItem onSelect={() => onMove(null, null)}>Not in a module</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {modules.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`Move ${file.original_name}`}
+                className="text-muted-foreground max-md:h-11"
+              >
+                <FolderInput className="size-4" /> Move to…
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto max-md:[&_[role=menuitem]]:min-h-11">
+              {modules.map((m) => (
+                <Fragment key={m.id}>
+                  <DropdownMenuItem onSelect={() => onMove(m.id, null)}>{m.title}</DropdownMenuItem>
+                  {lessons
+                    .filter((l) => l.module_id === m.id)
+                    .map((l) => (
+                      <DropdownMenuItem
+                        key={l.id}
+                        className="pl-6"
+                        aria-label={`${l.title} in ${m.title}`}
+                        onSelect={() => onMove(m.id, l.id)}
+                      >
+                        {l.title}
+                      </DropdownMenuItem>
+                    ))}
+                </Fragment>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => onMove(null, null)}>Not in a module</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <ConfirmDelete
           name={file.original_name}
           title="Delete this file?"
