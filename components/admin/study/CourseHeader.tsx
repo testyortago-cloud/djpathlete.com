@@ -112,9 +112,11 @@ export function CourseHeader({
             name="course"
             title="Delete this course?"
             description={
-              fileCount
-                ? `This deletes the course and all ${plural(fileCount, "file")} in it. This can't be undone.`
-                : "This deletes the course. This can't be undone."
+              fileCount === 0
+                ? "This deletes the course. This can't be undone."
+                : fileCount === 1
+                  ? "This deletes the course and its file. This can't be undone."
+                  : `This deletes the course and all ${plural(fileCount, "file")} in it. This can't be undone.`
             }
             onConfirm={async () => {
               await studyApi(url, "DELETE")

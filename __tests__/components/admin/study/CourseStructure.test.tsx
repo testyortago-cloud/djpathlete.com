@@ -355,6 +355,16 @@ describe("CourseHeader", () => {
     expect(say([])).not.toContain("Found in its files")
   })
 
+  // C7: it read "all 1 file".
+  it("with one file the delete-course sentence says its file", async () => {
+    stubFetch(() => undefined)
+    render(<CourseHeader course={course} fileCount={1} readableCount={0} />)
+    fireEvent.click(screen.getByRole("button", { name: "Delete course" }))
+    const dialog = await screen.findByRole("alertdialog")
+    expect(dialog.textContent).toContain("This deletes the course and its file. This can't be undone.")
+    expect(dialog.textContent).not.toContain("all 1 file")
+  })
+
   it("with no files the delete-course sentence does not count them", async () => {
     stubFetch(() => undefined)
     render(<CourseHeader course={course} fileCount={0} readableCount={0} />)
