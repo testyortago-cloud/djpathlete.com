@@ -12,9 +12,10 @@ const sources = (dir: string) =>
 
 // jsdom lays nothing out: that the Messages button lies over nothing was looked at in the browser.
 describe("the room under every Study page", () => {
-  it("is there below lg, where the Messages button lies over the last row, and not on paper", () => {
+  // At lg and up the button is still there (bottom-4), over the last row's buttons: the audit's X1 was on a laptop.
+  it("is there at every width, where the Messages button lies over the last row, and not on paper", () => {
     render(<StudyLayout>The page</StudyLayout>)
-    expect(screen.getByText("The page").className.split(" ").sort()).toEqual(["lg:pb-0", "pb-24", "print:pb-0"])
+    expect(screen.getByText("The page").className.split(" ").sort()).toEqual(["pb-24", "print:pb-0"])
   })
 
   it("is there once: no page adds its own", () => {
