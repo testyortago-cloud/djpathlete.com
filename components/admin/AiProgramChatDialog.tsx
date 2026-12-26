@@ -1207,7 +1207,8 @@ export function AiProgramChatDialog({ open, onOpenChange }: AiProgramChatDialogP
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-2xl h-[80vh] max-h-[80vh] flex flex-col p-0 gap-0 overflow-hidden">
         {/* Header */}
-        <DialogHeader className="px-4 py-3 border-b border-border shrink-0">
+        {/* On a phone the 44 px around the X would lie over "New Chat". */}
+        <DialogHeader className="px-4 py-3 border-b border-border shrink-0 max-md:pr-12">
           <div className="flex items-center justify-between">
             <DialogTitle className="flex items-center gap-2 text-base font-heading font-semibold text-foreground">
               <MessageSquare className="size-4 text-accent" />

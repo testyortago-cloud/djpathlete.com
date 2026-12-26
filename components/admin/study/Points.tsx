@@ -125,10 +125,6 @@ function usePicture() {
 /** The place of a picture that is on its way: a slow phone must not show it as an empty white square. */
 const ON_ITS_WAY = "animate-pulse rounded-md bg-muted"
 
-/** The X of a dialog is 16 px. Here nothing else closes it, so on a phone 44 px around it can be pressed. */
-const CLOSE_TAP =
-  "max-md:*:data-[slot=dialog-close]:after:absolute max-md:*:data-[slot=dialog-close]:after:-inset-3.5 max-md:*:data-[slot=dialog-close]:after:content-['']"
-
 /** The picture, and the same one large in a dialog, with the points it is for. Nothing at all when it cannot be loaded. */
 export function PointPicture({
   source,
@@ -160,7 +156,7 @@ export function PointPicture({
           className={cn("max-h-full max-w-full rounded-md", state === "there" && "border border-border")}
         />
       </DialogTrigger>
-      <DialogContent className={cn("max-h-[90dvh] overflow-y-auto sm:max-w-3xl", CLOSE_TAP)}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader className="text-left">
           <DialogTitle className="pr-6 leading-snug wrap-anywhere">{source.label}</DialogTitle>
           <DialogDescription className="space-y-2 text-foreground wrap-anywhere">
