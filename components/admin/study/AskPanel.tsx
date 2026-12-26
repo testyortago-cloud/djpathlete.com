@@ -6,7 +6,8 @@
 import { startTransition, useEffect, useId, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ChevronRight, LoaderCircle, RotateCcw, Send } from "lucide-react"
+import { toast } from "sonner"
+import { ChevronRight, LoaderCircle, RotateCcw, Send, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DataTable,
@@ -22,7 +23,17 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { PointList } from "@/components/admin/study/Points"
 import { SELECT, TAP } from "@/components/admin/study/WriteUpPanel"
-import { STUDY_API, messageOf, serverAnswers, statusOf, studyApi } from "@/components/admin/study/study-api"
+import { ConfirmDelete } from "@/components/admin/study/inline-controls"
+import {
+  QUESTION_DELETED,
+  QUESTION_GONE,
+  STUDY_API,
+  deleteQuestion,
+  messageOf,
+  serverAnswers,
+  statusOf,
+  studyApi,
+} from "@/components/admin/study/study-api"
 import { leftOutNote } from "@/components/admin/study/write-up-words"
 import { STUDY_BODY_AREAS } from "@/lib/study/body-areas"
 import { costLabel, QUESTION_USD } from "@/lib/study/estimate"
@@ -373,6 +384,7 @@ function Answer({ answer, problem = null }: { answer: QuestionView; problem?: st
 
 /** One question asked before. It opens to the answer that was kept. */
 function RecentRow({ asked, off, onAskAgain }: { asked: RecentQuestion; off: boolean; onAskAgain: () => void }) {
+  const router = useRouter()
   const [open, setOpen] = useState(false)
   const details = useId()
   const badge = (
@@ -414,9 +426,26 @@ function RecentRow({ asked, off, onAskAgain }: { asked: RecentQuestion; off: boo
         <DataTableRow id={details} className="hover:bg-transparent">
           <DataTableCell colSpan={3} className="space-y-4 pt-1 pb-5 md:pl-10">
             <Answer answer={asked} />
-            <Button variant="outline" className={TAP} disabled={off} onClick={onAskAgain}>
-              <RotateCcw /> Ask again
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" className={TAP} disabled={off} onClick={onAskAgain}>
+                <RotateCcw /> Ask again
+              </Button>
+              <ConfirmDelete
+                name="question"
+                title="Delete this question?"
+                description={`This deletes “${asked.question}” and its answer. If it is on your gap list, it goes from there too. This can't be undone.`}
+                onConfirm={async () => {
+                  if (await deleteQuestion(asked.id)) toast.success(QUESTION_DELETED)
+                  else toast.info(QUESTION_GONE)
+                  router.refresh()
+                }}
+                trigger={
+                  <Button variant="outline" className={TAP}>
+                    <Trash2 /> Delete
+                  </Button>
+                }
+              />
+            </div>
           </DataTableCell>
         </DataTableRow>
       )}

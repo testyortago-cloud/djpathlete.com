@@ -92,3 +92,20 @@ export async function refreshAfter(router: Router) {
     if (!wanted() || (await refreshPage(router, wanted))) return
   }
 }
+
+/**
+ * Deletes a question he asked, with its answer: from Ask, and from the gap list when it is a gap (the same record).
+ * False when it had gone already, in another tab.
+ */
+export async function deleteQuestion(id: string): Promise<boolean> {
+  try {
+    await studyApi(`${STUDY_API}/questions/${id}`, "DELETE")
+    return true
+  } catch (err) {
+    if (statusOf(err) === 404) return false
+    throw err
+  }
+}
+
+export const QUESTION_DELETED = "Question deleted"
+export const QUESTION_GONE = "This question was already deleted."

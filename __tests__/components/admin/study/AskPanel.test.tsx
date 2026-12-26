@@ -587,6 +587,54 @@ describe("Look again", () => {
 describe("recent questions", () => {
   const rows = () => screen.getAllByRole("row").slice(1)
 
+  describe("Delete", () => {
+    let calls: string[]
+    const answering = (status: number) =>
+      vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+        calls.push(`${init.method} ${url}`)
+        return status === 204 ? new Response(null, { status }) : Response.json({ error: "Not found" }, { status })
+      })
+    const openAndDelete = async () => {
+      show([before("a"), before("b")])
+      fireEvent.click(within(rows()[0]).getByRole("button", { name: "Question a" }))
+      fireEvent.click(button("Delete"))
+      return screen.findByRole("alertdialog")
+    }
+    beforeEach(() => void (calls = []))
+
+    it("is in an opened question, beside Ask again, and only there", () => {
+      show([before("a"), before("b")])
+      expect(screen.queryByRole("button", { name: "Delete" })).toBeNull()
+      fireEvent.click(within(rows()[0]).getByRole("button", { name: "Question a" }))
+      expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(1)
+    })
+
+    it("asks first, naming the question, and sends nothing on Cancel", async () => {
+      answering(204)
+      const dialog = await openAndDelete()
+      expect(dialog.textContent).toContain(
+        "This deletes “Question a” and its answer. If it is on your gap list, it goes from there too. This can't be undone.",
+      )
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+      expect(calls).toEqual([])
+    })
+
+    it("deletes that question, and the list is fetched again", async () => {
+      answering(204)
+      const dialog = await openAndDelete()
+      fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }))
+      await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+      expect(calls).toEqual(["DELETE /api/admin/study/questions/a"])
+    })
+
+    it("when it is gone already, the list is fetched again too", async () => {
+      answering(404)
+      const dialog = await openAndDelete()
+      fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }))
+      await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+    })
+  })
+
   it("each says its question, its day and whether it was answered, in the order given", () => {
     show([before("a"), before("b", { ...notCovered(), question: "Question b", timesAsked: 3 })])
     expect(rows()).toHaveLength(2)

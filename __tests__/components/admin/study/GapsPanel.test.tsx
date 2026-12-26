@@ -125,7 +125,7 @@ describe("the list", () => {
       "Draft a post Dismiss",
     ])
     choose("Dismissed")
-    expect(cells("c")).toEqual([`Question c?Asked once${narrow}`, "1", ...days, "Put back"])
+    expect(cells("c")).toEqual([`Question c?Asked once${narrow}`, "1", ...days, "Put back Delete"])
   })
 })
 
@@ -580,5 +580,33 @@ describe("draft a post", () => {
     expect(screen.getByRole("button", { name: "Dismiss Question a?" })).toBeTruthy()
     expect(screen.queryByText("Draft a post")).toBeNull()
     expect(screen.queryByText(COST)).toBeNull()
+  })
+})
+
+// Dismiss is the soft way off "To study next". Off the Dismissed list a question can go for good: it is the same
+// record as the one under Recent questions on Ask, so it goes from there too.
+describe("Delete", () => {
+  it("is on dismissed questions only", () => {
+    show([OPEN, DRAFTED, DISMISSED])
+    expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull()
+    choose("Dismissed")
+    expect(row("c").getByRole("button", { name: "Delete Question c?" })).toBeTruthy()
+  })
+
+  it("asks first, then deletes the question and fetches the list again", async () => {
+    const calls: string[] = []
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push(`${init.method} ${url}`)
+      return done()
+    })
+    show([DISMISSED])
+    choose("Dismissed")
+    fireEvent.click(row("c").getByRole("button", { name: "Delete Question c?" }))
+    const dialog = await screen.findByRole("alertdialog")
+    expect(dialog.textContent).toContain("This deletes “Question c?” and its answer, from Ask too. This can't be undone.")
+    expect(calls).toEqual([])
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }))
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+    expect(calls).toEqual(["DELETE /api/admin/study/questions/c"])
   })
 })

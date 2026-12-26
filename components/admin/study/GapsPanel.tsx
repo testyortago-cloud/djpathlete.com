@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { Archive, ListTodo, LoaderCircle, PenLine, Undo2, X } from "lucide-react"
+import { Archive, ListTodo, LoaderCircle, PenLine, Trash2, Undo2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DataTable,
@@ -21,7 +21,17 @@ import {
 } from "@/components/ui/data-table"
 import { GapBadge, timesAskedLine } from "@/components/admin/study/StateBadges"
 import { useNextRow } from "@/components/admin/study/next-row"
-import { STUDY_API, messageOf, refreshAfter, statusOf, studyApi } from "@/components/admin/study/study-api"
+import { ConfirmDelete } from "@/components/admin/study/inline-controls"
+import {
+  QUESTION_DELETED,
+  QUESTION_GONE,
+  STUDY_API,
+  deleteQuestion,
+  messageOf,
+  refreshAfter,
+  statusOf,
+  studyApi,
+} from "@/components/admin/study/study-api"
 import { SWITCH_FRAME, TAB_OPEN, TAB_SHUT } from "@/components/admin/study/StudySwitch"
 import { TAP } from "@/components/admin/study/WriteUpPanel"
 import { costLabel, MOST_QUESTION_PASSAGES, outlineCost } from "@/lib/study/estimate"
@@ -276,17 +286,35 @@ function GapRow({
       <DataTableCell align="right" className="max-md:block max-md:pt-0">
         <div className="flex justify-end gap-2">
           {gap.status === "dismissed" ? (
-            <Button
-              {...button}
-              name="put-back"
-              aria-label={`Put back ${gap.question}`}
-              onClick={(e) => {
-                toNextRow(e.currentTarget)
-                void change("open")
-              }}
-            >
-              <Undo2 /> Put back
-            </Button>
+            <>
+              <Button
+                {...button}
+                name="put-back"
+                aria-label={`Put back ${gap.question}`}
+                onClick={(e) => {
+                  toNextRow(e.currentTarget)
+                  void change("open")
+                }}
+              >
+                <Undo2 /> Put back
+              </Button>
+              {/* Off the Dismissed list only: Dismiss is the soft way off "To study next". */}
+              <ConfirmDelete
+                name="question"
+                title="Delete this question?"
+                description={`This deletes “${gap.question}” and its answer, from Ask too. This can't be undone.`}
+                onConfirm={async () => {
+                  if (await deleteQuestion(gap.id)) toast.success(QUESTION_DELETED)
+                  else toast.info(QUESTION_GONE)
+                  startRefresh(() => router.refresh())
+                }}
+                trigger={
+                  <Button {...button} aria-label={`Delete ${gap.question}`}>
+                    <Trash2 /> Delete
+                  </Button>
+                }
+              />
+            </>
           ) : (
             <>
               {onDraft && (
