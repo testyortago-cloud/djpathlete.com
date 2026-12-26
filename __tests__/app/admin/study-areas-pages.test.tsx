@@ -181,6 +181,10 @@ describe("the cards on the Study page", () => {
       screen.getByText("No courses yet. Add your first course below. Study reads its files once they are uploaded."),
     ).toBeTruthy()
     expect(screen.getByRole("heading", { name: "Add a course" })).toBeTruthy()
+    // Final review: a Loom is not read on upload. It waits for its transcript, and the form says so.
+    expect(
+      screen.getByText(/Study starts reading each file once it is uploaded\. A Loom waits for its transcript\./),
+    ).toBeTruthy()
   })
 
   it("are there when there is only a question", async () => {

@@ -186,6 +186,25 @@ describe("StudyUploader", () => {
       await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("1 file added to Course. Study is reading it now."))
     })
 
+    // Final review: the toast counted the files added but took "it"/"them" from the files sent to be read.
+    it("names how many are being read when that is not the number added (a Loom still waits for its transcript)", async () => {
+      stubFetch({ read: { queued: 1 } })
+      await upload([file("Course/Week 1/a.pdf"), file("Course/Week 1/b.pdf")])
+      await waitFor(() =>
+        expect(toastSuccess).toHaveBeenCalledWith("2 files added to Course. Study is reading 1 file now."),
+      )
+    })
+
+    it("names how many are being read when older files of the course go with it", async () => {
+      stubFetch({ read: { queued: 3 } })
+      await upload([file("a.pdf")], { courseId: "c9" })
+      await waitFor(() =>
+        expect(toastSuccess).toHaveBeenCalledWith(
+          expect.stringMatching(/^1 file added to .*\. Study is reading 3 files now\.$/),
+        ),
+      )
+    })
+
     it("of the course it was added to, when there is one", async () => {
       const calls = stubFetch({ read: { queued: 1 } })
       await upload([file("a.pdf")], { courseId: "c9" })

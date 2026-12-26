@@ -164,7 +164,8 @@ export default async function AdminStudyPage() {
           </h2>
           <p className="mt-1 max-w-xl text-sm text-muted-foreground">
             Upload a course&apos;s PDFs, documents, pictures and videos. A folder becomes a course, and each folder
-            inside it becomes a module. Study starts reading each file once it is uploaded.
+            inside it becomes a module. Study starts reading each file once it is uploaded. A Loom waits for its
+            transcript.
           </p>
         </div>
         <StudyUploader />

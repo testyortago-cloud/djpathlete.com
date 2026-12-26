@@ -379,7 +379,10 @@ export function StudyUploader({ courseId }: { courseId?: string } = {}) {
     } catch {
       toast.error(READ_NOT_STARTED)
     }
-    const being = reading ? `. Study is reading ${reading === 1 ? "it" : "them"} now.` : ""
+    // The route also sends the course's older unread files, and holds back a Loom with no transcript, so the number
+    // being read is said in full whenever it is not the number just added.
+    const which = reading === n ? (n === 1 ? "it" : "them") : plural(reading, "file")
+    const being = reading ? `. Study is reading ${which} now.` : ""
     toast.success(`${plural(n, "file")} added to ${courseTitles.current[ci]}${being}`)
   }
 
