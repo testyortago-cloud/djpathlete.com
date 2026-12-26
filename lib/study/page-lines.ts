@@ -20,25 +20,29 @@ const LABEL_MAX = 3
 /**
  * Which lines are labels under each other ("supraspinatus", "infraspinatus", "teres minor") or the cells of a table, by
  * their place in `lines`: at least two in a row that start small, all of them short, and nothing that says it is one
- * sentence. In doubt they are, because then the page only looks as the slide does. `wrapped`: the PDF says that this
- * line goes on from the one above it.
+ * sentence. In doubt they are, because then the page only looks as the slide does. Under a bullet alone on its line
+ * they are the words of that one point. `wrapped`: the PDF says that this line goes on from the one above it.
  */
-// ponytail: labels of four words and more are still joined. They look like the lines of a paragraph in a PDF that keeps
-// no spaces; the pages keep nothing else to tell them apart by.
+// ponytail: one label of four words or more joins all the labels of its list. It looks like the line of a paragraph in a
+// PDF that keeps no spaces; the pages keep nothing else to tell them apart by.
 function labelsIn(lines: string[], wrapped: (i: number) => boolean): Set<number> {
   const labels = new Set<number>()
-  const isSmall = (i: number) => i < lines.length && STARTS_SMALL.test(lines[i]) && !STARTS_POINT.test(lines[i])
+  const isSign = (i: number) => i >= 0 && SIGN_ALONE.test(lines[i])
+  const isSmall = (i: number) =>
+    i < lines.length && STARTS_SMALL.test(lines[i]) && !STARTS_POINT.test(lines[i]) && !isSign(i)
   for (let from = 0; from < lines.length; from++) {
     let to = from
     while (isSmall(to)) to++
     const own = lines.slice(from, to)
-    const isSentence = own.some(
-      (l, i) =>
-        l.split(/\s+/).length > LABEL_MAX ||
-        wrapped(from + i) ||
-        GOES_ON.test(l) ||
-        HANGS_OVER.test(lines[from + i - 1] ?? ""),
-    )
+    const isSentence =
+      isSign(from - 1) ||
+      own.some(
+        (l, i) =>
+          l.split(/\s+/).length > LABEL_MAX ||
+          wrapped(from + i) ||
+          GOES_ON.test(l) ||
+          HANGS_OVER.test(lines[from + i - 1] ?? ""),
+      )
     if (own.length > 1 && !isSentence && !SENTENCE_ENDS.test(own.at(-1)!)) own.forEach((_, i) => labels.add(from + i))
     from = to
   }

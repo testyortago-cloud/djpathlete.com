@@ -166,6 +166,13 @@ describe("the words of a page, as they are shown", () => {
       expect(joinPageLines(page(...lines))).toBe(lines.join(" "))
     })
 
+    // A PDF often keeps the bullet on a line of its own.
+    it.each(["•", "–", "o", "1."])("nor are the lines of one point, under a %s alone on its line", (sign) => {
+      expect(joinPageLines(page(sign, "weak lower", "trapezius", sign, "tight pec", "minor"))).toBe(
+        page(`${sign} weak lower trapezius`, `${sign} tight pec minor`),
+      )
+    })
+
     it("nor is one line in small letters", () => {
       expect(joinPageLines(page("Crucial Prerequisites", "to Shoulder Simplicity", "Two"))).toBe(
         page("Crucial Prerequisites to Shoulder Simplicity", "Two"),
