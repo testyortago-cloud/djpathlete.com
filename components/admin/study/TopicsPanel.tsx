@@ -6,7 +6,7 @@ import { useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { Check, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-react"
+import { Check, ChevronRight, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DataTable,
@@ -190,6 +190,7 @@ function TopicRow({ topic, toNextRow }: { topic: TopicView; toNextRow: ReturnTyp
   const removeButton = useRef<HTMLButtonElement>(null)
   const [busy, setBusy] = useState(false)
   const url = `${TOPICS_API}/${topic.id}`
+  const page = `/admin/study/topics/${topic.id}`
   const courses = coursesLine(topic)
 
   async function change(method: "PATCH" | "DELETE", body?: object) {
@@ -224,7 +225,7 @@ function TopicRow({ topic, toNextRow }: { topic: TopicView; toNextRow: ReturnTyp
       <DataTableCell className="wrap-anywhere">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Link
-            href={`/admin/study/topics/${topic.id}`}
+            href={page}
             className={cn(
               "inline-flex min-h-11 items-center underline-offset-2 hover:underline md:min-h-0",
               topic.kept ? "font-semibold text-primary" : "text-foreground",
@@ -240,35 +241,46 @@ function TopicRow({ topic, toNextRow }: { topic: TopicView; toNextRow: ReturnTyp
         {courses}
       </DataTableCell>
       <DataTableCell align="right">
-        <div className="flex flex-col justify-end gap-2 md:flex-row">
-          {topic.kept ? (
-            <ConfirmDelete
-              name={topic.title}
-              title={`Remove "${topic.title}"?`}
-              description={
-                topic.typed
-                  ? "This takes it off your list. You can add it again."
-                  : "This takes it off your list, and it will not be suggested again. To bring it back, add it by name."
-              }
-              action="Remove"
-              onConfirm={() => change("DELETE")}
-              trigger={remove()}
-            />
-          ) : (
-            <>
-              <Button
-                ref={keepButton}
-                name="keep"
-                className={TAP}
-                disabled={busy}
-                aria-label={`Keep ${topic.title}`}
-                onClick={() => void change("PATCH", { status: "kept" })}
-              >
-                <Check /> Keep
-              </Button>
-              {remove(() => void change("DELETE"))}
-            </>
-          )}
+        <div className="flex items-center justify-end gap-1">
+          <div className="flex flex-col justify-end gap-2 md:flex-row">
+            {topic.kept ? (
+              <ConfirmDelete
+                name={topic.title}
+                title={`Remove "${topic.title}"?`}
+                description={
+                  topic.typed
+                    ? "This takes it off your list. You can add it again."
+                    : "This takes it off your list, and it will not be suggested again. To bring it back, add it by name."
+                }
+                action="Remove"
+                onConfirm={() => change("DELETE")}
+                trigger={remove()}
+              />
+            ) : (
+              <>
+                <Button
+                  ref={keepButton}
+                  name="keep"
+                  className={TAP}
+                  disabled={busy}
+                  aria-label={`Keep ${topic.title}`}
+                  onClick={() => void change("PATCH", { status: "kept" })}
+                >
+                  <Check /> Keep
+                </Button>
+                {remove(() => void change("DELETE"))}
+              </>
+            )}
+          </div>
+          {/* The name again, for a finger or a mouse: one link is enough for a screen reader and for Tab. */}
+          <Link
+            href={page}
+            tabIndex={-1}
+            aria-hidden="true"
+            className="-mr-3 grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-surface hover:text-primary md:size-9"
+          >
+            <ChevronRight className="size-4" />
+          </Link>
         </div>
       </DataTableCell>
     </DataTableRow>

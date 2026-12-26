@@ -110,6 +110,23 @@ describe("how each page stands", () => {
     expect(screen.getByRole("link", { name: "ACL tear" }).getAttribute("href")).toBe("/admin/study/topics/t1")
   })
 
+  // T4: a name in bold looked like the body area above it, which opens nothing.
+  it("every row ends with an arrow that opens the topic too, and is one link to a screen reader and to Tab", () => {
+    show([SUGGESTED, KEPT])
+    for (const { id, title } of [SUGGESTED, KEPT]) {
+      const name = screen.getByRole("link", { name: title })
+      const row = name.closest("tr")!
+      expect(within(row).getAllByRole("link")).toEqual([name])
+      expect(name.className).toContain("hover:underline")
+      const arrow = row.querySelector("td:last-child svg.lucide-chevron-right")!.closest("a")!
+      expect(arrow.getAttribute("href")).toBe(`/admin/study/topics/${id}`)
+      expect(arrow.tabIndex).toBe(-1)
+      // The last thing in the row: after Keep and Remove.
+      const pressable = [...row.querySelectorAll("a, button")]
+      expect(pressable.at(-1)).toBe(arrow)
+    }
+  })
+
   // T2: the badge alone did not say what was out of date, or what to press.
   it("Out of date says on hover what changed and what fixes it; no other badge has a note", () => {
     show([
