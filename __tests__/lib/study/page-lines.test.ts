@@ -136,6 +136,55 @@ describe("the words of a page, as they are shown", () => {
     expect(joinPageLines(page(`${long} `, "Emphasize it"))).toBe(`${long} Emphasize it`)
   })
 
+  // They ran into one line, like a sentence that wrapped: "Rotator cuff supraspinatus infraspinatus teres minor".
+  describe("that are labels under each other, in small letters", () => {
+    it.each([
+      ["alone", page("supraspinatus", "infraspinatus", "teres minor")],
+      ["under a title", page("Rotator cuff", "supraspinatus", "infraspinatus", "teres minor", "subscapularis")],
+      ["with room between them", page("Rotator cuff", "", "supraspinatus", "", "infraspinatus")],
+      ["after a point", page("• Test all four", "abduction", "external rotation", "lift")],
+      ["what he calls out to an athlete", page("Cues", "ribs down", "chin in", "chest up", "elbows out")],
+      [
+        "the cells of a table",
+        page("Muscle", "origin", "insertion", "nerve", "Serratus", "ribs", "scapula", "long thoracic"),
+      ],
+      ["with a sign of what it is", page("pain (night)", "weakness (arm)")],
+    ])("stay apart: %s", (_what, text) => {
+      expect(joinPageLines(text)).toBe(text)
+    })
+
+    it.each([
+      ["a line of more than three words", ["The blade tilts", "back far enough today", "arm stays high"]],
+      ["a small word at the end of a line", ["Lower trapezius", "lower part of", "every shoulder blade"]],
+      ["a small word at the end of the line above", ["Held in place by the", "bicipital", "groove"]],
+      ["a small word at the start of a line", ["Upper trapezius", "activity", "during elevation"]],
+      ["a comma", ["Supraspinatus,", "infraspinatus,", "teres minor"]],
+      ["a dash", ["Protects the vessels –", "often pressed", "later torn"]],
+      ["a slash", ["Decelerator/", "accelerator/", "stabilizer"]],
+      ["a full stop", ["The blade tilts", "back", "slowly."]],
+    ])("are not what these are, a sentence in a narrow box, by %s", (_what, lines) => {
+      expect(joinPageLines(page(...lines))).toBe(lines.join(" "))
+    })
+
+    it("nor is one line in small letters", () => {
+      expect(joinPageLines(page("Crucial Prerequisites", "to Shoulder Simplicity", "Two"))).toBe(
+        page("Crucial Prerequisites to Shoulder Simplicity", "Two"),
+      )
+      expect(joinPageLines(page("Supraglenoid", "tubercle"))).toBe("Supraglenoid tubercle")
+    })
+
+    it("nor where the PDF says that a line wrapped", () => {
+      expect(joinPageLines(page("Medial border ", "scapula ", "winging"))).toBe("Medial border scapula winging")
+      // Two of his slides: only the second line kept its space.
+      expect(joinPageLines(page("– Supraglenoid", "", "tubercle/superior ", "labrum"))).toBe(
+        "– Supraglenoid tubercle/superior labrum",
+      )
+      expect(joinPageLines(page("– Extend/Rotate/Lat", "", "erally Flex upper ", "cervical segments/head"))).toBe(
+        "– Extend/Rotate/Lat erally Flex upper cervical segments/head",
+      )
+    })
+  })
+
   it("starts a new point even where the line before it wrapped", () => {
     expect(joinPageLines(page("symptoms of ", "tendinopathy.  ", "•", "134 players ", "2. Next"))).toBe(
       page("symptoms of tendinopathy.", "• 134 players", "2. Next"),
