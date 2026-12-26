@@ -65,6 +65,18 @@ describe("which passages are shown", () => {
     ["scapulae", "Scapular tilt"],
     ["scapular", "The scapula tilts"],
     ["scapular", "Both scapulae tilt"],
+    ["humerus", "Humeral head"],
+    ["humeral", "Both humeri"],
+    ["ulna", "The ulnar nerve"],
+    ["ulnar", "Ulnae and radii"],
+    ["labrum", "Labral tears"],
+    ["labral", "The labra"],
+    ["thorax", "Thoracic rotation"],
+    ["thoracic", "On the thorax"],
+    ["spine", "Spinal flexion"],
+    ["spinal", "Two spines"],
+    ["radius", "Radial deviation"],
+    ["radial", "The radii"],
   ])("a search for %j finds %j by its words", (words, text) => {
     expect(pick([passage("p", { similarity: FAR, text })], words)).toEqual(["p"])
   })
@@ -73,6 +85,9 @@ describe("which passages are shown", () => {
     ["only in a longer word", "cap", "The scapula and the capsule"],
     ["only in a shorter word", "capsule", "A cap"],
     ["only in a word that begins with it", "scapula", "Scapulothoracic rhythm"],
+    ["only in a word that ends with it", "thoracic", "Scapulothoracic rhythm"],
+    ["only a word that is spelt nearly like it", "spine", "Spin, and keep spinning"],
+    ["only another bone", "ulna", "The radial head"],
     ["only small words", "how does it do that when the arm is up", "This is how the ball does that when it is not up"],
     ["only the how many of a question", "how many sets, how much rest", "Many rooms. Much of it is old."],
     ["only the s or the t after an apostrophe", "Murphy's", "It’s the T1's"],

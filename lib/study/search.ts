@@ -55,26 +55,43 @@ const WORD = /[\p{L}\p{N}]+/gu
 
 /** The same for "wing", "wings" and "winging", and for "injury" and "injuries". It need not be a word. */
 // ponytail: English endings by rule, so some words a coach uses are taken for another one: "roll" finds "role", and
-// "lat" finds "late". "Scapular" is there by name: other pairs like it ("humerus" and "humeral", "ulna" and "ulnar") are
-// still two words. A real stemmer if he ever misses something by it; the English one of the database does not join them.
+// "lat" finds "late". A real stemmer if he ever misses something by it; the English one of the database does not join
+// the words of a part below either.
 const stem = (word: string) =>
   word
     .replace(/^(.{3,}?)(?:ings?|(?<!e)ed|es|s|e)$/, "$1")
     // Only letters: 100 is not 10, and T11 is not T1.
     .replace(/(\p{L})\1$/u, "$1")
     .replace(/y$/, "i")
-    .replace(/^scapular$/, "scapula")
 
 /**
- * His words for the database's own word search, which takes "scapula" and "scapular" for two words: with either, both.
- * Without it a passage with the other one is found only when it is among the nearest 40 of its course.
+ * Words for one part of the body that no rule about endings joins: each line is one word to him. With the plurals that
+ * the database's own word search keeps apart too, and "spines", which `stem` would make "spin".
  */
-export const withBothForms = (words: string) => words.replace(/\bscapula[ers]?\b/gi, "scapula scapular")
+const PARTS = [
+  "scapula scapular",
+  "humerus humeri humeral",
+  "ulna ulnar",
+  "labrum labra labral",
+  "thorax thoracic",
+  "spine spines spinal",
+  "radius radii radial",
+].map((forms) => forms.split(" "))
+const PART_OF = new Map(PARTS.flatMap((forms) => forms.map((form) => [form, forms] as const)))
+/** All the forms of a word in PARTS, also of its other plurals ("scapulae"). */
+const formsOf = (lower: string) => PART_OF.get(lower) ?? PART_OF.get(stem(lower))
+
+/**
+ * His words for the database's own word search, which takes "scapula" and "scapular" for two words: with one form, all.
+ * Without it a passage with another one is found only when it is among the nearest 40 of its course.
+ */
+export const withAllForms = (words: string) =>
+  words.replace(WORD, (word) => formsOf(word.toLowerCase())?.join(" ") ?? word)
 
 /** Null for a word that does not count: a small one, or one of a single letter or number. */
 function keyOf(word: string): string | null {
   const lower = word.toLowerCase()
-  return lower.length < 2 || SMALL.has(lower) ? null : stem(lower)
+  return lower.length < 2 || SMALL.has(lower) ? null : (formsOf(lower)?.[0] ?? stem(lower))
 }
 
 interface Hit {

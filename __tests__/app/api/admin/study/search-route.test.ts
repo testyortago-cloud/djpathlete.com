@@ -130,10 +130,16 @@ describe("POST /search", () => {
     )
   })
 
-  // The database's own word search keeps the two apart, so a big course would lose the passages with the other one.
+  // The database's own word search keeps them apart, so a big course would lose the passages with another form.
   it.each([
     ["Serratus scapula", "Serratus or scapula or scapular"],
     ["Scapular tilt", "scapula or scapular or tilt"],
+    ["Humeral head", "humerus or humeri or humeral or head"],
+    ["ulnae", "ulna or ulnar"],
+    ["labral", "labrum or labra or labral"],
+    ["thorax", "thorax or thoracic"],
+    ["spines", "spine or spines or spinal"],
+    ["radius", "radius or radii or radial"],
     ["scapulothoracic", "scapulothoracic"],
   ])("a search for %j asks the database for %j, and for what he means as he typed it", async (words, query) => {
     await search({ words })
