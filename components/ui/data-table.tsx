@@ -164,10 +164,12 @@ function DataTableFooter({ className, ...props }: React.ComponentProps<"div">) {
  */
 type DataTableBadgeTone = "neutral" | "success" | "warning" | "info" | "danger"
 
+// The green and orange text are the brand colours darkened: as they are, on their own tint, they read at 3.99:1 and
+// 2.39:1, under the 4.5:1 text this size needs. Darkened they are 5.72:1 and 5.58:1 (Study audit X2 and T2).
 const BADGE_TONES: Record<DataTableBadgeTone, string> = {
   neutral: "bg-muted text-muted-foreground",
-  success: "bg-success/10 text-success",
-  warning: "bg-accent/15 text-accent",
+  success: "bg-success/10 text-[color:color-mix(in_oklch,var(--success),black_15%)]",
+  warning: "bg-accent/15 text-[color:color-mix(in_oklch,var(--accent),black_30%)]",
   info: "bg-primary/10 text-primary",
   danger: "bg-destructive/10 text-destructive",
 }

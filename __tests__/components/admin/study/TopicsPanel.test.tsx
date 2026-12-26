@@ -110,6 +110,18 @@ describe("how each page stands", () => {
     expect(screen.getByRole("link", { name: "ACL tear" }).getAttribute("href")).toBe("/admin/study/topics/t1")
   })
 
+  // T2: the badge alone did not say what was out of date, or what to press.
+  it("Out of date says on hover what changed and what fixes it; no other badge has a note", () => {
+    show([
+      { ...KEPT, id: "b", title: "b", page: "ready", outOfDate: true },
+      { ...KEPT, id: "a", title: "a", page: "ready" },
+    ])
+    expect(screen.getByText("Out of date").getAttribute("title")).toBe(
+      "Your courses changed since this page was made. Open it and press Make again.",
+    )
+    expect(screen.getAllByText("Page ready").map((b) => b.getAttribute("title"))).toEqual([null, null])
+  })
+
   it("an uncovered topic reads Not covered", () => {
     show([{ ...KEPT, id: "u", title: "Hip flexor strain", page: "uncovered" }])
     const said = screen.getByRole("link", { name: "Hip flexor strain" }).parentElement!.textContent

@@ -20,7 +20,13 @@ const GAP_STATES: Record<GapView["status"], Says> = {
   dismissed: { says: "Dismissed", tone: "neutral" },
 }
 
-const Badge = ({ says, tone }: Says) => <DataTableBadge tone={tone}>{says}</DataTableBadge>
+const Badge = ({ says, tone, note }: Says & { note?: string }) => (
+  <DataTableBadge tone={tone} title={note}>
+    {says}
+  </DataTableBadge>
+)
+
+const OUT_OF_DATE = "Your courses changed since this page was made. Open it and press Make again."
 
 export function TopicBadges({ topic: { kept, page, outOfDate } }: { topic: TopicView }) {
   if (!kept) return <Badge says="Suggested" tone="info" />
@@ -28,7 +34,7 @@ export function TopicBadges({ topic: { kept, page, outOfDate } }: { topic: Topic
     <>
       <Badge says="Kept" tone="success" />
       <Badge {...PAGE_STATES[page]} />
-      {outOfDate && <Badge says="Out of date" tone="warning" />}
+      {outOfDate && <Badge says="Out of date" tone="warning" note={OUT_OF_DATE} />}
     </>
   )
 }
