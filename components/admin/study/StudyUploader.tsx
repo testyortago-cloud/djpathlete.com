@@ -3,11 +3,13 @@
 // components/admin/study/StudyUploader.tsx — drop a course folder (or files, or a Loom link), see the plan, then send it.
 // Folder = course, sub-folder = module, file goes straight into its module (lib/study/folder-map.ts decides). Nothing is sent until the
 // owner has ticked the "allowed to keep a copy" box, once for a course. With `courseId` everything goes into that course
-// instead: no course is made, and a dropped folder's sub-folders become modules of it.
+// instead: no course is made, and a dropped folder's sub-folders become modules of it. Files that came without a folder
+// are one course that he names, or he lets Study say which course each is from and changes what he likes (ArrangeBoard).
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { CheckCircle2, Clock, FolderUp, Loader2, Plus, TriangleAlert, Upload, XCircle } from "lucide-react"
+import { CheckCircle2, Clock, FolderUp, Loader2, Plus, Sparkles, TriangleAlert, Upload, XCircle } from "lucide-react"
+import { ArrangeBoard } from "@/components/admin/study/ArrangeBoard"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
@@ -21,9 +23,17 @@ import {
   statusOf,
 } from "@/components/admin/study/study-api"
 import { TAP } from "@/components/admin/study/WriteUpPanel"
+import { looseIn, withSuggestion, type Board, type Suggestion } from "@/lib/study/board"
 import { classifyStudyFile } from "@/lib/study/file-kinds"
 import { readVideoSeconds, retryWhileDown, uploadResumable } from "@/lib/study/video-upload"
-import { isLoomUrl, NOT_LOOM_LINK, parseWebloc, planStudyUpload, type PlannedItem } from "@/lib/study/folder-map"
+import {
+  isLoomUrl,
+  NOT_LOOM_LINK,
+  parseWebloc,
+  planStudyUpload,
+  type PlannedCourse,
+  type PlannedItem,
+} from "@/lib/study/folder-map"
 import { cn } from "@/lib/utils"
 
 const AT_A_TIME = 3
@@ -45,6 +55,9 @@ type Task = {
   module?: number
 }
 type Ids = { courseId: string; moduleId?: string }
+/** A course that files go to. One he has already comes with its id. */
+type Target = PlannedCourse & { id?: string; allowed?: boolean }
+const BOARD_WORDS = { group: "course", none: "Not in a course yet" }
 
 /**
  * The whole name, wrapped, at every width: cut to one line, a long Loom name lost its end and hovering showed nothing
@@ -61,6 +74,11 @@ export function formatSize(bytes: number): string {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 const baseName = (path: string) => path.split("/").pop() ?? path
+/** A link that he pasted has no name of its own. */
+const itemName = (item: PlannedItem) =>
+  item.kind === "file"
+    ? baseName(item.path)
+    : `Loom link: ${LOOM_PATH.test(item.path) ? item.url : loomTitle(item.path)}`
 const loomTitle = (path: string) =>
   baseName(path)
     .replace(/\.[^.]*$/, "")
@@ -99,14 +117,16 @@ async function collectDropped(dt: DataTransfer): Promise<Picked[]> {
 
 export function StudyUploader({
   courseId,
+  courses = [],
   saidAllowed = false,
 }: {
   courseId?: string
+  /** The ones he has, that a loose file can go to. `allowed`: he has ticked the box for it before. */
+  courses?: { id: string; title: string; allowed: boolean }[]
   /** He has ticked the box for this course before: it is not asked again, and the day he did stays as it is. */
   saidAllowed?: boolean
 } = {}) {
   const router = useRouter()
-  const fixedCourseId = courseId
   const filesInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
   const [files, setFiles] = useState<Map<string, File>>(new Map())
@@ -117,17 +137,20 @@ export function StudyUploader({
   const [loomText, setLoomText] = useState("")
   const [loomError, setLoomError] = useState("")
   const [courseName, setCourseName] = useState("")
+  /** The loose files in more than one course. Null while they are all one course. */
+  const [board, setBoard] = useState<Board | null>(null)
+  const [sorting, setSorting] = useState(false)
+  const [sortProblem, setSortProblem] = useState("")
   const [allowed, setAllowed] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [rows, setRows] = useState<Record<string, Row> | null>(null)
   const [running, setRunning] = useState(false)
   const tasks = useRef<Map<string, Task>>(new Map())
-  const courseTitles = useRef<string[]>([])
   const memo = useRef<Map<string, Promise<string>>>(new Map())
   // Big files that are fully uploaded but not confirmed, by task: Try again only confirms them.
   const uploaded = useRef<Map<string, string>>(new Map())
   // The files and plan a run started with. Retrying reads these, not the live picker state.
-  const run = useRef<{ files: Map<string, File>; courses: ReturnType<typeof planStudyUpload>["courses"] } | null>(null)
+  const run = useRef<{ files: Map<string, File>; courses: Target[] } | null>(null)
 
   // Closing the tab mid-upload leaves a file that never finishes ("Upload stopped" on the course page): ask first.
   const uploading = rows !== null && Object.values(rows).some((r) => r.status === "uploading")
@@ -153,13 +176,58 @@ export function StudyUploader({
     })
   }, [files, weblocs, lengths, loomLinks])
 
-  const needsName = !courseId && plan.courses.some((c) => c.title === "")
+  const loose = (!courseId && plan.courses.find((c) => c.title === "")?.loose) || []
+  const looseItems = loose.map((item) => ({ id: item.path, name: itemName(item) }))
+  const targets: Target[] = plan.courses.flatMap((c): Target[] => {
+    if (courseId) return [{ ...c, title: "this course", id: courseId, allowed: saidAllowed }]
+    if (c.title) return [c]
+    if (!board) return [{ ...c, title: courseName.trim().slice(0, 200) }]
+    return board.groups
+      .map((g) => ({
+        ...courses.find((own) => own.id === g.id),
+        title: g.title.trim(),
+        modules: [],
+        loose: loose.filter((item) => board.place[item.path] === g.id),
+      }))
+      .filter((t) => t.loose.length > 0)
+  })
+  const unsorted = board ? looseIn(board, looseItems) : []
+  const allAllowed = targets.length > 0 && targets.every((t) => t.allowed)
   const canUpload =
-    (saidAllowed || allowed) &&
+    (allAllowed || allowed) &&
     !running &&
+    !sorting &&
     checking === 0 &&
-    plan.courses.length > 0 &&
-    (!needsName || courseName.trim() !== "")
+    targets.length > 0 &&
+    unsorted.length === 0 &&
+    targets.every((t) => t.title !== "")
+
+  /** Asks which course each loose file is from. When it can't be said, he gets the board all the same. */
+  async function sort() {
+    const now = board ?? { groups: [], place: {} }
+    const own = courses.map(({ id, title }) => ({ id, title, named: true }))
+    const others = own.filter((c) => !now.groups.some((g) => g.id === c.id))
+    const all = { ...now, groups: [...now.groups, ...others] }
+    const asked = looseIn(now, looseItems)
+    setSorting(true)
+    setSortProblem("")
+    try {
+      const said = await api<Suggestion>(`${BASE}/organize/suggest`, "POST", {
+        kind: "upload",
+        groups: all.groups.map((g) => g.title.trim()).filter(Boolean),
+        items: asked.map((i) => i.name),
+      })
+      const ids = asked.map((i) => i.id)
+      const next = withSuggestion(all, ids, said, false)
+      const used = new Set(Object.values(next.place))
+      setBoard({ ...next, groups: next.groups.filter((g) => used.has(g.id) || now.groups.includes(g)) })
+    } catch (err) {
+      setSortProblem(messageOf(err))
+      setBoard(now)
+    } finally {
+      setSorting(false)
+    }
+  }
 
   async function addPicked(picked: Picked[]) {
     const texts = await Promise.all(
@@ -216,14 +284,14 @@ export function StudyUploader({
   async function prepare(t: Task): Promise<Ids> {
     const course = run.current!.courses[t.course]
     const courseId = await once(`c${t.course}`, async () => {
-      if (fixedCourseId) return fixedCourseId
+      if (course.id) return course.id
       const created = await api<{ course: { id: string } }>(`${BASE}/courses`, "POST", {
-        title: courseTitles.current[t.course],
+        title: course.title,
         body_areas: [],
       })
       return created.course.id
     })
-    if (!saidAllowed) {
+    if (!course.allowed) {
       await once(`t${t.course}`, async () => {
         await api(`${BASE}/courses/${courseId}`, "PATCH", { terms_ok: true })
         return courseId
@@ -315,16 +383,13 @@ export function StudyUploader({
 
   async function start() {
     const list: Task[] = []
-    courseTitles.current = plan.courses.map((c) =>
-      courseId ? "this course" : c.title || courseName.trim().slice(0, 200),
-    )
-    run.current = { files, courses: plan.courses }
-    plan.courses.forEach((c, ci) => {
+    run.current = { files, courses: targets }
+    targets.forEach((c, ci) => {
       c.modules.forEach((m, mi) =>
         m.items.forEach((item, ii) =>
           list.push({
             key: `${ci}.${mi}.${ii}`,
-            name: item.kind === "loom" ? `Loom link: ${loomTitle(item.path)}` : baseName(item.path),
+            name: itemName(item),
             size: item.kind === "file" ? item.size : undefined,
             item,
             title: loomTitle(item.path),
@@ -396,7 +461,7 @@ export function StudyUploader({
     // being read is said in full whenever it is not the number just added.
     const which = reading === n ? (n === 1 ? "it" : "them") : plural(reading, "file")
     const being = reading ? `. Study is reading ${which} now.` : ""
-    toast.success(`${plural(n, "file")} added to ${courseTitles.current[ci]}${being}`)
+    toast.success(`${plural(n, "file")} added to ${run.current!.courses[ci].title}${being}`)
   }
 
   function startOver() {
@@ -405,6 +470,8 @@ export function StudyUploader({
     setLengths(new Map())
     setLoomLinks([])
     setCourseName("")
+    setBoard(null)
+    setSortProblem("")
     setAllowed(false)
     setRows(null)
   }
@@ -457,6 +524,12 @@ export function StudyUploader({
       </div>
     )
   }
+
+  const sortButton = (label: string) => (
+    <Button variant="outline" className={TAP} disabled={sorting || checking > 0} onClick={() => void sort()}>
+      {sorting ? <Loader2 className="animate-spin" /> : <Sparkles />} {label}
+    </Button>
+  )
 
   return (
     <div className="space-y-5 p-6">
@@ -537,11 +610,37 @@ export function StudyUploader({
         <div className="space-y-3">
           {plan.courses.map((c) => {
             const count = c.modules.reduce((n, m) => n + m.items.length, 0) + c.loose.length
+            const nameless = !courseId && c.title === ""
+            if (nameless && board) {
+              return (
+                <div key={c.title} className="space-y-4 rounded-lg border border-border bg-surface/50 p-4 max-sm:p-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <p className="max-w-xl text-sm text-muted-foreground">
+                      Each file goes to the course it is under. Change a name, or move a file. Nothing is uploaded until
+                      you press Upload.
+                    </p>
+                    <Button variant="outline" className={TAP} disabled={sorting} onClick={() => setBoard(null)}>
+                      Put them in one course
+                    </Button>
+                  </div>
+                  <div inert={sorting} className={cn(sorting && "opacity-60")}>
+                    <ArrangeBoard
+                      board={board}
+                      items={looseItems}
+                      others={courses.map(({ id, title }) => ({ id, title, named: true }))}
+                      words={BOARD_WORDS}
+                      onChange={setBoard}
+                    />
+                  </div>
+                  {unsorted.length > 0 && sortButton(`Sort the ${plural(unsorted.length, "file")} not in a course yet`)}
+                </div>
+              )
+            }
             return (
               <div key={c.title} className="rounded-lg border border-border p-4 wrap-anywhere">
                 {courseId ? (
                   c.title && <p className="font-semibold text-primary">From folder {c.title}</p>
-                ) : c.title === "" ? (
+                ) : nameless ? (
                   <div className="max-w-sm">
                     <Label htmlFor="study-course-name">Course name</Label>
                     <Input
@@ -572,11 +671,26 @@ export function StudyUploader({
                     </li>
                   )}
                 </ul>
+                {nameless && (
+                  <div className="mt-4 border-t border-border pt-4">
+                    {sortButton(count === 1 ? "Suggest a course for it" : "Suggest courses for these")}
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      {count === 1 ? "Is it from a course you have already?" : "Are they from more than one course?"}{" "}
+                      Study looks at the file names and puts each file in a course, one you have or a new one. It costs
+                      less than $0.01.
+                    </p>
+                  </div>
+                )}
               </div>
             )
           })}
         </div>
       )}
+
+      {/* Always on the page: a screen reader only says what changes in it. */}
+      <p role="alert" className={sortProblem ? "rounded-lg bg-error/10 px-4 py-3 text-sm" : "sr-only"}>
+        {sortProblem}
+      </p>
 
       {plan.refused.length > 0 && (
         <div className="rounded-lg border border-warning/40 bg-warning/5 p-4">
@@ -596,13 +710,15 @@ export function StudyUploader({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {saidAllowed ? (
-          <p className="text-sm text-muted-foreground">You said you may keep a copy of this course.</p>
+        {saidAllowed || allAllowed ? (
+          <p className="text-sm text-muted-foreground">
+            You said you may keep a copy of {targets.length > 1 ? "these courses" : "this course"}.
+          </p>
         ) : (
           // The box is in its label, so that the whole line can be pressed.
           <Label htmlFor="study-allowed" className="max-md:min-h-11 max-md:leading-snug">
             <Checkbox id="study-allowed" checked={allowed} onCheckedChange={(v) => setAllowed(v === true)} />
-            I&apos;m allowed to keep a copy of this course
+            I&apos;m allowed to keep a copy of {targets.length > 1 ? "these courses" : "this course"}
           </Label>
         )}
         <Button className={TAP} disabled={!canUpload} onClick={() => void start()}>

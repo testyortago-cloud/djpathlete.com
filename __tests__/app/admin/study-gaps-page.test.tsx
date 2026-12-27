@@ -21,6 +21,7 @@ vi.mock("@/lib/db/study-areas", async () => {
 vi.mock("@/lib/db/study-chunks", () => ({ listStudyPassageAreas: async () => [] }))
 vi.mock("@/lib/db/study-courses", () => ({ listStudyCourses: async () => [] }))
 vi.mock("@/lib/db/study-files", () => ({ listStudyFileSummaries: async () => [] }))
+vi.mock("@/lib/db/study-folders", () => ({ listStudyFolders: async () => [] }))
 vi.mock("@/lib/db/study-modules", () => ({ listStudyModuleSummaries: async () => [] }))
 vi.mock("@/lib/db/study-outputs", () => ({
   listStudyTopicPages: async () => [],

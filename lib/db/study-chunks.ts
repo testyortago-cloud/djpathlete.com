@@ -121,7 +121,25 @@ export async function listStudyPassageTexts(
   )
 }
 
-/** The same without the words, for the course page, which only asks whether the files have changed. */
+/** The first passage of each file that has been read: what a file is about, when its name does not say it. */
+export async function listStudyFirstPassages(
+  supabase: SupabaseClient,
+  businessId: string,
+  courseId: string,
+): Promise<{ id: string; file_id: string; text: string }[]> {
+  return allPassages((from, to) =>
+    supabase
+      .from("study_chunks")
+      .select("id, file_id, text")
+      .eq("business_id", businessId)
+      .eq("course_id", courseId)
+      .eq("position", 0)
+      .order("id")
+      .range(from, to),
+  )
+}
+
+/** Like listStudyPassageTexts, without the words, for the course page, which only asks whether the files have changed. */
 export async function listStudyPassageIds(
   supabase: SupabaseClient,
   businessId: string,

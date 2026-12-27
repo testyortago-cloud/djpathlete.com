@@ -11,6 +11,8 @@ export interface StudyCourse {
   source: string | null
   notes: string | null
   body_areas: StudyBodyArea[]
+  /** Null when it is in none. */
+  folder_id: string | null
   terms_ok_at: string | null
   created_by: string | null
   created_at: string

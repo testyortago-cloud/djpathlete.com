@@ -5,6 +5,7 @@ import { createStudyRecorder, expectAllScoped, hasOp } from "../../helpers/study
 import {
   clearStudyChunksForFile,
   countStudyChunksByFile,
+  listStudyFirstPassages,
   listStudyPassageAreas,
   listStudyTopicPassages,
   matchStudyChunks,
@@ -83,6 +84,19 @@ describe("countStudyChunksByFile", () => {
     for (const q of rec.queries) expect(hasOp(q, "eq", "course_id", COURSE)).toBe(true)
     expect(hasOp(rec.queries[1], "range", 1000, 1999)).toBe(true)
   })
+})
+
+it("reads only the first passage of each file of a course, past 1,000 files", async () => {
+  const rec = createStudyRecorder((q) => ({
+    data: Array(hasOp(q, "range", 0, 999) ? 1000 : 2).fill({}),
+    error: null,
+  }))
+  expect(await listStudyFirstPassages(rec.client as unknown as SupabaseClient, BIZ, COURSE)).toHaveLength(1002)
+  expectAllScoped(rec.queries, BIZ)
+  for (const q of rec.queries) {
+    expect(hasOp(q, "eq", "course_id", COURSE)).toBe(true)
+    expect(hasOp(q, "eq", "position", 0)).toBe(true)
+  }
 })
 
 describe("the passages topics are suggested from", () => {

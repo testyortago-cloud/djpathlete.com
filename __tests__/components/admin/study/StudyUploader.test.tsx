@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 const uploadToSignedUrl = vi.fn()
 vi.mock("@/lib/firebase-client-upload", () => ({
@@ -39,6 +39,8 @@ function stubFetch(
     confirmStatus?: number
     resumable?: boolean
     read?: { queued: number } | { status: number }
+    /** What Study says when it is asked which course each file is from: a list of groups, or why it can't. */
+    sorts?: ({ title: string; items: number[] }[] | string)[]
   } = {},
 ) {
   const calls: string[] = []
@@ -55,10 +57,14 @@ function stubFetch(
       bodies.push({ url, ...body })
       const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
       n += 1
+      if (url === "/api/admin/study/organize/suggest") {
+        const said = opts.sorts!.shift()!
+        return typeof said === "string" ? json({ error: said }, 502) : json({ groups: said })
+      }
       if (url === "/api/admin/study/courses") return json({ course: { id: "c1" } }, 201)
       if (url === "/api/admin/study/courses/c1") return json({ course: { id: "c1" } })
-      if (url === "/api/admin/study/courses/c9") return json({ course: { id: "c9" } })
-      if (/^\/api\/admin\/study\/courses\/c[19]\/process$/.test(url)) {
+      if (/^\/api\/admin\/study\/courses\/c[89]$/.test(url)) return json({ course: { id: url.slice(-2) } })
+      if (/^\/api\/admin\/study\/courses\/c[189]\/process$/.test(url)) {
         const read = opts.read ?? { queued: 0 }
         return "status" in read
           ? json({ error: "We couldn't start reading this file. Press Try again." }, read.status)
@@ -537,6 +543,174 @@ describe("StudyUploader", () => {
       await waitFor(() => expect(toastSuccess).toHaveBeenCalled())
       expect(calls).not.toContain("POST /api/admin/study/courses")
       expect(calls).toContain("POST /api/admin/study/courses/c9/modules")
+    })
+  })
+
+  describe("loose files of more than one course", () => {
+    const COURSES = [
+      { id: "c9", title: "Nuances of the Neck", allowed: true },
+      { id: "c8", title: "Shoulder", allowed: false },
+    ]
+    const FILES = ["neck part 2.pdf", "ACL 1.pdf", "ACL 2.pdf", "scan 4.pdf"]
+    const SAID = [
+      { title: "Nuances of the neck", items: [0] },
+      { title: "ACL rehab", items: [1, 2] },
+    ]
+    const SORT = "Suggest courses for these"
+    const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }))
+    const cards = () =>
+      screen.getAllByRole("region").map((card) => [
+        card.getAttribute("aria-label"),
+        ...within(card)
+          .queryAllByRole("button", { name: /^Move / })
+          .map((b) => b.getAttribute("aria-label")!.slice(5)),
+      ])
+    async function move(name: string, to: string) {
+      fireEvent.pointerDown(screen.getByRole("button", { name: `Move ${name}` }), { button: 0, ctrlKey: false })
+      fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: to }))
+    }
+    async function chosen(names = FILES, courses = COURSES) {
+      render(<StudyUploader courses={courses} />)
+      pick(
+        names.map((name) => file(name)),
+        "Files to add",
+      )
+      await screen.findByLabelText("Course name")
+    }
+    async function sorted(sorts: NonNullable<Parameters<typeof stubFetch>[0]>["sorts"] = [SAID]) {
+      const calls = stubFetch({ sorts, read: { queued: 0 } })
+      await chosen()
+      press(SORT)
+      await screen.findByRole("button", { name: "Put them in one course" })
+      return calls
+    }
+
+    it("are shown under the course that Study says, one he has or a new one. Nothing is uploaded", async () => {
+      const calls = await sorted()
+      expect(cards()).toEqual([
+        ["Nuances of the Neck", "neck part 2.pdf"],
+        ["ACL rehab", "ACL 1.pdf", "ACL 2.pdf"],
+        ["Not in a course yet", "scan 4.pdf"],
+      ])
+      expect(screen.getByText("Already in your library")).toBeTruthy()
+      expect((screen.getByLabelText("Name of the course") as HTMLInputElement).value).toBe("ACL rehab")
+      expect(calls).toEqual(["POST /api/admin/study/organize/suggest"])
+      expect(calls.bodies[0]).toMatchObject({
+        kind: "upload",
+        groups: ["Nuances of the Neck", "Shoulder"],
+        items: FILES,
+      })
+    })
+
+    it("can't be uploaded while one is in no course, or a course has no name", async () => {
+      await sorted()
+      tick()
+      const off = () => (uploadButton() as HTMLButtonElement).disabled
+      expect(off()).toBe(true)
+      await move("scan 4.pdf", "New course…")
+      expect(off()).toBe(true)
+      fireEvent.change(screen.getAllByLabelText("Name of the course")[1], { target: { value: "Scans" } })
+      expect(off()).toBe(false)
+    })
+
+    it("go to the course they are under: a new one is made once, and the day he may keep a copy is not changed", async () => {
+      const calls = await sorted()
+      await move("scan 4.pdf", "Nuances of the Neck")
+      expect(screen.getByText("I'm allowed to keep a copy of these courses")).toBeTruthy()
+      tick()
+      fireEvent.click(uploadButton())
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalledTimes(2))
+      const sent = calls.bodies.filter((b) => b.url === "/api/admin/study/files/upload-url")
+      expect(sent.map((b) => [b.filename, b.course_id]).sort()).toEqual([
+        ["ACL 1.pdf", "c1"],
+        ["ACL 2.pdf", "c1"],
+        ["neck part 2.pdf", "c9"],
+        ["scan 4.pdf", "c9"],
+      ])
+      const made = calls.bodies.filter((b) => b.url === "/api/admin/study/courses")
+      expect(made.map((b) => b.title)).toEqual(["ACL rehab"])
+      expect(calls.filter((c) => c.startsWith("PATCH /api/admin/study/courses/"))).toEqual([
+        "PATCH /api/admin/study/courses/c1",
+      ])
+      expect(toastSuccess.mock.calls.map((c) => c[0]).sort()).toEqual([
+        "2 files added to ACL rehab",
+        "2 files added to Nuances of the Neck",
+      ])
+    })
+
+    it("does not ask if he may keep a copy when every course is one he said it for", async () => {
+      const calls = stubFetch({ sorts: [[{ title: "Nuances of the Neck", items: [0] }]] })
+      await chosen([FILES[0]])
+      press("Suggest a course for it")
+      await screen.findByText("You said you may keep a copy of this course.")
+      expect(screen.queryByRole("checkbox")).toBeNull()
+      fireEvent.click(uploadButton())
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("1 file added to Nuances of the Neck"))
+      expect(calls.filter((c) => c.startsWith("PATCH /api/admin/study/courses/"))).toEqual([])
+    })
+
+    it("asks it, and saves it, for one he has not said it for", async () => {
+      const calls = await sorted([[{ title: "Shoulder", items: [0, 1, 2, 3] }]])
+      tick()
+      fireEvent.click(uploadButton())
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalled())
+      expect(calls).toContain("PATCH /api/admin/study/courses/c8")
+      expect(calls).not.toContain("POST /api/admin/study/courses")
+    })
+
+    it("sorts only what is left the next time, and keeps what he did", async () => {
+      const calls = await sorted([SAID, [{ title: "Scans", items: [0] }]])
+      fireEvent.change(screen.getByLabelText("Name of the course"), { target: { value: "Knee" } })
+      press("Sort the 1 file not in a course yet")
+      await waitFor(() => expect(cards().at(-1)).toEqual(["Not in a course yet"]))
+      expect(cards().slice(1, 3)).toEqual([
+        ["Knee", "ACL 1.pdf", "ACL 2.pdf"],
+        ["Scans", "scan 4.pdf"],
+      ])
+      expect(calls.bodies[1]).toMatchObject({
+        groups: ["Nuances of the Neck", "Knee", "Shoulder"],
+        items: ["scan 4.pdf"],
+      })
+    })
+
+    it("can be sorted by hand when Study can't say", async () => {
+      await sorted(["Study could not suggest anything just now."])
+      expect(screen.getAllByRole("alert").map((a) => a.textContent)).toContain(
+        "Study could not suggest anything just now.",
+      )
+      expect(cards()).toEqual([["Not in a course yet", ...FILES]])
+      // Every course he has is there to choose.
+      await move("ACL 1.pdf", "Shoulder")
+      expect(cards()[0]).toEqual(["Shoulder", "ACL 1.pdf"])
+    })
+
+    it("can be one course after all, with the name he gave it", async () => {
+      stubFetch({ sorts: [SAID] })
+      await chosen()
+      fireEvent.change(screen.getByLabelText("Course name"), { target: { value: "Mixed" } })
+      press(SORT)
+      press((await screen.findByRole("button", { name: "Put them in one course" })).textContent!)
+      expect((screen.getByLabelText("Course name") as HTMLInputElement).value).toBe("Mixed")
+      expect(screen.queryByText("Not in a course yet")).toBeNull()
+    })
+
+    it("a file that is added later is in no course yet", async () => {
+      await sorted()
+      pick([file("late.pdf")], "Files to add")
+      await waitFor(() => expect(cards().at(-1)).toEqual(["Not in a course yet", "scan 4.pdf", "late.pdf"]))
+    })
+
+    it("is not offered for a folder, which is a course, nor on the page of a course", async () => {
+      stubFetch()
+      const { unmount } = render(<StudyUploader courses={COURSES} />)
+      pick([file("Course/Week 1/a.pdf")])
+      await screen.findByText("Week 1")
+      expect(screen.queryByRole("button", { name: /^Suggest/ })).toBeNull()
+      unmount()
+      render(<StudyUploader courseId="c9" />)
+      pick([file("a.pdf"), file("b.pdf")], "Files to add")
+      await screen.findByText("0 modules · 2 files")
+      expect(screen.queryByRole("button", { name: /^Suggest/ })).toBeNull()
     })
   })
 })

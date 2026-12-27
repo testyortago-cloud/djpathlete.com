@@ -1,11 +1,12 @@
 import Link from "next/link"
-import { Library, Plus } from "lucide-react"
+import { Folder, FolderInput, Library, Plus } from "lucide-react"
 import { requirePermission } from "@/lib/permissions/guard"
 import { resolveAdminTenant } from "@/lib/tenancy/resolve"
 import { listStudyAreas } from "@/lib/db/study-areas"
-import { listStudyCourses } from "@/lib/db/study-courses"
+import { listStudyCourses, type StudyCourse } from "@/lib/db/study-courses"
 import { listStudyFileSummaries, type StudyFileSummary } from "@/lib/db/study-files"
 import { listStudyPassageAreas } from "@/lib/db/study-chunks"
+import { listStudyFolders } from "@/lib/db/study-folders"
 import { listStudyModuleSummaries } from "@/lib/db/study-modules"
 import { listStudyGaps } from "@/lib/db/study-questions"
 import { listStudyTopics } from "@/lib/db/study-topics"
@@ -41,7 +42,7 @@ const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", y
 export default async function AdminStudyPage() {
   await requirePermission("study")
   const { businessId } = await resolveAdminTenant()
-  const [courses, summaries, modules, passages, topics, gaps, bodyAreas] = await Promise.all([
+  const [courses, summaries, modules, passages, topics, gaps, bodyAreas, folders] = await Promise.all([
     listStudyCourses(businessId),
     listStudyFileSummaries(businessId),
     listStudyModuleSummaries(businessId),
@@ -49,6 +50,7 @@ export default async function AdminStudyPage() {
     listStudyTopics(businessId),
     listStudyGaps(businessId),
     listStudyAreas(businessId),
+    listStudyFolders(businessId),
   ])
   // Without the topics' pages: a card only counts topics.
   const areas = toAreas({
@@ -68,6 +70,48 @@ export default async function AdminStudyPage() {
     list.push(s)
     filesByCourse.set(s.course_id, list)
   }
+
+  const courseRow = (c: StudyCourse) => {
+    const files = filesByCourse.get(c.id) ?? []
+    const { tone, label } = courseStatus(files)
+    const status = <DataTableBadge tone={tone}>{label}</DataTableBadge>
+    const updated = day.format(new Date(c.updated_at))
+    const about = areas.filter((a) => a.courses.some(({ id }) => id === c.id))
+    const badges = about.map(({ area, label }) => (
+      <DataTableBadge key={area ?? GENERAL} className="whitespace-nowrap">
+        {label}
+      </DataTableBadge>
+    ))
+    return (
+      <DataTableRow key={c.id}>
+        <DataTableCell className="max-md:wrap-anywhere">
+          <Link href={`/admin/study/courses/${c.id}`} className={`${LINK} font-medium text-primary hover:underline`}>
+            {c.title}
+          </Link>
+          {c.source && <p className="text-xs text-muted-foreground">{c.source}</p>}
+          <div className="mt-1 flex flex-wrap gap-1 md:hidden">{badges}</div>
+          <div className={`${UNDER} mt-2`}>
+            {files.length} {files.length === 1 ? "file" : "files"}
+            {status}
+            {updated}
+          </div>
+        </DataTableCell>
+        <DataTableCell className={COLUMN}>
+          <div className="flex flex-wrap gap-1">{badges}</div>
+        </DataTableCell>
+        <DataTableCell align="right" className={COLUMN}>
+          {files.length}
+        </DataTableCell>
+        <DataTableCell className={COLUMN}>{status}</DataTableCell>
+        <DataTableCell muted className={COLUMN}>
+          {updated}
+        </DataTableCell>
+      </DataTableRow>
+    )
+  }
+  const loose = courses.filter((c) => !c.folder_id)
+  // Without a course there is nothing to look for in them.
+  const shown = courses.length > 0 ? folders : []
 
   return (
     <div className="space-y-6">
@@ -94,7 +138,16 @@ export default async function AdminStudyPage() {
       {anything && (
         <>
           <AreaCards areas={areas} />
-          <h2 className="mb-3 text-base font-semibold text-primary">All courses</h2>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <h2 className="text-base font-semibold text-primary">All courses</h2>
+            {(courses.length > 1 || shown.length > 0) && (
+              <Button asChild variant="outline" className="h-11 md:h-9">
+                <Link href="/admin/study/organize">
+                  <FolderInput /> Organize in folders
+                </Link>
+              </Button>
+            )}
+          </div>
         </>
       )}
       <DataTableCard>
@@ -108,48 +161,19 @@ export default async function AdminStudyPage() {
             <DataTableHead className={COLUMN}>Status</DataTableHead>
             <DataTableHead className={COLUMN}>Updated</DataTableHead>
           </DataTableHeader>
+          {shown.map((f) => {
+            const own = courses.filter((c) => c.folder_id === f.id)
+            return (
+              <tbody key={f.id} className="border-b border-border">
+                <FolderRow title={f.title} folder />
+                {own.map(courseRow)}
+                {own.length === 0 && <DataTableEmpty colSpan={5}>No courses in this folder yet.</DataTableEmpty>}
+              </tbody>
+            )
+          })}
           <tbody>
-            {courses.map((c) => {
-              const files = filesByCourse.get(c.id) ?? []
-              const { tone, label } = courseStatus(files)
-              const status = <DataTableBadge tone={tone}>{label}</DataTableBadge>
-              const updated = day.format(new Date(c.updated_at))
-              const about = areas.filter((a) => a.courses.some(({ id }) => id === c.id))
-              const badges = about.map(({ area, label }) => (
-                <DataTableBadge key={area ?? GENERAL} className="whitespace-nowrap">
-                  {label}
-                </DataTableBadge>
-              ))
-              return (
-                <DataTableRow key={c.id}>
-                  <DataTableCell className="max-md:wrap-anywhere">
-                    <Link
-                      href={`/admin/study/courses/${c.id}`}
-                      className={`${LINK} font-medium text-primary hover:underline`}
-                    >
-                      {c.title}
-                    </Link>
-                    {c.source && <p className="text-xs text-muted-foreground">{c.source}</p>}
-                    <div className="mt-1 flex flex-wrap gap-1 md:hidden">{badges}</div>
-                    <div className={`${UNDER} mt-2`}>
-                      {files.length} {files.length === 1 ? "file" : "files"}
-                      {status}
-                      {updated}
-                    </div>
-                  </DataTableCell>
-                  <DataTableCell className={COLUMN}>
-                    <div className="flex flex-wrap gap-1">{badges}</div>
-                  </DataTableCell>
-                  <DataTableCell align="right" className={COLUMN}>
-                    {files.length}
-                  </DataTableCell>
-                  <DataTableCell className={COLUMN}>{status}</DataTableCell>
-                  <DataTableCell muted className={COLUMN}>
-                    {updated}
-                  </DataTableCell>
-                </DataTableRow>
-              )
-            })}
+            {shown.length > 0 && loose.length > 0 && <FolderRow title="Not in a folder" />}
+            {loose.map(courseRow)}
             {courses.length === 0 && (
               <DataTableEmpty colSpan={5}>
                 No courses yet. Add your first course below. Study reads its files once they are uploaded.
@@ -171,8 +195,20 @@ export default async function AdminStudyPage() {
             transcript.
           </p>
         </div>
-        <StudyUploader />
+        <StudyUploader courses={courses.map(({ id, title, terms_ok_at }) => ({ id, title, allowed: !!terms_ok_at }))} />
       </div>
     </div>
+  )
+}
+
+/** The line above the courses of one folder. */
+function FolderRow({ title, folder }: { title: string; folder?: boolean }) {
+  return (
+    <tr className="border-b border-border bg-surface">
+      <th scope="rowgroup" colSpan={5} className="px-4 py-2 text-left font-semibold text-primary wrap-anywhere">
+        {folder && <Folder className="mr-2 inline size-4 align-text-bottom text-muted-foreground" aria-hidden="true" />}
+        {title}
+      </th>
+    </tr>
   )
 }

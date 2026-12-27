@@ -26,6 +26,7 @@ vi.mock("@/lib/db/study-areas", async () => {
 vi.mock("@/lib/db/study-chunks", () => ({ listStudyPassageAreas: vi.fn() }))
 vi.mock("@/lib/db/study-courses", () => ({ listStudyCourses: vi.fn() }))
 vi.mock("@/lib/db/study-files", () => ({ listStudyFileSummaries: vi.fn() }))
+vi.mock("@/lib/db/study-folders", () => ({ listStudyFolders: vi.fn() }))
 vi.mock("@/lib/db/study-modules", () => ({ listStudyModuleSummaries: vi.fn() }))
 vi.mock("@/lib/db/study-outputs", () => ({ listStudyTopicPages: vi.fn() }))
 vi.mock("@/lib/db/study-questions", () => ({ listStudyGaps: vi.fn() }))
@@ -36,6 +37,7 @@ import { resolveAdminTenant } from "@/lib/tenancy/resolve"
 import { listStudyPassageAreas } from "@/lib/db/study-chunks"
 import { listStudyCourses } from "@/lib/db/study-courses"
 import { listStudyFileSummaries } from "@/lib/db/study-files"
+import { listStudyFolders } from "@/lib/db/study-folders"
 import { listStudyModuleSummaries } from "@/lib/db/study-modules"
 import { listStudyTopicPages } from "@/lib/db/study-outputs"
 import { listStudyGaps } from "@/lib/db/study-questions"
@@ -52,9 +54,19 @@ const READERS = {
   topics: listStudyTopics,
   pages: listStudyTopicPages,
   gaps: listStudyGaps,
+  folders: listStudyFolders,
 }
 type Library = Record<keyof typeof READERS, object[]>
-const NOTHING: Library = { courses: [], modules: [], files: [], passages: [], topics: [], pages: [], gaps: [] }
+const NOTHING: Library = {
+  courses: [],
+  modules: [],
+  files: [],
+  passages: [],
+  topics: [],
+  pages: [],
+  gaps: [],
+  folders: [],
+}
 
 const course = (id: string, title: string, over: object = {}) => ({
   ...{ id, title, source: null, body_areas: [], updated_at: "2026-12-18T10:00:00+00:00" },
@@ -108,6 +120,7 @@ const MINE: Library = {
     gap("g5", "How long does a calf strain take?", "drafted"),
     gap("g6", "How much sleep is enough?"),
   ],
+  folders: [],
 }
 /** What any other business has. */
 const THEIRS: Library = {
@@ -266,6 +279,53 @@ describe("the courses table", () => {
     expect(areas("Throwing")).toEqual(["Knee", "Neck and upper back"])
     expect(areas("Not read")).toEqual(["General"])
     expect(screen.getByRole("heading", { name: "All courses" })).toBeTruthy()
+  })
+})
+
+describe("folders on the Study page", () => {
+  const FOLDERS = [
+    { id: "d1", title: "Empty one" },
+    { id: "d2", title: "Lower body" },
+  ]
+  /** The table from top to bottom: the line of a folder, or a course. */
+  const lines = () =>
+    within(screen.getByRole("table"))
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => (within(row).queryByRole("rowheader") ?? row).textContent!)
+  const organize = () => screen.queryByRole("link", { name: "Organize in folders" })
+
+  it("have their courses under them, then what is in none. An empty one says so", async () => {
+    const [throwing, legs, unread] = MINE.courses
+    fill({ ...MINE, folders: FOLDERS, courses: [throwing, { ...legs, folder_id: "d2" }, unread] })
+    await openStudy()
+    expect(lines()).toEqual([
+      "Empty one",
+      "No courses in this folder yet.",
+      "Lower body",
+      expect.stringMatching(/^Legs/),
+      "Not in a folder",
+      expect.stringMatching(/^Throwing/),
+      expect.stringMatching(/^Not read/),
+    ])
+    expect(organize()!.getAttribute("href")).toBe("/admin/study/organize")
+  })
+
+  it("leaves out Not in a folder when every course is in one", async () => {
+    fill({ ...MINE, folders: FOLDERS, courses: MINE.courses.map((c) => ({ ...c, folder_id: "d2" })) })
+    await openStudy()
+    expect(lines()).not.toContain("Not in a folder")
+  })
+
+  it("without any the table is a plain list, with the way to make them from the second course on", async () => {
+    await openStudy()
+    expect(lines()).toHaveLength(3)
+    expect(screen.queryByText("Not in a folder")).toBeNull()
+    expect(organize()).toBeTruthy()
+    cleanup()
+    fill({ ...MINE, courses: [MINE.courses[0]] })
+    await openStudy()
+    expect(organize()).toBeNull()
   })
 })
 

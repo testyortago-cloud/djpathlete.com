@@ -68,6 +68,29 @@ export const studyAreaCreateSchema = z.object({
   ...costAccepted,
 })
 
+/** The most that can be sorted by itself at once: the answer has to fit in one call. */
+export const MOST_TO_SORT = 300
+const TOO_MANY_TO_SORT = `That is more than can be sorted at once. The most is ${MOST_TO_SORT}.`
+const toSort = <T extends z.ZodType>(item: T) => z.array(item).min(1).max(MOST_TO_SORT, TOO_MANY_TO_SORT)
+/** The titles on his screen that something may be put in. */
+const groups = z.array(z.string().max(200)).max(500)
+export const studyOrganizeSuggestSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("courses"), groups, items: toSort(z.guid()) }),
+  z.object({ kind: z.literal("files"), course_id: z.guid(), groups, items: toSort(z.guid()) }),
+  /** Files that are not uploaded yet: their names. */
+  z.object({ kind: z.literal("upload"), groups, items: toSort(z.string().min(1).max(255)) }),
+])
+export type StudyOrganizeSuggestInput = z.infer<typeof studyOrganizeSuggestSchema>
+
+/** A whole arrangement: the folders with their courses, or the modules with their files, and what is in none. */
+export const studyArrangeSchema = z.object({
+  groups: z
+    .array(z.object({ id: z.guid(), title, items: z.array(z.guid()).max(2000) }))
+    .max(500, "That is too many. The most is 500."),
+  rest: z.array(z.guid()).max(5000),
+})
+export type StudyArrangement = z.infer<typeof studyArrangeSchema>
+
 export const studyTopicCreateSchema = z.object({
   title: z
     .string("Give the topic a name.")

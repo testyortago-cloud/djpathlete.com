@@ -1,10 +1,13 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest"
 import {
+  MOST_TO_SORT,
+  studyArrangeSchema,
   studyAskSchema,
   studyCourseCreateSchema,
   studyCourseUpdateSchema,
   studyModuleCreateSchema,
+  studyOrganizeSuggestSchema,
   studyLessonCreateSchema,
   studyReorderSchema,
   studyAreaCreateSchema,
@@ -106,6 +109,48 @@ describe("studyAreaCreateSchema", () => {
   })
   it.each([[undefined], [""], [" a "], ["a".repeat(41)], [7]])("refuses %j", (label) => {
     expect(parse(label).success).toBe(false)
+  })
+})
+
+describe("organizing", () => {
+  const suggest = (body: object) => studyOrganizeSuggestSchema.safeParse({ groups: [], ...body })
+  it("asks about courses and files by their ids, and about files that are not uploaded by their names", () => {
+    expect(suggest({ kind: "courses", items: [ID] }).success).toBe(true)
+    expect(suggest({ kind: "files", course_id: ID, items: [ID] }).success).toBe(true)
+    expect(suggest({ kind: "upload", items: ["a.pdf"] }).success).toBe(true)
+  })
+  it.each([
+    [{ kind: "courses", items: ["a.pdf"] }],
+    [{ kind: "files", items: [ID] }],
+    [{ kind: "upload", items: [""] }],
+    [{ kind: "upload", items: ["a".repeat(256)] }],
+    [{ kind: "upload", items: [] }],
+    [{ kind: "topics", items: [ID] }],
+    [{ items: [ID] }],
+  ])("refuses %j", (body) => {
+    expect(suggest(body).success).toBe(false)
+  })
+  it("says how many can be sorted at once", () => {
+    const many = (n: number) => suggest({ kind: "upload", items: Array(n).fill("a.pdf") })
+    expect(many(MOST_TO_SORT).success).toBe(true)
+    expect(many(MOST_TO_SORT + 1).error?.issues[0].message).toBe(
+      "That is more than can be sorted at once. The most is 300.",
+    )
+  })
+
+  const arrange = (group: object) =>
+    studyArrangeSchema.safeParse({ groups: [{ id: ID, items: [], ...group }], rest: [] })
+  it("saves groups that have a name, cleaned, and may be empty", () => {
+    expect(arrange({ title: " Knee " }).data?.groups[0].title).toBe("Knee")
+    expect(studyArrangeSchema.safeParse({ groups: [], rest: [ID] }).success).toBe(true)
+  })
+  it.each([
+    [{ title: "  " }],
+    [{ title: "a".repeat(201) }],
+    [{ title: "Knee", id: "g1" }],
+    [{ title: "Knee", items: ["x"] }],
+  ])("refuses to save %j", (group) => {
+    expect(arrange(group).success).toBe(false)
   })
 })
 

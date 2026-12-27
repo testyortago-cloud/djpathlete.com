@@ -142,6 +142,17 @@ describe("CourseStructure", () => {
     },
   )
 
+  it("links to where the files are sorted into modules, from the second file on that is in no lesson", () => {
+    const link = () => screen.queryByRole("link", { name: "Sort files into modules" })?.getAttribute("href")
+    const own = [files[2], f("f4", "more.pdf", M1, null)]
+    const { unmount } = render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={own} />)
+    expect(link()).toBe(`/admin/study/courses/${C}/organize`)
+    unmount()
+    // Two of these three are in a lesson, and stay there.
+    render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)
+    expect(link()).toBeUndefined()
+  })
+
   it("with a module, one file is enough for all of it", () => {
     render(<CourseStructure courseId={C} modules={[modules[0]]} lessons={[]} files={[files[2]]} />)
     expect(screen.getByRole("heading", { name: "Not in a module" })).toBeTruthy()
@@ -306,6 +317,7 @@ describe("CourseHeader", () => {
     source: "Darren's mentor",
     notes: null,
     body_areas: ["knee"],
+    folder_id: null,
     terms_ok_at: null,
     created_by: null,
     created_at: "2026-12-15T00:00:00Z",
@@ -547,6 +559,7 @@ describe("Reading files", () => {
     source: null,
     notes: null,
     body_areas: [],
+    folder_id: null,
     terms_ok_at: null,
     created_by: null,
     created_at: "2026-12-15T00:00:00Z",

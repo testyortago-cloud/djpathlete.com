@@ -313,7 +313,18 @@ export function CourseStructure({
       </DndContext>
 
       {/* Modules mean nothing on a course that is one file. */}
-      {(modules.length > 0 || files.length > 1) && <AddByName label="Add module" onAdd={addModule} />}
+      {(modules.length > 0 || files.length > 1) && (
+        <div className="flex flex-wrap items-start gap-2">
+          <AddByName label="Add module" onAdd={addModule} />
+          {files.filter((f) => !f.lesson_id).length > 1 && (
+            <Button asChild variant="outline" size="sm" className="max-md:h-11">
+              <Link href={`/admin/study/courses/${courseId}/organize`}>
+                <FolderInput className="size-4" /> Sort files into modules
+              </Link>
+            </Button>
+          )}
+        </div>
+      )}
 
       <div className="rounded-xl border border-border bg-white shadow-sm">
         <h3 className="border-b border-border px-4 py-3 font-semibold text-primary">
