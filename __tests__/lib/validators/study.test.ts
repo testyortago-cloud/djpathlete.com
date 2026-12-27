@@ -138,11 +138,16 @@ describe("organizing", () => {
     )
   })
 
+  const WAS = { groups: [], rest: [] }
   const arrange = (group: object) =>
-    studyArrangeSchema.safeParse({ groups: [{ id: ID, items: [], ...group }], rest: [] })
+    studyArrangeSchema.safeParse({ groups: [{ id: ID, items: [], ...group }], rest: [], was: WAS })
   it("saves groups that have a name, cleaned, and may be empty", () => {
     expect(arrange({ title: " Knee " }).data?.groups[0].title).toBe("Knee")
-    expect(studyArrangeSchema.safeParse({ groups: [], rest: [ID] }).success).toBe(true)
+    expect(studyArrangeSchema.safeParse({ groups: [], rest: [ID], was: WAS }).success).toBe(true)
+  })
+  it("has to be told what the page showed", () => {
+    expect(studyArrangeSchema.safeParse({ groups: [], rest: [ID] }).success).toBe(false)
+    expect(studyArrangeSchema.safeParse({ groups: [], rest: [ID], was: {} }).success).toBe(false)
   })
   it.each([
     [{ title: "  " }],

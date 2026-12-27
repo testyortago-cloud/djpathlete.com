@@ -608,6 +608,7 @@ describe("StudyUploader", () => {
       const off = () => (uploadButton() as HTMLButtonElement).disabled
       expect(off()).toBe(true)
       await move("scan 4.pdf", "New course…")
+      tick()
       expect(off()).toBe(true)
       fireEvent.change(screen.getAllByLabelText("Name of the course")[1], { target: { value: "Scans" } })
       expect(off()).toBe(false)
@@ -682,6 +683,101 @@ describe("StudyUploader", () => {
       // Every course he has is there to choose.
       await move("ACL 1.pdf", "Shoulder")
       expect(cards()[0]).toEqual(["Shoulder", "ACL 1.pdf"])
+    })
+
+    const off = () => (uploadButton() as HTMLButtonElement).disabled
+    const alerts = () => screen.getAllByRole("alert").map((a) => a.textContent)
+    const nameIt = (value: string, at = 0) =>
+      fireEvent.change(screen.getAllByLabelText("Name of the course")[at], { target: { value } })
+
+    // Each new course is made anew: two of one name would be two courses with half of the files each.
+    it("can't be uploaded to a new course that is called as another, and says what to do", async () => {
+      await sorted([[...SAID, { title: "Scans", items: [3] }]])
+      tick()
+      expect(off()).toBe(false)
+      nameIt(" acl  REHAB ", 1)
+      expect(off()).toBe(true)
+      expect(alerts()).toContain(
+        `Two courses here are called "ACL rehab". Move the files into one of them, or change a name.`,
+      )
+      nameIt("shoulder", 1)
+      expect(off()).toBe(true)
+      expect(alerts()).toContain(
+        `You already have a course called "Shoulder". Move the files to it, or change the name here.`,
+      )
+      // Two without a name are not two of one name.
+      nameIt("", 0)
+      nameIt("", 1)
+      expect(alerts().join("")).toBe("")
+      nameIt("ACL rehab", 0)
+      nameIt("Scans", 1)
+      expect(off()).toBe(false)
+      expect(alerts().join("")).toBe("")
+    })
+
+    it("does not mind an empty one of that name: it is not made", async () => {
+      await sorted([[...SAID, { title: "Scans", items: [3] }]])
+      tick()
+      await move("scan 4.pdf", "ACL rehab")
+      nameIt("ACL rehab", 1)
+      expect(off()).toBe(false)
+    })
+
+    it("a course that is not there any more, as in another business, leaves its files to sort", async () => {
+      stubFetch({ sorts: [SAID] })
+      const { rerender } = render(<StudyUploader courses={COURSES} />)
+      pick(
+        FILES.map((name) => file(name)),
+        "Files to add",
+      )
+      press(await screen.findByRole("button", { name: SORT }).then((b) => b.textContent!.trim()))
+      await screen.findByRole("button", { name: "Put them in one course" })
+      rerender(<StudyUploader courses={[{ id: "t1", title: "Theirs", allowed: true }]} />)
+      expect(cards()).toEqual([
+        ["ACL rehab", "ACL 1.pdf", "ACL 2.pdf"],
+        ["Not in a course yet", "neck part 2.pdf", "scan 4.pdf"],
+      ])
+      await move("scan 4.pdf", "Theirs")
+      expect(cards()[1]).toEqual(["Theirs", "scan 4.pdf"])
+    })
+
+    it("asks again if he may keep a copy when files go to a course that he did not say it for", async () => {
+      await sorted([[...SAID, { title: "ACL rehab", items: [3] }]])
+      const box = () => screen.getByRole("checkbox")
+      tick()
+      expect(box().getAttribute("aria-checked")).toBe("true")
+      // One that he said it for before, and one that it was ticked for.
+      await move("scan 4.pdf", "Nuances of the Neck")
+      await move("scan 4.pdf", "ACL rehab")
+      nameIt("ACL")
+      expect(box().getAttribute("aria-checked")).toBe("true")
+      await move("scan 4.pdf", "Shoulder")
+      expect(box().getAttribute("aria-checked")).toBe("false")
+      expect(off()).toBe(true)
+    })
+
+    it("asks again after one course became several, or several one", async () => {
+      stubFetch({ sorts: [SAID] })
+      await chosen()
+      tick()
+      press(SORT)
+      await screen.findByRole("button", { name: "Put them in one course" })
+      expect(screen.getByRole("checkbox").getAttribute("aria-checked")).toBe("false")
+      tick()
+      press("Put them in one course")
+      expect(screen.getByRole("checkbox").getAttribute("aria-checked")).toBe("false")
+    })
+
+    it("says what it does and what came of it, and leaves a keyboard at the result", async () => {
+      const said = () => screen.getAllByRole("status").map((s) => s.textContent)
+      stubFetch({ sorts: [SAID] })
+      await chosen()
+      press(SORT)
+      expect(said()).toContain("Looking at the file names…")
+      await waitFor(() => expect(said()).toContain("3 files sorted, 1 left for you."))
+      await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Each file goes to the course/))
+      press("Put them in one course")
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Course name")))
     })
 
     it("can be one course after all, with the name he gave it", async () => {

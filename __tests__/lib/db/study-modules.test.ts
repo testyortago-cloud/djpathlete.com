@@ -41,7 +41,8 @@ describe("study-modules DAL", () => {
     await listStudyModules(BIZ, COURSE)
     expectAllScoped(rec.queries, BIZ)
     expect(hasOp(rec.queries[0], "eq", "course_id", COURSE)).toBe(true)
-    expect(hasOp(rec.queries[0], "order", "position", { ascending: true })).toBe(true)
+    // The id too: arrange_study_files (00313) compares this order with its own.
+    expect(rec.queries[0].ops.filter(([m]) => m === "order").map(([, args]) => args[0])).toEqual(["position", "id"])
   })
 
   it("summaries: all the modules of the business, in the order of each course, past 1,000", async () => {

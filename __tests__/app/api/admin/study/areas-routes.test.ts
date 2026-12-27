@@ -211,6 +211,37 @@ describe("POST /areas", () => {
     expect(auditFor("study.area_added")).toMatchObject({ metadata: { cost_usd: 0.004 } })
   })
 
+  // Such a file was read without the new area, and nothing would ever put it in.
+  it.each([
+    ["is being read", { id: "f1", status: "processing", processed_at: "2026-12-01" }],
+    ["was read again", { id: "f1", status: "ready", processed_at: "2026-12-27" }],
+    ["is new and read", { id: "f2", status: "ready", processed_at: "2026-12-27" }],
+  ])("adds nothing when a file %s since it looked, and records what was spent", async (_name, file) => {
+    const before = [{ id: "f1", status: "ready", processed_at: "2026-12-01" }]
+    filesMock.mockResolvedValueOnce(before).mockResolvedValueOnce([...before.filter((f) => f.id !== file.id), file])
+    const res = await add()
+    expect(res.status).toBe(409)
+    expect(await errorOf(res)).toMatch(/^Study is reading your files/)
+    expect(addMock).not.toHaveBeenCalled()
+    expect(auditFor("study.area_added")).toMatchObject({ metadata: { cost_usd: 0.002 } })
+  })
+
+  it("does not mind a file that only arrived or went meanwhile", async () => {
+    const read = { id: "f1", status: "ready", processed_at: "2026-12-01" }
+    filesMock
+      .mockResolvedValueOnce([read, { ...read, id: "f3" }])
+      .mockResolvedValueOnce([read, { id: "f2", status: "uploaded", processed_at: null }])
+    expect((await add()).status).toBe(201)
+  })
+
+  it("records what was spent when it could not be saved, and says that it was not added", async () => {
+    addMock.mockRejectedValue(new Error("no connection"))
+    const res = await add()
+    expect(res.status).toBe(502)
+    expect(await errorOf(res)).toBe("The area could not be saved, so it was not added. Try again.")
+    expect(auditFor("study.area_added")).toMatchObject({ outcome: "failure", metadata: { cost_usd: 0.002 } })
+  })
+
   it("says so when the same name was added meanwhile", async () => {
     addMock.mockResolvedValue(null)
     const res = await add()
@@ -231,6 +262,15 @@ describe("DELETE /areas/[code]", () => {
 
   it.each(["knee", "general", "own-", "own-0A1B2C3D", "own-0a1b2c3d4"])("knows no area of his own %j", async (code) => {
     expect((await remove(code)).status).toBe(404)
+    expect(deleteMock).not.toHaveBeenCalled()
+  })
+
+  it("waits for a file that is being read: it would come back with the area that is gone", async () => {
+    filesMock.mockResolvedValue([{ status: "processing" }])
+    const res = await remove()
+    expect(res.status).toBe(409)
+    expect(await errorOf(res)).toBe("Study is reading your files at the moment. Delete the area when that is done.")
+    expect(filesMock).toHaveBeenCalledWith(BIZ)
     expect(deleteMock).not.toHaveBeenCalled()
   })
 

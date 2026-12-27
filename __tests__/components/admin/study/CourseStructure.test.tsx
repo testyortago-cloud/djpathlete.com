@@ -250,6 +250,35 @@ describe("CourseStructure", () => {
     expect(w1).toBeLessThan(w2)
   })
 
+  // The router keeps a page for half a minute. Without the refresh, "Sort files into modules" would open as it was before.
+  it.each([
+    [
+      "adding a module",
+      () => {
+        fireEvent.click(screen.getByRole("button", { name: "Add module" }))
+        fireEvent.change(screen.getByRole("textbox"), { target: { value: "Week 3" } })
+        fireEvent.submit(screen.getByRole("textbox"))
+      },
+    ],
+    [
+      "renaming one",
+      () => {
+        fireEvent.click(screen.getByRole("button", { name: /Week 2.*name|name.*Week 2|^Week 2$/i }))
+        fireEvent.change(screen.getByRole("textbox"), { target: { value: "Week 9" } })
+        fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" })
+      },
+    ],
+    [
+      "putting them in another order",
+      () => act(async () => dragEnd.get("study-modules")!({ active: { id: M1 }, over: { id: M2 } })),
+    ],
+  ])("%s refreshes the pages that show the modules", async (_name, change) => {
+    stubFetch(() => Response.json({ module: { ...modules[0], id: "m9", title: "Week 3" } }))
+    render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)
+    await change()
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+  })
+
   it("a lesson reorder sends the new order for that module", async () => {
     const calls = stubFetch((method) => (method === "PUT" ? new Response(null, { status: 204 }) : undefined))
     render(<CourseStructure courseId={C} modules={modules} lessons={lessons} files={files} />)

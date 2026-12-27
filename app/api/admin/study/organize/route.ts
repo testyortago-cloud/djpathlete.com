@@ -2,7 +2,7 @@
 import { withAudit } from "@/lib/audit/with-audit"
 import type { AuditAction } from "@/lib/audit/actions"
 import { arrangeStudyCourses } from "@/lib/db/study-folders"
-import { changeMetadata, noContent, parseBody, studyGate, withChange } from "@/lib/study/route-guard"
+import { changeMetadata, changedSince, noContent, parseBody, studyGate, withChange } from "@/lib/study/route-guard"
 import { studyArrangeSchema } from "@/lib/validators/study"
 
 const COURSES_ARRANGED: AuditAction = "study.courses_arranged"
@@ -14,7 +14,7 @@ export const PUT = withAudit(
     if (gate instanceof Response) return gate
     const body = await parseBody(request, studyArrangeSchema)
     if (body instanceof Response) return body
-    await arrangeStudyCourses(gate.businessId, body.data)
+    if (!(await arrangeStudyCourses(gate.businessId, body.data))) return changedSince()
     return withChange(noContent(), `${body.data.groups.length} folders`)
   },
 )

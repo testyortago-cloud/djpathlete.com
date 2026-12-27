@@ -92,6 +92,8 @@ beforeEach(() => {
   ])
   firstPassagesMock.mockResolvedValue([{ id: "p1", file_id: ID, text: `Return to\n sport ${"word ".repeat(60)}end` }])
   courseMock.mockResolvedValue({ id: COURSE })
+  arrangeCoursesMock.mockResolvedValue(true)
+  arrangeFilesMock.mockResolvedValue(true)
   createMock.mockResolvedValue({
     choices: [{ message: { content: `{"groups":[{"title":"Knee","items":[1,2]}]}` }, finish_reason: "stop" }],
     usage: { cost: 0.0002 },
@@ -179,7 +181,10 @@ describe("POST /organize/suggest", () => {
   })
 })
 
-const ARRANGEMENT = { groups: [{ id: ID, title: "Knee", items: [ID2] }], rest: [COURSE] }
+const WAS = { groups: [], rest: [ID2, COURSE] }
+const ARRANGEMENT = { groups: [{ id: ID, title: "Knee", items: [ID2] }], rest: [COURSE], was: WAS }
+const CHANGED =
+  "Something here was changed after you opened this page, so nothing was saved. Look at it as it is now, then make your changes again."
 
 describe("PUT /organize", () => {
   const save = (body: unknown = ARRANGEMENT) => saveCourses(req("PUT", "/organize", body), params())
@@ -194,9 +199,18 @@ describe("PUT /organize", () => {
     expect(JSON.stringify(row)).not.toContain("Knee")
   })
 
-  it("400s a folder without a name", async () => {
-    expect((await save({ groups: [{ id: ID, title: " ", items: [] }], rest: [] })).status).toBe(400)
+  it("400s a folder without a name, and a page that does not say what it showed", async () => {
+    expect((await save({ groups: [{ id: ID, title: " ", items: [] }], rest: [], was: WAS })).status).toBe(400)
+    expect((await save({ groups: [], rest: [] })).status).toBe(400)
     expect(arrangeCoursesMock).not.toHaveBeenCalled()
+  })
+
+  it("409s in plain words when the folders were changed since", async () => {
+    arrangeCoursesMock.mockResolvedValue(false)
+    const res = await save()
+    expect(res.status).toBe(409)
+    expect(await errorOf(res)).toBe(CHANGED)
+    expect(auditFor("study.courses_arranged").outcome).toBe("failure")
   })
 })
 
@@ -209,6 +223,13 @@ describe("PUT /courses/[id]/organize", () => {
     expect((await save()).status).toBe(204)
     expect(arrangeFilesMock.mock.calls).toEqual([[BIZ, COURSE, ARRANGEMENT]])
     expect(auditFor("study.files_arranged")).toMatchObject({ outcome: "success", target: { id: COURSE } })
+  })
+
+  it("409s in plain words when the modules were changed since", async () => {
+    arrangeFilesMock.mockResolvedValue(false)
+    const res = await save()
+    expect(res.status).toBe(409)
+    expect(await errorOf(res)).toBe(CHANGED)
   })
 
   it("404s a course that is not his, and an id that is none", async () => {

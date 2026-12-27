@@ -28,6 +28,7 @@ const BEING_READ = "Study is reading your files at the moment. Add the area when
 /** Not AI_BALANCE_EMPTY, which names a button that this box does not have. */
 const EMPTY = "The AI balance is empty, so the area was not added. Top it up, then try again."
 const FAILED = "Your files could not be looked through, so the area was not added. Try again."
+const NOT_SAVED = "The area could not be saved, so it was not added. Try again."
 const taken = (label: string) =>
   NextResponse.json({ error: `You already have an area called "${label}".` }, { status: 409 })
 const refuse = (error: string) => NextResponse.json({ error }, { status: 409 })
@@ -41,7 +42,7 @@ async function load(businessId: string) {
   // In the order of their file: beside its neighbours it is clearer what a short passage is about.
   const passages = unsorted.sort((a, b) => a.file_id.localeCompare(b.file_id) || a.position - b.position)
   const problem = areas.length >= MAX_AREAS ? FULL : files.some((f) => f.status === "processing") ? BEING_READ : null
-  return { areas, passages, problem, estimate: estimateArea(passages.map((p) => p.text)) }
+  return { areas, files, passages, problem, estimate: estimateArea(passages.map((p) => p.text)) }
 }
 
 export async function GET(request: Request) {
@@ -70,7 +71,7 @@ export const POST = withAudit(
     const body = await parseBody(request, studyAreaCreateSchema)
     if (body instanceof Response) return body
     const { label, shownUsd } = body.data
-    const { areas, passages, problem, estimate } = await load(gate.businessId)
+    const { areas, files, passages, problem, estimate } = await load(gate.businessId)
     if (problem) return refuse(problem)
     const same = areas.find((a) => titleKey(a.label) === titleKey(label))
     if (same) return taken(same.label)
@@ -98,8 +99,20 @@ export const POST = withAudit(
       return spent(NextResponse.json({ error: FAILED }, { status: 502 }), { cost_usd: found.costUsd })
     }
     const about = new Set(found.found[0].map((i) => passages[i].id))
-    const area = await addStudyArea(gate.businessId, label, gate.userId, [...about])
     const counts = { cost_usd: found.costUsd, passages: about.size }
+    let area: Awaited<ReturnType<typeof addStudyArea>>
+    try {
+      // Looking takes up to minutes. A file that was read in them was read without the area, and would never be in it.
+      const readAt = new Map(files.map((f) => [f.id, f.processed_at]))
+      const now = await listStudyFileSummaries(gate.businessId)
+      if (now.some((f) => f.status === "processing" || (f.processed_at ?? null) !== (readAt.get(f.id) ?? null))) {
+        return spent(refuse(BEING_READ), counts)
+      }
+      area = await addStudyArea(gate.businessId, label, gate.userId, [...about])
+    } catch (err) {
+      console.error(`[study] saving a new body area failed: ${(err as Error).message}`)
+      return spent(NextResponse.json({ error: NOT_SAVED }, { status: 502 }), counts)
+    }
     if (!area) return spent(taken(label), counts)
 
     // The same rule as its card on the Study page: a passage or two do not make a course about it.

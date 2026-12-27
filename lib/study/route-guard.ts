@@ -39,6 +39,9 @@ export async function studyGate(request: Request): Promise<StudyGate | NextRespo
 
 export const notFound = () =>
   NextResponse.json({ error: "This is not here any more. Refresh the page." }, { status: 404 })
+const CHANGED_SINCE =
+  "Something here was changed after you opened this page, so nothing was saved. Look at it as it is now, then make your changes again."
+export const changedSince = () => NextResponse.json({ error: CHANGED_SINCE }, { status: 409 })
 export const noContent = () => new NextResponse(null, { status: 204 })
 
 export const AREA_GONE = "That body area is not there any more. Refresh the page."

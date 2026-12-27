@@ -1,7 +1,7 @@
 // lib/db/study-folders.ts — Study: the folders that courses are in, and saving a whole arrangement of courses or files at
 // once. Tenant-scoped like study-courses.ts. Everything is written by two functions of migration 00313, all of it or nothing.
 import { createServiceRoleClient } from "@/lib/supabase"
-import type { StudyArrangement } from "@/lib/validators/study"
+import type { StudyArrangeInput } from "@/lib/validators/study"
 
 export interface StudyFolder {
   id: string
@@ -24,14 +24,25 @@ export async function listStudyFolders(businessId: string): Promise<StudyFolder[
   return ((data ?? []) as StudyFolder[]).sort((a, b) => byName.compare(a.title, b.title))
 }
 
-/** A folder that is not in `groups` is deleted. A course that is not mentioned stays where it is. */
-export async function arrangeStudyCourses(businessId: string, { groups, rest }: StudyArrangement): Promise<void> {
+/** What a page that was opened before the last change gets: see p_was in 00313. */
+const CHANGED_SINCE = "PT409"
+
+/**
+ * A folder that is not in `groups` is deleted. A course that is not mentioned stays where it is. False, and nothing is
+ * saved, when it is not as it `was` any more.
+ */
+export async function arrangeStudyCourses(
+  businessId: string,
+  { groups, rest, was }: StudyArrangeInput,
+): Promise<boolean> {
   const { error } = await createServiceRoleClient().rpc("arrange_study_courses", {
     p_business_id: businessId,
     p_folders: groups,
     p_rest: rest,
+    p_was: was,
   })
-  if (error) fail("arrangeStudyCourses", error)
+  if (error && error.code !== CHANGED_SINCE) fail("arrangeStudyCourses", error)
+  return !error
 }
 
 /**
@@ -41,13 +52,15 @@ export async function arrangeStudyCourses(businessId: string, { groups, rest }: 
 export async function arrangeStudyFiles(
   businessId: string,
   courseId: string,
-  { groups, rest }: StudyArrangement,
-): Promise<void> {
+  { groups, rest, was }: StudyArrangeInput,
+): Promise<boolean> {
   const { error } = await createServiceRoleClient().rpc("arrange_study_files", {
     p_business_id: businessId,
     p_course_id: courseId,
     p_modules: groups,
     p_rest: rest,
+    p_was: was,
   })
-  if (error) fail("arrangeStudyFiles", error)
+  if (error && error.code !== CHANGED_SINCE) fail("arrangeStudyFiles", error)
+  return !error
 }

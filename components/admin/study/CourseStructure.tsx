@@ -119,6 +119,7 @@ export function CourseStructure({
     setModules(next)
     try {
       await studyApi(`${STUDY_API}/courses/${courseId}/modules`, "PUT", { ids: next.map((m) => m.id) })
+      router.refresh() // the page that sorts files into modules may be in the router's cache (staleTimes.dynamic)
     } catch (err) {
       setModules(before)
       toast.error(messageOf(err))
@@ -147,6 +148,7 @@ export function CourseStructure({
   async function addModule(title: string) {
     const { module } = await studyApi<{ module: Mod }>(`${STUDY_API}/courses/${courseId}/modules`, "POST", { title })
     setModules((prev) => [...prev, module])
+    router.refresh() // as after reordering modules
   }
 
   async function addLesson(moduleId: string, title: string) {
@@ -157,6 +159,7 @@ export function CourseStructure({
   async function renameModule(id: string, title: string) {
     await studyApi(`${STUDY_API}/modules/${id}`, "PATCH", { title })
     setModules((prev) => prev.map((m) => (m.id === id ? { ...m, title } : m)))
+    router.refresh() // as after reordering modules
   }
 
   async function renameLesson(id: string, title: string) {

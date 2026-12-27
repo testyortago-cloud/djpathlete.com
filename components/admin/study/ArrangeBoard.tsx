@@ -37,8 +37,9 @@ export interface BoardWords {
 const NONE = "none"
 const moveButton = (id: string) => `move-${id}`
 const nameBox = (id: string) => `name-${id}`
+const NEW_GROUP = "study-new-group"
 /** Once the page shows the change: the thing to focus is not there before that. */
-const focusSoon = (id: string) => setTimeout(() => document.getElementById(id)?.focus())
+export const focusSoon = (id: string, how?: FocusOptions) => setTimeout(() => document.getElementById(id)?.focus(how))
 
 export function ArrangeBoard({
   board,
@@ -69,6 +70,16 @@ export function ArrangeBoard({
     })
     const name = items.find((i) => i.id === item)?.name
     setSaid(to ? `${name} moved to ${titleOf(to)}.` : `${name}: ${words.none.toLowerCase()}.`)
+  }
+  function remove(group: BoardGroup) {
+    onChange(withoutGroup(board, group.id))
+    const full = items.some((i) => board.place[i.id] === group.id)
+    setSaid(
+      `${group.title || `The new ${words.group}`} ${group.named ? "taken off this list" : "removed"}.` +
+        (full ? ` What was in it is ${words.none.toLowerCase()}.` : ""),
+    )
+    // The button he pressed is gone. The page stays where it is: this one is under all the cards.
+    focusSoon(NEW_GROUP, { preventScroll: true })
   }
   function addGroup(item?: string) {
     const id = crypto.randomUUID()
@@ -140,7 +151,7 @@ export function ArrangeBoard({
                         ? `Take it off this list. The ${words.group} stays in your library.`
                         : `Remove this ${words.group}. What is in it stays.`
                     }
-                    onClick={() => onChange(withoutGroup(board, group.id))}
+                    onClick={() => remove(group)}
                   >
                     {/* A bin on a course he has would look like deleting it. */}
                     {group.named ? <X className="size-4" /> : <Trash2 className="size-4" />}
@@ -162,7 +173,7 @@ export function ArrangeBoard({
           {loose.map(row)}
         </Card>
       </div>
-      <Button variant="outline" className={cn(TAP, "mt-4")} onClick={() => addGroup()}>
+      <Button id={NEW_GROUP} variant="outline" className={cn(TAP, "mt-4")} onClick={() => addGroup()}>
         <FolderPlus /> New {words.group}
       </Button>
     </DndContext>

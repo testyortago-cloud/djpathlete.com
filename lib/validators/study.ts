@@ -83,13 +83,16 @@ export const studyOrganizeSuggestSchema = z.discriminatedUnion("kind", [
 export type StudyOrganizeSuggestInput = z.infer<typeof studyOrganizeSuggestSchema>
 
 /** A whole arrangement: the folders with their courses, or the modules with their files, and what is in none. */
-export const studyArrangeSchema = z.object({
+const arrangement = z.object({
   groups: z
     .array(z.object({ id: z.guid(), title, items: z.array(z.guid()).max(2000) }))
     .max(500, "That is too many. The most is 500."),
   rest: z.array(z.guid()).max(5000),
 })
-export type StudyArrangement = z.infer<typeof studyArrangeSchema>
+export type StudyArrangement = z.infer<typeof arrangement>
+/** `was`: what the page showed before he changed it. When that is not so any more, nothing is saved. */
+export const studyArrangeSchema = arrangement.extend({ was: arrangement })
+export type StudyArrangeInput = z.infer<typeof studyArrangeSchema>
 
 export const studyTopicCreateSchema = z.object({
   title: z

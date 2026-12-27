@@ -17,6 +17,7 @@ npm run test:coverage # Coverage report (v8)
 npm run test:e2e     # Playwright e2e (Chromium, Firefox, WebKit)
 npm run test:integration:selects # Every PostgREST select vs the dev clone's LIVE schema (~15s, read-only)
 npm run test:integration:drift   # Dev clone's functions, RLS flags and policies vs the migrations (~1s, read-only)
+npm run test:integration:organize # Study's folder, module and body-area functions on the dev clone (~1s, rolled back)
 ```
 
 Test files live in `__tests__/` with setup in `__tests__/setup.tsx`. E2E tests in `__tests__/e2e/`.

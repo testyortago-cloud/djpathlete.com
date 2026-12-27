@@ -28,6 +28,7 @@ export async function listStudyModules(businessId: string, courseId: string): Pr
     .eq("business_id", businessId)
     .eq("course_id", courseId)
     .order("position", { ascending: true })
+    .order("id") // arrange_study_files (00313) checks that the page showed them in this order
   if (error) fail("listStudyModules", error)
   return (data ?? []) as StudyModule[]
 }

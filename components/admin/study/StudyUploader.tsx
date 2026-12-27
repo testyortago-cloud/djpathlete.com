@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { CheckCircle2, Clock, FolderUp, Loader2, Plus, Sparkles, TriangleAlert, Upload, XCircle } from "lucide-react"
-import { ArrangeBoard } from "@/components/admin/study/ArrangeBoard"
+import { ArrangeBoard, focusSoon } from "@/components/admin/study/ArrangeBoard"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
@@ -23,7 +23,7 @@ import {
   statusOf,
 } from "@/components/admin/study/study-api"
 import { TAP } from "@/components/admin/study/WriteUpPanel"
-import { looseIn, withSuggestion, type Board, type Suggestion } from "@/lib/study/board"
+import { looseIn, withoutGroup, withSuggestion, type Board, type Suggestion } from "@/lib/study/board"
 import { classifyStudyFile } from "@/lib/study/file-kinds"
 import { readVideoSeconds, retryWhileDown, uploadResumable } from "@/lib/study/video-upload"
 import {
@@ -34,6 +34,7 @@ import {
   type PlannedCourse,
   type PlannedItem,
 } from "@/lib/study/folder-map"
+import { titleKey } from "@/lib/study/topics"
 import { cn } from "@/lib/utils"
 
 const AT_A_TIME = 3
@@ -55,9 +56,10 @@ type Task = {
   module?: number
 }
 type Ids = { courseId: string; moduleId?: string }
-/** A course that files go to. One he has already comes with its id. */
-type Target = PlannedCourse & { id?: string; allowed?: boolean }
+/** A course that files go to. One he has already comes with its id. `onBoard`: a new one, that he can call what he likes. */
+type Target = PlannedCourse & { id?: string; allowed?: boolean; onBoard?: boolean }
 const BOARD_WORDS = { group: "course", none: "Not in a course yet" }
+const SORTED = "study-sorted"
 
 /**
  * The whole name, wrapped, at every width: cut to one line, a long Loom name lost its end and hovering showed nothing
@@ -138,8 +140,12 @@ export function StudyUploader({
   const [loomError, setLoomError] = useState("")
   const [courseName, setCourseName] = useState("")
   /** The loose files in more than one course. Null while they are all one course. */
-  const [board, setBoard] = useState<Board | null>(null)
+  const [kept, setBoard] = useState<Board | null>(null)
+  // The files of a course that is not there any more, as when he goes to another business, are in none again.
+  const gone = kept?.groups.filter((g) => g.named && !courses.some((c) => c.id === g.id)) ?? []
+  const board = kept && gone.reduce((b, g) => withoutGroup(b, g.id), kept)
   const [sorting, setSorting] = useState(false)
+  const [sorted, setSorted] = useState("")
   const [sortProblem, setSortProblem] = useState("")
   const [allowed, setAllowed] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -185,12 +191,15 @@ export function StudyUploader({
     return board.groups
       .map((g) => ({
         ...courses.find((own) => own.id === g.id),
+        onBoard: !g.named,
         title: g.title.trim(),
         modules: [],
         loose: loose.filter((item) => board.place[item.path] === g.id),
       }))
       .filter((t) => t.loose.length > 0)
   })
+  // Each new course is made anew: two of one name would be two courses, each with some of the files.
+  const clash = targets.map(sameName).find(Boolean)
   const unsorted = board ? looseIn(board, looseItems) : []
   const allAllowed = targets.length > 0 && targets.every((t) => t.allowed)
   const canUpload =
@@ -200,7 +209,26 @@ export function StudyUploader({
     checking === 0 &&
     targets.length > 0 &&
     unsorted.length === 0 &&
+    !clash &&
     targets.every((t) => t.title !== "")
+
+  function sameName(t: Target) {
+    if (!t.onBoard || !t.title) return
+    const same = (o: { title: string }) => o !== t && titleKey(o.title) === titleKey(t.title)
+    const has = courses.find(same)
+    if (has) return `You already have a course called "${has.title}". Move the files to it, or change the name here.`
+    if (targets.some(same))
+      return `Two courses here are called "${t.title}". Move the files into one of them, or change a name.`
+  }
+
+  /** He may keep a copy of the courses that he ticked the box for. With files in another one, it is asked again. */
+  function show(next: Board | null) {
+    const asked = (b: Board | null) =>
+      b ? looseItems.map((i) => b.place[i.id]).filter((id) => id && !courses.find((c) => c.id === id)?.allowed) : [""]
+    const before = asked(board)
+    if (asked(next).some((id) => !before.includes(id))) setAllowed(false)
+    setBoard(next)
+  }
 
   /** Asks which course each loose file is from. When it can't be said, he gets the board all the same. */
   async function sort() {
@@ -211,6 +239,7 @@ export function StudyUploader({
     const asked = looseIn(now, looseItems)
     setSorting(true)
     setSortProblem("")
+    setSorted("")
     try {
       const said = await api<Suggestion>(`${BASE}/organize/suggest`, "POST", {
         kind: "upload",
@@ -220,12 +249,20 @@ export function StudyUploader({
       const ids = asked.map((i) => i.id)
       const next = withSuggestion(all, ids, said, false)
       const used = new Set(Object.values(next.place))
-      setBoard({ ...next, groups: next.groups.filter((g) => used.has(g.id) || now.groups.includes(g)) })
+      show({ ...next, groups: next.groups.filter((g) => used.has(g.id) || now.groups.includes(g)) })
+      const left = ids.filter((id) => !next.place[id]).length
+      setSorted(
+        left === ids.length
+          ? "Study found no course for them. You can move them yourself."
+          : `${plural(ids.length - left, "file")} sorted${left ? `, ${left} left for you` : ""}.`,
+      )
     } catch (err) {
       setSortProblem(messageOf(err))
-      setBoard(now)
+      show(now)
     } finally {
       setSorting(false)
+      // The button he pressed may be gone.
+      focusSoon(SORTED, { preventScroll: true })
     }
   }
 
@@ -471,6 +508,7 @@ export function StudyUploader({
     setLoomLinks([])
     setCourseName("")
     setBoard(null)
+    setSorted("")
     setSortProblem("")
     setAllowed(false)
     setRows(null)
@@ -597,12 +635,19 @@ export function StudyUploader({
       </div>
 
       {/* Always on the page: a screen reader only says what changes in it. */}
-      <p role="status" className={checking > 0 ? "flex items-center gap-2 text-sm text-muted-foreground" : "sr-only"}>
-        {checking > 0 && (
+      <p
+        role="status"
+        className={
+          checking > 0 || sorting || sorted ? "flex items-center gap-2 text-sm text-muted-foreground" : "sr-only"
+        }
+      >
+        {checking > 0 || sorting ? (
           <>
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-            Checking how long your videos are…
+            {sorting ? "Looking at the file names…" : "Checking how long your videos are…"}
           </>
+        ) : (
+          sorted
         )}
       </p>
 
@@ -615,11 +660,21 @@ export function StudyUploader({
               return (
                 <div key={c.title} className="space-y-4 rounded-lg border border-border bg-surface/50 p-4 max-sm:p-3">
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <p className="max-w-xl text-sm text-muted-foreground">
+                    <p id={SORTED} tabIndex={-1} className="max-w-xl text-sm text-muted-foreground outline-none">
                       Each file goes to the course it is under. Change a name, or move a file. Nothing is uploaded until
                       you press Upload.
                     </p>
-                    <Button variant="outline" className={TAP} disabled={sorting} onClick={() => setBoard(null)}>
+                    <Button
+                      variant="outline"
+                      className={TAP}
+                      disabled={sorting}
+                      onClick={() => {
+                        show(null)
+                        setSorted("")
+                        setSortProblem("")
+                        focusSoon("study-course-name")
+                      }}
+                    >
                       Put them in one course
                     </Button>
                   </div>
@@ -629,7 +684,7 @@ export function StudyUploader({
                       items={looseItems}
                       others={courses.map(({ id, title }) => ({ id, title, named: true }))}
                       words={BOARD_WORDS}
-                      onChange={setBoard}
+                      onChange={show}
                     />
                   </div>
                   {unsorted.length > 0 && sortButton(`Sort the ${plural(unsorted.length, "file")} not in a course yet`)}
@@ -688,8 +743,8 @@ export function StudyUploader({
       )}
 
       {/* Always on the page: a screen reader only says what changes in it. */}
-      <p role="alert" className={sortProblem ? "rounded-lg bg-error/10 px-4 py-3 text-sm" : "sr-only"}>
-        {sortProblem}
+      <p role="alert" className={sortProblem || clash ? "rounded-lg bg-error/10 px-4 py-3 text-sm" : "sr-only"}>
+        {clash || sortProblem}
       </p>
 
       {plan.refused.length > 0 && (

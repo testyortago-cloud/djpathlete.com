@@ -78,6 +78,26 @@ async function move(name: string, to: string | RegExp) {
 beforeEach(() => vi.clearAllMocks())
 afterEach(() => vi.unstubAllGlobals())
 
+describe("a page that is drawn again", () => {
+  it("shows what is saved now when that is not what it showed, as for another business", async () => {
+    const calls = stubFetch(SAVED)
+    const { rerender } = show()
+    await move("Whiplash", "Knee")
+    const theirs = { groups: [{ id: "t1", title: "Theirs" }], place: { z: "t1" } }
+    rerender(<Arrange items={[{ id: "z", name: "Their course" }]} start={theirs} back="/admin/study" />)
+    expect(cards()).toEqual([["Theirs", "Their course"], ["Not in a folder"]])
+    expect(button("Save").disabled).toBe(true)
+    expect(calls).toEqual([])
+  })
+
+  it("keeps what he did when nothing else changed", async () => {
+    const { rerender } = show()
+    await move("Whiplash", "Knee")
+    rerender(<Arrange items={[...ITEMS]} start={structuredClone(START)} back="/admin/study" />)
+    expect(cards()[0]).toEqual(["Knee", "ACL", "Whiplash"])
+  })
+})
+
 describe("moving things himself", () => {
   it("shows what is in each folder, and what is in none", () => {
     show()
@@ -133,10 +153,12 @@ describe("moving things himself", () => {
     expect(neck).toEqual({ id: expect.stringMatching(/^[0-9a-f-]{36}$/), title: "Neck", items: ["b"] })
   })
 
-  it("removing a folder keeps what is in it", () => {
+  it("removing a folder keeps what is in it, says so, and leaves a keyboard somewhere", async () => {
     show()
     press("Remove Knee")
     expect(cards()).toEqual([["Not in a folder", "ACL", "Neck pain", "Whiplash"]])
+    expect(screen.getByText("Knee removed. What was in it is not in a folder.")).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(button("New folder")))
   })
 
   it("a module with lessons says what stays in it, and can't be removed", () => {
@@ -234,7 +256,8 @@ describe("letting Study suggest it", () => {
 })
 
 describe("saving", () => {
-  it("sends the whole arrangement, goes back, and Undo sends the one from before", async () => {
+  it("sends the whole arrangement and what it was, goes back, and Undo sends the one from before", async () => {
+    const AFTER = { groups: [{ id: "g1", title: "Knee", items: ["a", "c"] }], rest: ["b"] }
     const calls = stubFetch(SAVED)
     show()
     await move("Whiplash", "Knee")
@@ -244,7 +267,7 @@ describe("saving", () => {
       {
         method: "PUT",
         url: `${API}/organize`,
-        body: { groups: [{ id: "g1", title: "Knee", items: ["a", "c"] }], rest: ["b"] },
+        body: { ...AFTER, was: BEFORE },
       },
     ])
     expect(refresh).toHaveBeenCalledTimes(1)
@@ -252,7 +275,7 @@ describe("saving", () => {
     expect([said, action!.label]).toEqual(["Saved", "Undo"])
     action!.onClick()
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("It is as it was before"))
-    expect(calls[1]).toEqual({ method: "PUT", url: `${API}/organize`, body: BEFORE })
+    expect(calls[1]).toEqual({ method: "PUT", url: `${API}/organize`, body: { ...BEFORE, was: AFTER } })
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2))
   })
 
@@ -277,6 +300,37 @@ describe("saving", () => {
     await waitFor(() => expect(push).toHaveBeenCalled())
   })
 
+  it("when something was changed since, it can be shown as it is now, with nothing left of what he did", async () => {
+    const CHANGED = "Something here was changed after you opened this page."
+    stubFetch([{ error: CHANGED }, 409])
+    const { rerender } = show()
+    await move("Whiplash", "Knee")
+    press("Save")
+    await waitFor(() => expect(alert()).toContain(CHANGED))
+    expect(push).not.toHaveBeenCalled()
+    press("Show it as it is now")
+    await waitFor(() => expect(refresh).toHaveBeenCalled())
+    // What the refresh brings.
+    const start = { groups: [...START.groups, { id: "g2", title: "Neck" }], place: { ...START.place, b: "g2" } }
+    rerender(<Arrange items={ITEMS} start={start} back="/admin/study" />)
+    expect(cards()).toEqual([
+      ["Knee", "ACL"],
+      ["Neck", "Neck pain"],
+      ["Not in a folder", "Whiplash"],
+    ])
+    expect(alert()).toBe("")
+    expect(button("Save").disabled).toBe(true)
+  })
+
+  it("there is no such button when it is not saved for another reason", async () => {
+    stubFetch([{ error: "Something went wrong." }, 500])
+    show()
+    await move("Whiplash", "Knee")
+    press("Save")
+    await waitFor(() => expect(alert()).toBe("Something went wrong."))
+    expect(screen.queryByRole("button", { name: "Show it as it is now" })).toBeNull()
+  })
+
   it("says when Undo did not work", async () => {
     stubFetch(SAVED, [{ error: "No." }, 500])
     show()
@@ -285,6 +339,18 @@ describe("saving", () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalled())
     ;(toast.success.mock.calls[0][1] as Shown).action!.onClick()
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No."))
+  })
+
+  it("says that it can't be undone when something was changed after it", async () => {
+    stubFetch(SAVED, [{ error: "Something here was changed after you opened this page." }, 409])
+    show()
+    await move("Whiplash", "Knee")
+    press("Save")
+    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    ;(toast.success.mock.calls[0][1] as Shown).action!.onClick()
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Something was changed after that, so it can't be undone."),
+    )
   })
 
   it("Cancel goes back and saves nothing", async () => {

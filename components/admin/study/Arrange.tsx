@@ -2,12 +2,12 @@
 
 // components/admin/study/Arrange.tsx — the organize pages: his courses in folders, or the files of one course in modules.
 // He moves things himself, or lets Study suggest it. Nothing is saved before "Save", and after it there is an Undo.
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ComponentProps } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { Loader2, Save, Sparkles } from "lucide-react"
+import { Loader2, RefreshCw, Save, Sparkles } from "lucide-react"
 import { ArrangeBoard } from "@/components/admin/study/ArrangeBoard"
-import { STUDY_API, messageOf, refreshAfter, studyApi } from "@/components/admin/study/study-api"
+import { STUDY_API, messageOf, refreshAfter, statusOf, studyApi } from "@/components/admin/study/study-api"
 import { TAP } from "@/components/admin/study/WriteUpPanel"
 import { Button } from "@/components/ui/button"
 import { looseIn, toArrangement, withSuggestion, type Board, type BoardItem, type Suggestion } from "@/lib/study/board"
@@ -29,7 +29,15 @@ const WORDS = {
   },
 } as const
 
-export function Arrange({
+/**
+ * Starts over when what is saved is not what it started from: he went to another business, or pressed Undo of the time
+ * before, or something was changed in another tab. Saving what is on the screen then would undo that.
+ */
+export function Arrange(props: ComponentProps<typeof Arranging>) {
+  return <Arranging key={JSON.stringify(props.start)} {...props} />
+}
+
+function Arranging({
   courseId,
   items,
   start,
@@ -48,6 +56,8 @@ export function Arrange({
   const [board, setBoard] = useState(start)
   const [busy, setBusy] = useState<"suggest" | "save" | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  /** It was not saved because something else was, since this page was opened. */
+  const [old, setOld] = useState(false)
   const [done, setDone] = useState<string | null>(null)
 
   const url = courseId ? `${STUDY_API}/courses/${courseId}/organize` : `${STUDY_API}/organize`
@@ -99,10 +109,12 @@ export function Arrange({
     if (now.groups.some((g) => !g.title)) return setProblem(`Give every ${words.group} a name first.`)
     setBusy("save")
     setProblem(null)
+    setOld(false)
     try {
-      await studyApi(url, "PUT", now)
+      await studyApi(url, "PUT", { ...now, was: before })
     } catch (err) {
       setProblem(messageOf(err))
+      setOld(statusOf(err) === 409)
       setBusy(null)
       return
     }
@@ -114,11 +126,11 @@ export function Arrange({
 
   async function undo() {
     try {
-      await studyApi(url, "PUT", before)
+      await studyApi(url, "PUT", { ...before, was: now })
       toast.success("It is as it was before")
       void refreshAfter(router)
     } catch (err) {
-      toast.error(messageOf(err))
+      toast.error(statusOf(err) === 409 ? "Something was changed after that, so it can't be undone." : messageOf(err))
     }
   }
 
@@ -150,6 +162,11 @@ export function Arrange({
       <p role="alert" className={problem ? "rounded-lg bg-error/10 px-4 py-3 text-sm" : "sr-only"}>
         {problem}
       </p>
+      {old && (
+        <Button variant="outline" className={TAP} disabled={!!busy} onClick={() => void refreshAfter(router)}>
+          <RefreshCw /> Show it as it is now
+        </Button>
+      )}
       <p
         role="status"
         className={

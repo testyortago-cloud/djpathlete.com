@@ -12,7 +12,8 @@ import { arrangeStudyCourses, arrangeStudyFiles, listStudyFolders } from "@/lib/
 const BIZ = "11111111-1111-1111-1111-111111111111"
 const COURSE = "00000000-0000-0000-0000-0000000000c1"
 const BROKEN = { code: "08006", message: "no connection" }
-const ARRANGEMENT = { groups: [{ id: "f1", title: "Knee", items: ["a"] }], rest: ["b"] }
+const WAS = { groups: [], rest: ["a", "b"] }
+const NOW = { groups: [{ id: "f1", title: "Knee", items: ["a"] }], rest: ["b"], was: WAS }
 
 beforeEach(() => {
   rpc.mockReset().mockResolvedValue({ data: null, error: null })
@@ -32,21 +33,30 @@ it("never passes a failed read off as no folders", async () => {
 })
 
 it("saves the courses in their folders in one step, for this business", async () => {
-  await arrangeStudyCourses(BIZ, ARRANGEMENT)
+  expect(await arrangeStudyCourses(BIZ, NOW)).toBe(true)
   expect(rpc.mock.calls).toEqual([
-    ["arrange_study_courses", { p_business_id: BIZ, p_folders: ARRANGEMENT.groups, p_rest: ["b"] }],
+    ["arrange_study_courses", { p_business_id: BIZ, p_folders: NOW.groups, p_rest: ["b"], p_was: WAS }],
   ])
 })
 
 it("saves the files in their modules in one step, for this course of this business", async () => {
-  await arrangeStudyFiles(BIZ, COURSE, ARRANGEMENT)
+  expect(await arrangeStudyFiles(BIZ, COURSE, NOW)).toBe(true)
   expect(rpc.mock.calls).toEqual([
-    ["arrange_study_files", { p_business_id: BIZ, p_course_id: COURSE, p_modules: ARRANGEMENT.groups, p_rest: ["b"] }],
+    [
+      "arrange_study_files",
+      { p_business_id: BIZ, p_course_id: COURSE, p_modules: NOW.groups, p_rest: ["b"], p_was: WAS },
+    ],
   ])
+})
+
+it("is false, and no error, when something was changed since the page was opened", async () => {
+  rpc.mockResolvedValue({ data: null, error: { code: "PT409", message: "changed" } })
+  expect(await arrangeStudyCourses(BIZ, NOW)).toBe(false)
+  expect(await arrangeStudyFiles(BIZ, COURSE, NOW)).toBe(false)
 })
 
 it("says when it was not saved", async () => {
   rpc.mockResolvedValue({ data: null, error: BROKEN })
-  await expect(arrangeStudyCourses(BIZ, ARRANGEMENT)).rejects.toThrow("arrangeStudyCourses failed (08006)")
-  await expect(arrangeStudyFiles(BIZ, COURSE, ARRANGEMENT)).rejects.toThrow("arrangeStudyFiles failed (08006)")
+  await expect(arrangeStudyCourses(BIZ, NOW)).rejects.toThrow("arrangeStudyCourses failed (08006)")
+  await expect(arrangeStudyFiles(BIZ, COURSE, NOW)).rejects.toThrow("arrangeStudyFiles failed (08006)")
 })

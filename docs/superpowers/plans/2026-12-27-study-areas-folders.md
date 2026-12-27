@@ -25,6 +25,9 @@ Branch `study-areas-folders` from main@c80b568f. Not merged or pushed without hi
 - **`Updated` must not move when a course is put in a folder.** `study_courses` has a set_updated_at trigger, and the date
   orders the list. The trigger gets a WHEN that leaves folder changes out (round 4 lost this date once already).
 - **At most 12 own areas**, so that suggesting topics (one call an area) stays inside the route's 300 s.
+- **An arrangement is saved only over what the page showed.** The page sends what it started from (`was`), and the function
+  compares it with the database under its lock. Otherwise an old tab, or Undo, would delete a folder that was made after it.
+- **Two new courses of one name can't be uploaded**, nor a new one called as a course he has: each would be made anew.
 - **An area's code never changes.** A deleted area leaves courses, passages and topics. Questions keep the code and show
   "An area you removed", as a deleted course does.
 - **No rename for areas:** delete and add costs under a cent. Add one when he misses it.

@@ -7,6 +7,7 @@ import { getStudyCourse } from "@/lib/db/study-courses"
 import { arrangeStudyFiles } from "@/lib/db/study-folders"
 import {
   changeMetadata,
+  changedSince,
   idTarget,
   noContent,
   notFound,
@@ -28,7 +29,7 @@ export const PUT = withAudit(
     const body = await parseBody(request, studyArrangeSchema)
     if (body instanceof Response) return body
     if (!(await getStudyCourse(gate.businessId, id))) return notFound()
-    await arrangeStudyFiles(gate.businessId, id, body.data)
+    if (!(await arrangeStudyFiles(gate.businessId, id, body.data))) return changedSince()
     return withChange(noContent(), `${body.data.groups.length} modules`)
   },
 )
