@@ -103,7 +103,7 @@ it("a file deleted or moved since it was made shows as a change, as for the over
     { id: "m2", title: "Hip", position: 1 },
   ]
   const file = (id: string, module_id: string | null) =>
-    ({ id, module_id, lesson_id: null, created_at: id, status: "ready" }) as const
+    ({ id, module_id, lesson_id: null, original_name: id, status: "ready" }) as const
   const now = (files: ReturnType<typeof file>[]) =>
     groupPassages(
       { modules, lessons: [], files },

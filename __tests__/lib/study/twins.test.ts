@@ -26,6 +26,7 @@ it("copies the writer, its rules and its checks", () => {
     "write-cited",
     "failure-reason",
     "tag-own-areas",
+    "file-order",
   ])
 })
 

@@ -29,6 +29,8 @@ describe("loadOverviewPlan", () => {
     const { parts, unreadFiles } = await loadOverviewPlan(BIZ, "c1")
     expect(parts.map((p) => [p.module_id, p.source_hash])).toEqual([...theirs].map(([m, ids]) => [m, theirHash(ids)]))
     expect(parts.map((p) => p.module_id)).toEqual(["m-b", "m-a", null])
+    // Both sides could agree on a wrong order: "Lesson 2" (f3) is read before "Lesson 10" (f2).
+    expect(theirs.get("m-a")).toEqual(["f3-0", "f3-2", "f3-10", "f2-0", "f2-2", "f2-10"])
     expect(parts.map((p) => [p.words, p.longest])).toEqual([
       [36, 4],
       [24, 4],
@@ -59,7 +61,7 @@ describe("loadOverviewPlan", () => {
     const course = {
       modules: await listStudyModules(BIZ, "c1"),
       lessons: await listStudyLessonsForCourse(BIZ, "c1"),
-      files: await listStudyFiles(BIZ, "c1"),
+      files: (await listStudyFiles(BIZ, "c1")).reverse(), // it puts them in order itself
     }
     const hashes = (parts: { module_id: string | null; source_hash: string }[]) =>
       parts.map((p) => [p.module_id, p.source_hash])

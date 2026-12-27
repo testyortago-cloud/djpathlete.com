@@ -14,7 +14,8 @@ const file = (id: string, created_at: string, module_id: string | null, lesson_i
   created_at,
   status: "ready",
 })
-// Everything that decides the order is out of step with the ids: modules, lessons, upload times, a tie, positions.
+// Everything that decides the order is out of step with the ids: modules, lessons, file names, positions. By id, by
+// upload time and by plain text "Lesson 10" comes before "Lesson 2".
 export const TABLES: Record<string, Row[]> = {
   study_modules: [
     { ...own, id: "m-a", title: "A", position: 1 },
@@ -27,8 +28,8 @@ export const TABLES: Record<string, Row[]> = {
   ],
   study_files: [
     file("f1", "2026-01-01", null),
-    file("f3", "2026-01-06", "m-a"),
-    file("f2", "2026-01-06", "m-a"),
+    { ...file("f3", "2026-01-06", "m-a"), original_name: "Lesson 2" },
+    { ...file("f2", "2026-01-05", "m-a"), original_name: "Lesson 10" },
     file("f4", "2026-01-02", "m-b"),
     file("f5", "2026-01-03", "m-b", "l-a"),
     file("f6", "2026-01-04", "m-b", "l-b"),

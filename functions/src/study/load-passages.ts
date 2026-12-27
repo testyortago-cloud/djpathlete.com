@@ -1,6 +1,7 @@
 // functions/src/study/load-passages.ts — a course's (or one module's) passages in reading order, for the writing
 // steps. Every query carries business_id.
 import type { SupabaseClient } from "@supabase/supabase-js"
+import { byFileName } from "./file-order.js"
 import type { SourcePassage } from "./write-cited.js"
 
 export interface LoadedPassage extends SourcePassage {
@@ -38,7 +39,7 @@ type FileRow = { id: string; original_name: string; kind: string; module_id: str
 
 /**
  * Reading order is the course page's order: modules by position; in a module, its lessons' files by lesson position,
- * then its other files; files in upload order; and files in no module last.
+ * then its other files; files by name; and files in no module last.
  * Only ready files: one being read again, or whose reading failed, can still hold passages of its earlier reading.
  */
 export async function loadPassages(
@@ -77,14 +78,13 @@ export async function loadPassages(
       .eq("business_id", businessId)
       .eq("course_id", courseId)
       .eq("status", "ready")
-      .order("created_at")
       .order("id")
       .range(from, to),
   )
   const files = moduleId ? courseFiles.filter((f) => f.module_id === moduleId) : courseFiles
 
-  // Rank by place in the ordered lists; "in no module" and "in no lesson" come last. The sort is stable, so files
-  // that tie keep their upload order.
+  // Rank by place in the ordered lists; "in no module" and "in no lesson" come last. Files that
+  // tie go by name.
   const rank = (rows: Placed[]) => {
     const at = new Map(rows.map((r, i) => [r.id, i]))
     return (id: string | null) => (id === null ? undefined : at.get(id)) ?? rows.length
@@ -92,7 +92,10 @@ export async function loadPassages(
   const moduleRank = rank(modules)
   const lessonRank = rank(lessons)
   files.sort(
-    (a, b) => moduleRank(a.module_id) - moduleRank(b.module_id) || lessonRank(a.lesson_id) - lessonRank(b.lesson_id),
+    (a, b) =>
+      moduleRank(a.module_id) - moduleRank(b.module_id) ||
+      lessonRank(a.lesson_id) - lessonRank(b.lesson_id) ||
+      byFileName(a, b),
   )
 
   const byFile = new Map<string, LoadedPassage[]>(files.map((f) => [f.id, []]))

@@ -7,6 +7,7 @@ import { listStudyLessonsForCourse } from "@/lib/db/study-lessons"
 import { listStudyModules } from "@/lib/db/study-modules"
 import { listStudyPassageTexts } from "@/lib/db/study-chunks"
 import { costLabel, estimateGenerationCost } from "@/lib/study/estimate"
+import { byFileName } from "@/lib/study/file-order"
 import { createServiceRoleClient } from "@/lib/supabase"
 
 export type WrittenSection = { key: string; lines: { text: string; cites: string[] }[] }
@@ -59,7 +60,7 @@ export function groupPassages<P extends Placed & { file_id: string }>(
   }: {
     modules: Placed[]
     lessons: Placed[]
-    files: Pick<StudyFile, "id" | "status" | "module_id" | "lesson_id" | "created_at">[]
+    files: Pick<StudyFile, "id" | "status" | "module_id" | "lesson_id" | "original_name">[]
   },
   passages: P[],
 ): { module_id: string | null; source_hash: string; passages: P[] }[] {
@@ -69,9 +70,9 @@ export function groupPassages<P extends Placed & { file_id: string }>(
   }
   const moduleRank = rankIn(modules)
   const lessonRank = rankIn(lessons)
-  const ready = files.filter((f) => f.status === "ready")
+  const ready = files.filter((f) => f.status === "ready").sort(byFileName)
   const placeOf = new Map(
-    ready.map((f) => [f.id, [moduleRank(f.module_id), lessonRank(f.lesson_id), f.created_at, f.id] as Sortable[]]),
+    ready.map((f, i) => [f.id, [moduleRank(f.module_id), lessonRank(f.lesson_id), i] as Sortable[]]),
   )
   const moduleOf = new Map(ready.map((f) => [f.id, f.module_id]))
 

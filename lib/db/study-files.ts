@@ -1,6 +1,7 @@
 // lib/db/study-files.ts — Study course library: files (uploads and Loom links). Tenant-scoped like
 // study-courses.ts. Storage objects are NOT touched here: deleteStudyFile hands back the path so the route can
 // remove the object.
+import { byFileName } from "@/lib/study/file-order"
 import { createServiceRoleClient } from "@/lib/supabase"
 import type { StudyFileKind } from "@/lib/validators/study"
 
@@ -73,15 +74,15 @@ function fail(op: string, error: { code?: string; message?: string }): never {
   throw new Error(`${op} failed (${error.code}): ${error.message}`)
 }
 
+/** A course's files, by name. */
 export async function listStudyFiles(businessId: string, courseId: string): Promise<StudyFile[]> {
   const { data, error } = await getClient()
     .from("study_files")
     .select("*")
     .eq("business_id", businessId)
     .eq("course_id", courseId)
-    .order("created_at", { ascending: true })
   if (error) fail("listStudyFiles", error)
-  return (data ?? []) as StudyFile[]
+  return ((data ?? []) as StudyFile[]).sort(byFileName)
 }
 
 const PAGE = 1000 // PostgREST's default max_rows: a single read past this is cut short without an error.

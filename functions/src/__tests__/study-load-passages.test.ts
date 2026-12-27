@@ -71,11 +71,11 @@ const TABLES = {
     { business_id: BIZ, id: "l-a", title: "Lesson A", module_id: "m-b", position: 1 },
     { business_id: BIZ, id: "l-b", title: "Lesson B", module_id: "m-b", position: 0 },
   ],
-  // File ids run against the reading order, so sorting by id would be caught.
+  // f2 and f3 are in one module: by id, by upload time and by plain text "Lesson 10" comes first, and it must not.
   study_files: [
     file("f1", "2026-01-01", null),
-    file("f2", "2026-01-06", "m-a"),
-    file("f3", "2026-01-05", "m-a"),
+    { ...file("f2", "2026-01-05", "m-a"), original_name: "Lesson 10.pdf" },
+    { ...file("f3", "2026-01-06", "m-a"), original_name: "Lesson 2.pdf" },
     file("f4", "2026-01-02", "m-b"),
     file("f5", "2026-01-03", "m-b", "l-a"),
     file("f6", "2026-01-04", "m-b", "l-b"),
@@ -93,7 +93,7 @@ const TABLES = {
 }
 
 describe("loadPassages", () => {
-  it("reads in the course page's order: module, lesson, upload order, passage position; no module last", async () => {
+  it("reads in the course page's order: module, lesson, file name, passage position; no module last", async () => {
     const out = await loadPassages(db(TABLES).client, { businessId: BIZ, courseId: "c1" })
     expect(out.map((p) => p.id)).toEqual(["f6-0", "f5-0", "f4-0", "f3-0", "f3-2", "f3-10", "f2-0", "f1-0"])
     expect(out[0]).toEqual({

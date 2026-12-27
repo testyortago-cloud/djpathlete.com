@@ -41,6 +41,20 @@ describe("study-files DAL", () => {
     expect(hasOp(rec.queries[0], "eq", "course_id", COURSE)).toBe(true)
   })
 
+  it("list: by name, as a person counts, whatever order the uploads finished in", async () => {
+    const file = (id: string, original_name: string) => ({ id, original_name })
+    const names = ["Grip 10.pdf", "Grip 3.pdf", "grip 2.pdf", "Grip 1.pdf", "Breathing.pdf"]
+    reply = () => ({ data: [...names.map((n, i) => file(`f${i}`, n)), file("f0b", "Grip 1.pdf")], error: null })
+    expect((await listStudyFiles(BIZ, COURSE)).map((f) => `${f.original_name} ${f.id}`)).toEqual([
+      "Breathing.pdf f4",
+      "Grip 1.pdf f0b", // the same name twice: always in the same order
+      "Grip 1.pdf f3",
+      "grip 2.pdf f2",
+      "Grip 3.pdf f1",
+      "Grip 10.pdf f0",
+    ])
+  })
+
   it("summaries: one query, scoped by business, selecting only what a list needs", async () => {
     reply = () => ({ data: [{ id: "f1", course_id: COURSE, status: "ready" }], error: null })
     expect(await listStudyFileSummaries(BIZ)).toEqual([{ id: "f1", course_id: COURSE, status: "ready" }])

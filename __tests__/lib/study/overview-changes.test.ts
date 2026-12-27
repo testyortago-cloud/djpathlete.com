@@ -8,7 +8,7 @@ const file = (id: string, module_id: string | null, extra: Partial<File> = {}): 
   id,
   module_id,
   lesson_id: null,
-  created_at: `2026-01-0${id.at(-1)}`,
+  original_name: `${id}.pdf`,
   status: "ready",
   ...extra,
 })

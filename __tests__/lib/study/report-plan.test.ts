@@ -26,8 +26,8 @@ describe("loadReportPlan", () => {
   const setKind = (pictures: string[]) => {
     for (const f of TABLES.study_files) f.kind = pictures.includes(f.id as string) ? "image" : "pdf"
   }
-  // In reading order: m-b has f6 (a lesson), f5 (another lesson), f4 (no lesson); m-a has f2, f3; then f1 in no module.
-  beforeAll(() => setKind(["f6", "f5", "f4", "f2", "f3", "f1"]))
+  // In reading order: m-b has f6 (a lesson), f5 (another lesson), f4 (no lesson); m-a has f3 ("Lesson 2"), f2 ("Lesson 10"); then f1 in no module.
+  beforeAll(() => setKind(["f6", "f5", "f4", "f3", "f2", "f1"]))
   afterAll(() => kinds.forEach((kind, f) => (f.kind = kind)))
 
   async function theirs() {
@@ -46,7 +46,7 @@ describe("loadReportPlan", () => {
   it("has exactly the chapters the writer makes, so the cost is for what is really written", async () => {
     const { parts, unreadFiles } = await loadReportPlan(BIZ, "c1")
     expect(parts).toEqual(await theirs())
-    expect(parts.map((p) => p.file_ids)).toEqual([["f6"], ["f5"], ["f4"], ["f2", "f3"], ["f1"]])
+    expect(parts.map((p) => p.file_ids)).toEqual([["f6"], ["f5"], ["f4"], ["f3", "f2"], ["f1"]])
     expect(parts.map((p) => p.words)).toEqual([12, 12, 12, 24, 12])
     // f7 is being read; f8 failed, so it is not waiting and is not "not read yet".
     expect(unreadFiles).toBe(1)
