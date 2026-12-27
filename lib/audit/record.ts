@@ -1,3 +1,4 @@
+import { after } from "next/server"
 import { auth } from "@/lib/auth"
 import { insertAuditLog } from "@/lib/db/audit-logs"
 import { scrubMetadata } from "@/lib/audit/scrub"
@@ -38,8 +39,22 @@ function pathFromRequest(req: Request): string | null {
  * Fire-and-forget audit recorder. Resolves actor from NextAuth unless overridden.
  * Never throws — errors are logged to console.warn so callers can drop it in
  * route handlers without try/catch noise.
+ *
+ * A caller need not await it. Vercel freezes the instance once the answer is sent, and on 27 December 2026 rows came up
+ * to four minutes late, when a later request woke it. `after()` keeps the instance awake until the row is written, and
+ * the answer does not wait for it.
  */
-export async function recordAudit(input: RecordAuditInput): Promise<void> {
+export function recordAudit(input: RecordAuditInput): Promise<void> {
+  const written = writeAudit(input)
+  try {
+    after(written)
+  } catch {
+    // Not in a request (a script, a job): after() throws there, and nothing freezes.
+  }
+  return written
+}
+
+async function writeAudit(input: RecordAuditInput): Promise<void> {
   try {
     let actorId: string | null = null
     let actorEmail: string | null = null
