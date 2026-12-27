@@ -9,8 +9,9 @@ import { toast } from "sonner"
 import { ArrowLeft, BookOpenText, Check, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDelete, InlineText } from "@/components/admin/study/inline-controls"
+import { AddArea } from "@/components/admin/study/OwnArea"
 import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
-import { STUDY_BODY_AREAS, type StudyBodyArea } from "@/lib/study/body-areas"
+import type { BodyArea, StudyBodyArea } from "@/lib/study/body-areas"
 import type { StudyCourse } from "@/lib/db/study-courses"
 import { cn } from "@/lib/utils"
 
@@ -20,6 +21,7 @@ export function CourseHeader({
   course,
   fileCount,
   readableCount,
+  areas,
   foundIn = [],
 }: {
   course: StudyCourse
@@ -30,6 +32,8 @@ export function CourseHeader({
    * when its transcript is pasted.
    */
   readableCount: number
+  /** Every one the business has. */
+  areas: BodyArea[]
   /**
    * The areas its files are about, as its passages say. Their buttons show pressed, and can't be switched off: the
    * course is under them whatever he presses. They are not saved into body_areas.
@@ -38,7 +42,7 @@ export function CourseHeader({
 }) {
   const router = useRouter()
   const [saved, setSaved] = useState(course)
-  const [areas, setAreas] = useState<StudyBodyArea[]>(course.body_areas)
+  const [tagged, setTagged] = useState<StudyBodyArea[]>(course.body_areas)
   // One save at a time: two in flight can land out of order, and a failed first one would undo the second.
   const [savingAreas, setSavingAreas] = useState(false)
   const [reading, setReading] = useState(false)
@@ -71,17 +75,15 @@ export function CourseHeader({
   }
 
   async function toggle(code: StudyBodyArea) {
-    const before = areas
-    const next = STUDY_BODY_AREAS.map((a) => a.code).filter((c) =>
-      c === code ? !before.includes(c) : before.includes(c),
-    )
-    setAreas(next)
+    const before = tagged
+    const next = before.includes(code) ? before.filter((c) => c !== code) : [...before, code]
+    setTagged(next)
     setSavingAreas(true)
     try {
       await studyApi(url, "PATCH", { body_areas: next })
       toast.success("Saved")
     } catch (err) {
-      setAreas(before)
+      setTagged(before)
       toast.error(messageOf(err))
     } finally {
       setSavingAreas(false)
@@ -157,9 +159,9 @@ export function CourseHeader({
         <dt className="text-muted-foreground">Body areas</dt>
         <dd className="space-y-2">
           <div className="flex flex-wrap gap-2">
-            {STUDY_BODY_AREAS.map((a) => {
+            {areas.map((a) => {
               const found = foundIn.includes(a.code)
-              const under = found || areas.includes(a.code)
+              const under = found || tagged.includes(a.code)
               return (
                 <button
                   key={a.code}
@@ -184,6 +186,11 @@ export function CourseHeader({
                 </button>
               )
             })}
+            {/* He adds it here because this course is about it, whatever its files say. */}
+            <AddArea
+              className="h-auto rounded-full border-dashed px-3 py-1 text-xs max-md:min-h-11"
+              onAdded={({ code }) => void toggle(code)}
+            />
           </div>
           {foundIn.length > 0 && (
             <p className="text-muted-foreground">Study found these in its files. Press another area to add it.</p>

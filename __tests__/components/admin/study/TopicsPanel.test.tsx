@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { STUDY_BODY_AREAS } from "@/lib/study/body-areas"
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
@@ -40,7 +41,8 @@ const json =
     new Response(JSON.stringify(body), { status })
 const press = (name: string, where: { getByRole: typeof screen.getByRole } = screen) =>
   fireEvent.click(where.getByRole("button", { name }))
-const show = (topics: TopicView[], anyRead = true) => render(<TopicsPanel topics={topics} anyRead={anyRead} />)
+const show = (topics: TopicView[], anyRead = true) =>
+  render(<TopicsPanel areas={[...STUDY_BODY_AREAS]} topics={topics} anyRead={anyRead} />)
 
 beforeEach(() => vi.clearAllMocks())
 afterEach(() => vi.unstubAllGlobals())
@@ -212,7 +214,7 @@ describe("where the keyboard is when the button has gone", () => {
       yes.focus()
       await act(async () => void fireEvent.click(yes))
     }
-    page.rerender(<TopicsPanel topics={topics} anyRead />)
+    page.rerender(<TopicsPanel areas={[...STUDY_BODY_AREAS]} topics={topics} anyRead />)
     expect(screen.queryByRole("button", { name })).toBeNull()
   }
   beforeEach(() => {

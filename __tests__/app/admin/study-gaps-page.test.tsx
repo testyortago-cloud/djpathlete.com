@@ -14,6 +14,10 @@ vi.mock("@/lib/auth", () => ({ auth: vi.fn() }))
 vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => ({}) }))
 vi.mock("@/lib/tenancy/resolve", () => ({ resolveAdminTenant: vi.fn() }))
 // The other three pages only have to open, with nothing in them.
+vi.mock("@/lib/db/study-areas", async () => {
+  const { STUDY_BODY_AREAS } = await import("@/lib/study/body-areas")
+  return { listStudyAreas: async () => [...STUDY_BODY_AREAS] }
+})
 vi.mock("@/lib/db/study-chunks", () => ({ listStudyPassageAreas: async () => [] }))
 vi.mock("@/lib/db/study-courses", () => ({ listStudyCourses: async () => [] }))
 vi.mock("@/lib/db/study-files", () => ({ listStudyFileSummaries: async () => [] }))

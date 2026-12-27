@@ -7,6 +7,7 @@ import { getStudyCourse } from "@/lib/db/study-courses"
 import { listStudyModules } from "@/lib/db/study-modules"
 import { listStudyLessonsForCourse } from "@/lib/db/study-lessons"
 import { listStudyFiles } from "@/lib/db/study-files"
+import { listStudyAreas } from "@/lib/db/study-areas"
 import { listStudyPassageAreas, listStudyPassageIds } from "@/lib/db/study-chunks"
 import { getStudyOutput, listTopicIdsFromCourse, resolveStudySources } from "@/lib/db/study-outputs"
 import { listStudyTopics } from "@/lib/db/study-topics"
@@ -38,17 +39,19 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
   const { businessId } = await resolveAdminTenant()
   const course = await getStudyCourse(businessId, id)
   if (!course) notFound()
-  const [modules, lessons, files, output, reportOutput, audioOutput, topics, drawnOn, areas] = await Promise.all([
-    listStudyModules(businessId, id),
-    listStudyLessonsForCourse(businessId, id),
-    listStudyFiles(businessId, id),
-    getStudyOutput(businessId, id, "overview"),
-    getStudyOutput(businessId, id, "report"),
-    getStudyOutput(businessId, id, "audio"),
-    listStudyTopics(businessId),
-    listTopicIdsFromCourse(businessId, id),
-    listStudyPassageAreas(createServiceRoleClient(), businessId, id),
-  ])
+  const [modules, lessons, files, output, reportOutput, audioOutput, topics, drawnOn, passageAreas, areas] =
+    await Promise.all([
+      listStudyModules(businessId, id),
+      listStudyLessonsForCourse(businessId, id),
+      listStudyFiles(businessId, id),
+      getStudyOutput(businessId, id, "overview"),
+      getStudyOutput(businessId, id, "report"),
+      getStudyOutput(businessId, id, "audio"),
+      listStudyTopics(businessId),
+      listTopicIdsFromCourse(businessId, id),
+      listStudyPassageAreas(createServiceRoleClient(), businessId, id),
+      listStudyAreas(businessId),
+    ])
   // While any of them is being written the page refreshes every 5 s, so nothing is compared until it is done. Only the
   // areas of the passages (above) are read every time: without them "Found in its files" would go away until then.
   const writing = [output, reportOutput, audioOutput].some((o) => o?.status === "queued" || o?.status === "generating")
@@ -70,7 +73,11 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
         course={course}
         fileCount={files.length}
         readableCount={files.filter(readFilesSends).length}
-        foundIn={foundAreas(areas.map((p) => p.body_areas))}
+        areas={areas}
+        foundIn={foundAreas(
+          passageAreas.map((p) => p.body_areas),
+          areas,
+        )}
       />
       <CourseOverview
         courseId={course.id}

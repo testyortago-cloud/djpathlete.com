@@ -2,7 +2,7 @@
 
 // components/admin/study/CostDialog.tsx — the box in front of everything in Study that spends money: it shows the cost,
 // and sends nothing before that is accepted.
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -29,6 +29,8 @@ export function CostDialog<Answer>({
   url,
   body,
   waiting,
+  ready = true,
+  children,
   onClose,
   onDone,
 }: {
@@ -41,6 +43,10 @@ export function CostDialog<Answer>({
   body?: (cost: Cost) => object
   /** Shown after the start, when the answer itself takes a while. */
   waiting?: string
+  /** False while something in `children` still has to be filled in. */
+  ready?: boolean
+  /** What he fills in first. */
+  children?: ReactNode
   onClose: () => void
   /** The answer, or why it was refused. */
   onDone: (answer: Answer | null, problem: string | null) => void
@@ -91,6 +97,7 @@ export function CostDialog<Answer>({
             {problem ?? (cost ? `This will cost ${cost.estimate.label}.` : "Working out the cost…")}
           </DialogDescription>
         </DialogHeader>
+        {children}
         {changed && (
           <p role="alert" className="rounded-lg bg-warning/10 px-4 py-3 text-sm">
             {changed}
@@ -112,7 +119,11 @@ export function CostDialog<Answer>({
           <Button variant="outline" className="h-11 md:h-9" disabled={sending} onClick={onClose}>
             Cancel
           </Button>
-          <Button className="h-11 md:h-9" disabled={sending || !cost} onClick={() => cost && void start(cost)}>
+          <Button
+            className="h-11 md:h-9"
+            disabled={sending || !cost || !ready}
+            onClick={() => cost && void start(cost)}
+          >
             {title}
           </Button>
         </DialogFooter>

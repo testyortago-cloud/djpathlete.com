@@ -12,6 +12,11 @@ vi.mock("@/lib/auth", async () => (await import("@/__tests__/helpers/study-route
 vi.mock("@/lib/permissions/guard", async () => (await import("@/__tests__/helpers/study-route")).guardModule())
 vi.mock("@/lib/audit/record", async () => (await import("@/__tests__/helpers/study-route")).recordModule())
 vi.mock("@/lib/tenancy/resolve", async () => (await import("@/__tests__/helpers/study-route")).tenantModule())
+const OWN_AREA = vi.hoisted(() => ({ code: "own-0a1b2c3d", label: "Calf and shin" }) as const)
+vi.mock("@/lib/db/study-areas", async () => {
+  const { STUDY_BODY_AREAS } = await import("@/lib/study/body-areas")
+  return { listStudyAreas: async (b: string) => (b === BIZ ? [...STUDY_BODY_AREAS, OWN_AREA] : []) }
+})
 vi.mock("@/lib/db/study-courses", () => ({
   listStudyCourses: (...a: unknown[]) => listMock(...a),
   createStudyCourse: (...a: unknown[]) => createMock(...a),
@@ -54,6 +59,16 @@ describe("POST /api/admin/study/courses", () => {
     expect(createMock).toHaveBeenCalledWith(BIZ, VALID, USER_ID)
     const audit = auditFor("study.course_created")
     expect(audit).toMatchObject({ category: "admin_write", outcome: "success", target: { type: "study_course", id: "c1" } })
+  })
+
+  it("takes an area of his own, and refuses one that he deleted", async () => {
+    const post = (code: string) => POST(req("POST", "/courses", { ...VALID, body_areas: [code] }) as never, params())
+    expect((await post(OWN_AREA.code)).status).toBe(201)
+    createMock.mockClear()
+    const res = await post("own-ffffffff")
+    expect(res.status).toBe(404)
+    expect((await res.json()).error).toBe("That body area is not there any more. Refresh the page.")
+    expect(createMock).not.toHaveBeenCalled()
   })
 
   it("400s a blank title with a readable message", async () => {

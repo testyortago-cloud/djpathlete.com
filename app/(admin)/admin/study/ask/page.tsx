@@ -1,5 +1,6 @@
 import { requirePermission } from "@/lib/permissions/guard"
 import { resolveAdminTenant } from "@/lib/tenancy/resolve"
+import { listStudyAreas } from "@/lib/db/study-areas"
 import { listStudyCourses } from "@/lib/db/study-courses"
 import { listStudyFileSummaries } from "@/lib/db/study-files"
 import { resolveStudySources } from "@/lib/db/study-outputs"
@@ -13,11 +14,12 @@ export const metadata = { title: "Ask | Study | Admin | DJP Athlete" }
 export default async function AdminStudyAskPage() {
   await requirePermission("study")
   const { businessId } = await resolveAdminTenant()
-  const [courses, files, questions, openGaps] = await Promise.all([
+  const [courses, files, questions, openGaps, areas] = await Promise.all([
     listStudyCourses(businessId),
     listStudyFileSummaries(businessId),
     listStudyQuestions(businessId),
     countOpenStudyGaps(businessId),
+    listStudyAreas(businessId),
   ])
   const sources = await resolveStudySources(
     businessId,
@@ -33,7 +35,8 @@ export default async function AdminStudyAskPage() {
       <AskPanel
         key={businessId}
         courses={courses.map(({ id, title }) => ({ id, title, read: read.has(id) }))}
-        recent={questions.map((q) => toRecentQuestion(q, courses, sources))}
+        recent={questions.map((q) => toRecentQuestion(q, courses, sources, areas))}
+        areas={areas}
       />
     </div>
   )

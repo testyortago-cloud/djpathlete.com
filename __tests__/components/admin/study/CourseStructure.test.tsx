@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { STUDY_BODY_AREAS } from "@/lib/study/body-areas"
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ReactNode } from "react"
@@ -313,7 +314,14 @@ describe("CourseHeader", () => {
 
   // C4: the pencil came only under a mouse, so on a phone nothing said that these can be filled in.
   it("shows a pencil on everything that can be changed, filled in or not, without a mouse on it", () => {
-    render(<CourseHeader course={{ ...course, source: null, notes: "Two parts" }} fileCount={0} readableCount={0} />)
+    render(
+      <CourseHeader
+        areas={[...STUDY_BODY_AREAS]}
+        course={{ ...course, source: null, notes: "Two parts" }}
+        fileCount={0}
+        readableCount={0}
+      />,
+    )
     const changeable = screen.getAllByRole("button", { name: /Click to change/ })
     expect(changeable.map((b) => b.textContent)).toEqual([course.title, "Add where this course came from", "Two parts"])
     for (const button of changeable) {
@@ -325,7 +333,7 @@ describe("CourseHeader", () => {
 
   it("the delete-course confirm says how many files go with it", async () => {
     const calls = stubFetch(() => new Response(null, { status: 204 }))
-    render(<CourseHeader course={course} fileCount={3} readableCount={0} />)
+    render(<CourseHeader areas={[...STUDY_BODY_AREAS]} course={course} fileCount={3} readableCount={0} />)
     fireEvent.click(screen.getByRole("button", { name: "Delete course" }))
     const dialog = await screen.findByRole("alertdialog")
     expect(dialog.textContent).toContain("This deletes the course and all 3 files in it. This can't be undone.")
@@ -338,7 +346,7 @@ describe("CourseHeader", () => {
 
   it("a body-area chip saves straight away", async () => {
     const calls = stubFetch(() => new Response(JSON.stringify({ course }), { status: 200 }))
-    render(<CourseHeader course={course} fileCount={0} readableCount={0} />)
+    render(<CourseHeader areas={[...STUDY_BODY_AREAS]} course={course} fileCount={0} readableCount={0} />)
     const hip = screen.getByRole("button", { name: "Hip and groin" })
     expect(hip.getAttribute("aria-pressed")).toBe("false")
     fireEvent.click(hip)
@@ -352,7 +360,15 @@ describe("CourseHeader", () => {
   })
 
   const header = (over: Partial<StudyCourse>, foundIn: StudyBodyArea[] = []) =>
-    render(<CourseHeader course={{ ...course, ...over }} fileCount={3} readableCount={0} foundIn={foundIn} />)
+    render(
+      <CourseHeader
+        areas={[...STUDY_BODY_AREAS]}
+        course={{ ...course, ...over }}
+        fileCount={3}
+        readableCount={0}
+        foundIn={foundIn}
+      />,
+    )
 
   it("a found area is pressed with a tick", () => {
     header({ body_areas: [] }, ["shoulder"])
@@ -398,6 +414,29 @@ describe("CourseHeader", () => {
     expect(knee.getAttribute("aria-pressed")).toBe("true")
   })
 
+  it("an area he adds here is on this course straight away", async () => {
+    const CALF = { code: "own-0a1b2c3d", label: "Calf and shin" }
+    const calls = stubFetch((method, url) =>
+      url.endsWith("/areas")
+        ? new Response(
+            JSON.stringify(
+              method === "GET" ? { estimate: { usd: 0.01, label: "about $0.01" } } : { area: CALF, courses: 0 },
+            ),
+          )
+        : new Response(JSON.stringify({ course })),
+    )
+    header({ body_areas: ["knee"] })
+    fireEvent.click(screen.getByRole("button", { name: "Add an area" }))
+    const box = await screen.findByRole("dialog")
+    fireEvent.change(within(box).getByLabelText("Name of the area"), { target: { value: "Calf and shin" } })
+    await within(box).findByText("This will cost about $0.01.")
+    fireEvent.click(within(box).getByRole("button", { name: "Add area" }))
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Saved"))
+    expect(calls.filter((c) => c.method === "PATCH")).toEqual([
+      { method: "PATCH", url: `/api/admin/study/courses/${C}`, body: { body_areas: ["knee", CALF.code] } },
+    ])
+  })
+
   it("says Study found areas in its files only when it found some", () => {
     const say = (foundIn: StudyBodyArea[]) => {
       const { container, unmount } = header({ body_areas: [] }, foundIn)
@@ -414,7 +453,7 @@ describe("CourseHeader", () => {
   // C7: it read "all 1 file".
   it("with one file the delete-course sentence says its file", async () => {
     stubFetch(() => undefined)
-    render(<CourseHeader course={course} fileCount={1} readableCount={0} />)
+    render(<CourseHeader areas={[...STUDY_BODY_AREAS]} course={course} fileCount={1} readableCount={0} />)
     fireEvent.click(screen.getByRole("button", { name: "Delete course" }))
     const dialog = await screen.findByRole("alertdialog")
     expect(dialog.textContent).toContain("This deletes the course and its file. This can't be undone.")
@@ -423,7 +462,7 @@ describe("CourseHeader", () => {
 
   it("with no files the delete-course sentence does not count them", async () => {
     stubFetch(() => undefined)
-    render(<CourseHeader course={course} fileCount={0} readableCount={0} />)
+    render(<CourseHeader areas={[...STUDY_BODY_AREAS]} course={course} fileCount={0} readableCount={0} />)
     fireEvent.click(screen.getByRole("button", { name: "Delete course" }))
     const dialog = await screen.findByRole("alertdialog")
     expect(dialog.textContent).toContain("This deletes the course. This can't be undone.")
@@ -436,7 +475,7 @@ describe("CourseHeader", () => {
       "fetch",
       vi.fn(() => new Promise<Response>((r) => (finish = r))),
     )
-    render(<CourseHeader course={course} fileCount={0} readableCount={0} />)
+    render(<CourseHeader areas={[...STUDY_BODY_AREAS]} course={course} fileCount={0} readableCount={0} />)
     fireEvent.click(screen.getByRole("button", { name: "Hip and groin" }))
     const chip = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement
     expect(chip("Shoulder").disabled).toBe(true)
@@ -447,7 +486,7 @@ describe("CourseHeader", () => {
 
   it("what he typed stays in the box when it could not be saved, and can be saved from there", async () => {
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")))
-    render(<CourseHeader course={course} fileCount={0} readableCount={0} />)
+    render(<CourseHeader areas={[...STUDY_BODY_AREAS]} course={course} fileCount={0} readableCount={0} />)
     fireEvent.click(screen.getByRole("button", { name: /^Notes/ }))
     const box = () => screen.getByLabelText<HTMLTextAreaElement>("Notes")
     fireEvent.change(box(), { target: { value: "Watch week 3 again" } })
@@ -470,7 +509,7 @@ describe("CourseHeader", () => {
 
   it("Escape in a box that could not be saved puts the old words back", async () => {
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")))
-    render(<CourseHeader course={course} fileCount={0} readableCount={0} />)
+    render(<CourseHeader areas={[...STUDY_BODY_AREAS]} course={course} fileCount={0} readableCount={0} />)
     fireEvent.click(screen.getByRole("button", { name: /^Course name/ }))
     const box = () => screen.getByLabelText("Course name")
     fireEvent.change(box(), { target: { value: "Shoulders" } })
@@ -484,7 +523,7 @@ describe("CourseHeader", () => {
 
   it("Escape cancels an edit, even when the box's blur fires as it is removed", async () => {
     const calls = stubFetch(() => undefined)
-    render(<CourseHeader course={course} fileCount={0} readableCount={0} />)
+    render(<CourseHeader areas={[...STUDY_BODY_AREAS]} course={course} fileCount={0} readableCount={0} />)
     fireEvent.click(screen.getByRole("button", { name: /Course name: AI Injuries/ }))
     const input = screen.getByLabelText("Course name")
     fireEvent.change(input, { target: { value: "Typed by mistake" } })
@@ -520,9 +559,11 @@ describe("Reading files", () => {
 
   it("'Read files' shows only when a file can be read, posts the course, says how many and refreshes", async () => {
     const calls = stubFetch(() => new Response(JSON.stringify({ queued: 3, failed: 0 }), { status: 200 }))
-    const { rerender } = render(<CourseHeader course={course} fileCount={4} readableCount={0} />)
+    const { rerender } = render(
+      <CourseHeader areas={[...STUDY_BODY_AREAS]} course={course} fileCount={4} readableCount={0} />,
+    )
     expect(screen.queryByRole("button", { name: /Read files/ })).toBeNull()
-    rerender(<CourseHeader course={course} fileCount={4} readableCount={3} />)
+    rerender(<CourseHeader areas={[...STUDY_BODY_AREAS]} course={course} fileCount={4} readableCount={3} />)
     fireEvent.click(screen.getByRole("button", { name: /Read files/ }))
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Reading 3 files…"))
     expect(calls).toEqual([{ method: "POST", url: `/api/admin/study/courses/${C}/process`, body: undefined }])
@@ -531,14 +572,14 @@ describe("Reading files", () => {
 
   it("'Read files' says 'Nothing to read' when nothing went", async () => {
     stubFetch(() => new Response(JSON.stringify({ queued: 0, failed: 0 }), { status: 200 }))
-    render(<CourseHeader course={course} fileCount={1} readableCount={1} />)
+    render(<CourseHeader areas={[...STUDY_BODY_AREAS]} course={course} fileCount={1} readableCount={1} />)
     fireEvent.click(screen.getByRole("button", { name: /Read files/ }))
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Nothing to read"))
   })
 
   it("'Read files' says how many could not start", async () => {
     stubFetch(() => new Response(JSON.stringify({ queued: 2, failed: 1 }), { status: 200 }))
-    render(<CourseHeader course={course} fileCount={3} readableCount={3} />)
+    render(<CourseHeader areas={[...STUDY_BODY_AREAS]} course={course} fileCount={3} readableCount={3} />)
     fireEvent.click(screen.getByRole("button", { name: /Read files/ }))
     await waitFor(() =>
       expect(toastSuccess).toHaveBeenCalledWith("Reading 2 files… 1 file couldn't start. Press Try again on it."),
@@ -552,7 +593,7 @@ describe("Reading files", () => {
           status: 502,
         }),
     )
-    render(<CourseHeader course={course} fileCount={1} readableCount={1} />)
+    render(<CourseHeader areas={[...STUDY_BODY_AREAS]} course={course} fileCount={1} readableCount={1} />)
     fireEvent.click(screen.getByRole("button", { name: /Read files/ }))
     await waitFor(() =>
       expect(toastError).toHaveBeenCalledWith("We couldn't start reading this file. Press Try again."),

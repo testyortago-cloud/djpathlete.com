@@ -8,7 +8,7 @@ import { listStudyLessonsForCourse } from "@/lib/db/study-lessons"
 import { listStudyFiles } from "@/lib/db/study-files"
 import { getAdminStorage } from "@/lib/firebase-admin"
 import { studyCourseUpdateSchema } from "@/lib/validators/study"
-import { idTarget, isNotFound, noContent, notFound, parseBody, studyGate } from "@/lib/study/route-guard"
+import { idTarget, isNotFound, missingArea, noContent, notFound, parseBody, studyGate } from "@/lib/study/route-guard"
 
 const COURSE_UPDATED: AuditAction = "study.course_updated"
 const COURSE_DELETED: AuditAction = "study.course_deleted"
@@ -38,6 +38,8 @@ export const PATCH = withAudit(
     const body = await parseBody(request, studyCourseUpdateSchema)
     if (body instanceof Response) return body
     if (!(await getStudyCourse(gate.businessId, id))) return notFound()
+    const gone = await missingArea(gate.businessId, body.data.body_areas ?? [])
+    if (gone) return gone
     try {
       return NextResponse.json({ course: await updateStudyCourse(gate.businessId, id, body.data) })
     } catch (err) {
@@ -58,9 +60,7 @@ export const DELETE = withAudit(
 
     // The files go with the row (cascade), so read their paths first. Storage comes after the row: a failed
     // object delete leaves an orphan in the bucket, where the other order leaves rows pointing at nothing.
-    const paths = (await listStudyFiles(gate.businessId, id))
-      .map((f) => f.storage_path)
-      .filter((p): p is string => !!p)
+    const paths = (await listStudyFiles(gate.businessId, id)).map((f) => f.storage_path).filter((p): p is string => !!p)
     await deleteStudyCourse(gate.businessId, id)
 
     const bucket = getAdminStorage().bucket()

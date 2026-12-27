@@ -1,18 +1,21 @@
 import { z } from "zod"
-import { STUDY_BODY_AREA_CODES } from "@/lib/study/body-areas"
+import { AREA_NAME_MAX, MAX_AREAS, isBodyAreaCode, type StudyBodyArea } from "@/lib/study/body-areas"
 import { QUESTION_MAX } from "@/lib/study/question-view"
 import { SEARCH_MAX, SEARCH_MIN } from "@/lib/study/search"
 import { cleanTitle, TOPIC_TITLE_MAX } from "@/lib/study/topics"
 
 const title = z.string().trim().min(1, "Give it a title.").max(200, "Keep the title under 200 characters.")
 
+/** The shape only: a route that saves one of his own areas checks that it is still there (missingArea in route-guard.ts). */
+const bodyArea = z.custom<StudyBodyArea>(isBodyAreaCode, "That is not a body area.")
+
 export const studyCourseCreateSchema = z.object({
   title,
   source: z.string().max(200, "Keep this under 200 characters.").optional(),
   notes: z.string().max(5000, "Keep the notes under 5,000 characters.").optional(),
   body_areas: z
-    .array(z.enum(STUDY_BODY_AREA_CODES))
-    .max(8)
+    .array(bodyArea)
+    .max(MAX_AREAS)
     .refine((a) => new Set(a).size === a.length, "Each body area can only be picked once"),
 })
 export type StudyCourseCreateInput = z.infer<typeof studyCourseCreateSchema>
@@ -56,6 +59,15 @@ export const studyGenerateSchema = studyTopicGenerateSchema.extend({ kind: study
 
 export const studySuggestTopicsSchema = z.object(costAccepted)
 
+const areaName = "Give the area a name."
+export const studyAreaCreateSchema = z.object({
+  label: z
+    .string(areaName)
+    .transform(cleanTitle)
+    .pipe(z.string().min(2, areaName).max(AREA_NAME_MAX, `Keep the name to ${AREA_NAME_MAX} characters or fewer.`)),
+  ...costAccepted,
+})
+
 export const studyTopicCreateSchema = z.object({
   title: z
     .string("Give the topic a name.")
@@ -66,7 +78,7 @@ export const studyTopicCreateSchema = z.object({
         .min(1, "Give the topic a name.")
         .max(TOPIC_TITLE_MAX, `Keep the name to ${TOPIC_TITLE_MAX} characters or fewer.`),
     ),
-  body_area: z.enum(STUDY_BODY_AREA_CODES).nullable().default(null),
+  body_area: bodyArea.nullable().default(null),
 })
 export type StudyTopicCreateInput = z.infer<typeof studyTopicCreateSchema>
 
@@ -81,7 +93,7 @@ export const studyAskSchema = z.object({
         .max(QUESTION_MAX, `Keep the question to ${QUESTION_MAX} characters or fewer.`),
     ),
   /** None chosen: all of them. */
-  body_areas: z.array(z.enum(STUDY_BODY_AREA_CODES)).max(8).default([]),
+  body_areas: z.array(bodyArea).max(MAX_AREAS).default([]),
   course_ids: z.array(z.guid()).max(500).default([]),
 })
 

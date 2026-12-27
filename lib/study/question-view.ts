@@ -2,7 +2,7 @@
 // and the cost never leave the server: only how many points were left out does.
 import type { GapStatus, StoredQuestion, StudyGap } from "@/lib/db/study-questions"
 import type { StudySource } from "@/lib/db/study-outputs"
-import { bodyAreaLabel, type StudyBodyArea } from "@/lib/study/body-areas"
+import { bodyAreaLabel, type BodyArea, type StudyBodyArea } from "@/lib/study/body-areas"
 import { toLineViews } from "@/lib/study/overview-view"
 import { COURSE_REMOVED, type TopicPoint } from "@/lib/study/topic-page"
 
@@ -38,7 +38,7 @@ export interface RecentQuestion extends QuestionView {
   id: string
   /** More than once only for a gap: nearly the same question counts as the same one. */
   timesAsked: number
-  /** The same as the page's two choices, to ask it again. Null for all, and for a course that has been removed. */
+  /** The same as the page's two choices, to ask it again. Null for all, and for one that has been removed. */
   area: StudyBodyArea | null
   courseId: string | null
 }
@@ -56,11 +56,12 @@ export interface GapView {
 
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" })
 
-/** `courses` are all of the business's, with their names now. */
+/** `courses` and `areas` are all of the business's, with their names now. */
 export function toQuestionView(
   asked: Omit<StoredQuestion, "id" | "times_asked">,
   courses: { id: string; title: string }[],
   sources: ReadonlyMap<string, StudySource>,
+  areas: readonly BodyArea[],
 ): QuestionView {
   const { body_areas, course_ids } = asked
   const { lines, left_out, unread_files } = asked.answer
@@ -72,7 +73,10 @@ export function toQuestionView(
     askedOn: day.format(new Date(asked.last_asked_at)),
     covered: lines.length > 0,
     filtered: body_areas.length + course_ids.length > 0,
-    askedOf: [...body_areas.map(bodyAreaLabel), ...course_ids.map((id) => titles.get(id) ?? COURSE_REMOVED)],
+    askedOf: [
+      ...body_areas.map((a) => bodyAreaLabel(a, areas)),
+      ...course_ids.map((id) => titles.get(id) ?? COURSE_REMOVED),
+    ],
     points: toLineViews(lines, sources).map((l, i) => ({
       ...l,
       courses: lines[i].course_ids.map((id) => titles.get(id) ?? COURSE_REMOVED),
@@ -88,13 +92,14 @@ export function toRecentQuestion(
   asked: StoredQuestion,
   courses: { id: string; title: string }[],
   sources: ReadonlyMap<string, StudySource>,
+  areas: readonly BodyArea[],
 ): RecentQuestion {
   return {
-    ...toQuestionView(asked, courses, sources),
+    ...toQuestionView(asked, courses, sources, areas),
     id: asked.id,
     timesAsked: asked.times_asked,
     // The page asks of one of each at most.
-    area: asked.body_areas[0] ?? null,
+    area: asked.body_areas.find((code) => areas.some((a) => a.code === code)) ?? null,
     courseId: asked.course_ids.find((id) => courses.some((c) => c.id === id)) ?? null,
   }
 }

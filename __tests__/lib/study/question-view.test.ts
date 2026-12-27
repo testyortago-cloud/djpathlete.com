@@ -1,7 +1,22 @@
 // @vitest-environment node
 import { it, expect } from "vitest"
 import type { StudySource } from "@/lib/db/study-outputs"
-import { toGapView, toQuestionView, toRecentQuestion } from "@/lib/study/question-view"
+import { STUDY_BODY_AREAS, type BodyArea } from "@/lib/study/body-areas"
+import * as view from "@/lib/study/question-view"
+
+const { toGapView } = view
+type Args<F extends (...args: never[]) => unknown> = Parameters<F>
+const toQuestionView = (
+  asked: Args<typeof view.toQuestionView>[0],
+  courses: Args<typeof view.toQuestionView>[1],
+  sources: Args<typeof view.toQuestionView>[2],
+) => view.toQuestionView(asked, courses, sources, STUDY_BODY_AREAS)
+const toRecentQuestion = (
+  asked: Args<typeof view.toRecentQuestion>[0],
+  courses: Args<typeof view.toRecentQuestion>[1],
+  sources: Args<typeof view.toRecentQuestion>[2],
+  areas: readonly BodyArea[] = STUDY_BODY_AREAS,
+) => view.toRecentQuestion(asked, courses, sources, areas)
 
 const source = (courseId: string, page: number): StudySource => ({
   courseId,
@@ -130,6 +145,20 @@ it("a question asked before is the same, with how often, the names of what it wa
     askedOf: ["Elbow, wrist and hand", "Neck"],
     area: "elbow",
     courseId: "c2",
+  })
+})
+
+it("an area of his own is named, and one he deleted since is named as removed and cannot be chosen again", () => {
+  const row = { ...asked, id: "q1", times_asked: 1, body_areas: ["own-0a1b2c3d" as const] }
+  const own = { code: "own-0a1b2c3d", label: "Calf and shin" } as const
+  expect(toRecentQuestion(row, courses, sources, [...STUDY_BODY_AREAS, own])).toMatchObject({
+    askedOf: ["Calf and shin"],
+    area: "own-0a1b2c3d",
+  })
+  expect(toRecentQuestion(row, courses, sources)).toMatchObject({
+    filtered: true,
+    askedOf: ["An area you removed"],
+    area: null,
   })
 })
 

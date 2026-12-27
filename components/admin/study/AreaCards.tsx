@@ -3,8 +3,9 @@
 import { Fragment } from "react"
 import Link from "next/link"
 import { DataTableBadge } from "@/components/ui/data-table"
+import { AddArea } from "@/components/admin/study/OwnArea"
 import type { StudyArea } from "@/lib/study/areas"
-import { GENERAL, topicAreaLabel } from "@/lib/study/topic-view"
+import { GENERAL } from "@/lib/study/topic-view"
 import { cn } from "@/lib/utils"
 
 /** "4 courses", or nothing when there are none. */
@@ -21,9 +22,12 @@ function whatIsThere({ courses, modules, topics, gaps, toStudy }: StudyArea): st
 export function AreaCards({ areas }: { areas: StudyArea[] }) {
   return (
     <section aria-labelledby="body-areas" className="space-y-3">
-      <h2 id="body-areas" className="text-base font-semibold text-primary">
-        Start from a body area
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 id="body-areas" className="text-base font-semibold text-primary">
+          Start from a body area
+        </h2>
+        <AddArea />
+      </div>
       <ul role="list" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {areas.map((own) => {
           const there = whatIsThere(own)
@@ -35,7 +39,7 @@ export function AreaCards({ areas }: { areas: StudyArea[] }) {
                 href={`/admin/study/areas/${code}`}
                 className="flex h-full flex-col items-start gap-1 rounded-xl border border-border bg-white p-4 text-sm shadow-sm max-sm:px-3 transition-colors hover:border-primary hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
-                <p className="text-base font-semibold text-primary">{topicAreaLabel(own.area)}</p>
+                <p className="text-base font-semibold text-primary">{own.label}</p>
                 {there.length > 0 && (
                   <p className="text-muted-foreground">
                     {there.map((some, i) => (

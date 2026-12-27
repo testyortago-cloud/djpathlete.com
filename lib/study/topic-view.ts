@@ -1,7 +1,7 @@
 // lib/study/topic-view.ts — the topics as the Topics page shows them.
 import type { StudyTopicPage } from "@/lib/db/study-outputs"
 import type { StudyTopic } from "@/lib/db/study-topics"
-import { STUDY_BODY_AREA_CODES, bodyAreaLabel, type StudyBodyArea } from "@/lib/study/body-areas"
+import { bodyAreaLabel, type BodyArea, type StudyBodyArea } from "@/lib/study/body-areas"
 import { isTopicOutOfDate, type TopicLibrary } from "@/lib/study/topic-page"
 
 /**
@@ -24,11 +24,16 @@ export interface TopicView {
   outOfDate: boolean
 }
 
-/** The order on the page: the body areas, then no one area. */
-export const TOPIC_AREAS: readonly (StudyBodyArea | null)[] = [...STUDY_BODY_AREA_CODES, null]
 /** What stands for no one area where there can only be a word: in a page's address, and in a select. */
 export const GENERAL = "general"
-export const topicAreaLabel = (area: StudyBodyArea | null) => (area ? bodyAreaLabel(area) : "General")
+const GENERAL_LABEL = "General"
+export const topicAreaLabel = (area: StudyBodyArea | null, areas: readonly BodyArea[]) =>
+  area ? bodyAreaLabel(area, areas) : GENERAL_LABEL
+/** The order on the page: the body areas, then no one area. */
+export const topicAreas = (areas: readonly BodyArea[]): { area: StudyBodyArea | null; label: string }[] => [
+  ...areas.map(({ code, label }) => ({ area: code, label })),
+  { area: null, label: GENERAL_LABEL },
+]
 
 const isWriting = (page: StudyTopicPage) => page.status === "queued" || page.status === "generating"
 
@@ -48,15 +53,18 @@ export function toTopicViews(
   courses: { id: string; title: string }[],
   pages: StudyTopicPage[],
   library: TopicLibrary | null,
+  areas: readonly BodyArea[],
 ): TopicView[] {
   const pageOf = new Map(pages.map((p) => [p.topic_id, p]))
+  const order = topicAreas(areas).map((a) => a.area)
   return topics
     .filter((t) => t.status !== "dismissed")
     .map((t) => ({ t, page: pageOf.get(t.id) }))
     .map(({ t, page }) => ({
       id: t.id,
       title: t.title,
-      area: t.body_area,
+      // An area deleted while the topics were being read is no area any more.
+      area: order.includes(t.body_area) ? t.body_area : null,
       kept: t.status === "kept",
       typed: t.course_ids.length === 0,
       courses: courses
@@ -68,7 +76,7 @@ export function toTopicViews(
     }))
     .sort(
       (a, b) =>
-        TOPIC_AREAS.indexOf(a.area) - TOPIC_AREAS.indexOf(b.area) ||
+        order.indexOf(a.area) - order.indexOf(b.area) ||
         Number(b.kept) - Number(a.kept) ||
         a.title.localeCompare(b.title),
     )

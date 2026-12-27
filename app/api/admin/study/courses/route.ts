@@ -4,7 +4,7 @@ import { withAudit } from "@/lib/audit/with-audit"
 import type { AuditAction } from "@/lib/audit/actions"
 import { createStudyCourse, listStudyCourses } from "@/lib/db/study-courses"
 import { studyCourseCreateSchema } from "@/lib/validators/study"
-import { parseBody, studyGate } from "@/lib/study/route-guard"
+import { missingArea, parseBody, studyGate } from "@/lib/study/route-guard"
 
 const COURSE_CREATED: AuditAction = "study.course_created"
 
@@ -32,6 +32,8 @@ export const POST = withAudit(
     if (gate instanceof Response) return gate
     const body = await parseBody(request, studyCourseCreateSchema)
     if (body instanceof Response) return body
+    const gone = await missingArea(gate.businessId, body.data.body_areas)
+    if (gone) return gone
     const course = await createStudyCourse(gate.businessId, body.data, gate.userId)
     return NextResponse.json({ course }, { status: 201 })
   },

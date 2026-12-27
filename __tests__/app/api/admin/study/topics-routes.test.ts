@@ -26,6 +26,11 @@ vi.mock("@/lib/auth", async () => (await import("@/__tests__/helpers/study-route
 vi.mock("@/lib/permissions/guard", async () => (await import("@/__tests__/helpers/study-route")).guardModule())
 vi.mock("@/lib/audit/record", async () => (await import("@/__tests__/helpers/study-route")).recordModule())
 vi.mock("@/lib/tenancy/resolve", async () => (await import("@/__tests__/helpers/study-route")).tenantModule())
+const OWN_AREA = vi.hoisted(() => ({ code: "own-0a1b2c3d", label: "Calf and shin" }) as const)
+vi.mock("@/lib/db/study-areas", async () => {
+  const { STUDY_BODY_AREAS } = await import("@/lib/study/body-areas")
+  return { listStudyAreas: async () => [...STUDY_BODY_AREAS, OWN_AREA] }
+})
 vi.mock("@/lib/db/study-topics", () => ({
   addStudyTopic: (...a: unknown[]) => addMock(...a),
   keepStudyTopic: (...a: unknown[]) => keepMock(...a),
@@ -81,6 +86,13 @@ describe("POST /topics", () => {
       target: { type: "study_topic", id: ID },
       metadata: { change: "topic_added" },
     })
+  })
+
+  it("takes an area of his own, and refuses one that he deleted", async () => {
+    expect((await add({ title: "Calf strain", body_area: OWN_AREA.code })).status).toBe(201)
+    addMock.mockClear()
+    expect((await add({ title: "Calf strain", body_area: "own-ffffffff" })).status).toBe(404)
+    expect(addMock).not.toHaveBeenCalled()
   })
 
   it("says when a removed one came back", async () => {

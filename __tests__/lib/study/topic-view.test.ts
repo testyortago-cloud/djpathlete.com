@@ -1,7 +1,17 @@
 import { describe, it, expect } from "vitest"
 import type { StudyTopicPage } from "@/lib/db/study-outputs"
 import type { StudyTopic } from "@/lib/db/study-topics"
-import { coursesLine, topicsOfCourse, toTopicViews } from "@/lib/study/topic-view"
+import { STUDY_BODY_AREAS, type BodyArea } from "@/lib/study/body-areas"
+import type { TopicLibrary } from "@/lib/study/topic-page"
+import { coursesLine, topicsOfCourse, toTopicViews as viewsOf } from "@/lib/study/topic-view"
+
+const toTopicViews = (
+  topics: StudyTopic[],
+  courses: { id: string; title: string }[],
+  pages: StudyTopicPage[],
+  library: TopicLibrary | null,
+  own: BodyArea[] = [],
+) => viewsOf(topics, courses, pages, library, [...STUDY_BODY_AREAS, ...own])
 
 const topic = (title: string, over: Partial<StudyTopic> = {}) =>
   ({ id: title, title, body_area: null, status: "suggested", course_ids: ["c1"], ...over }) as StudyTopic
@@ -31,6 +41,22 @@ describe("toTopicViews", () => {
       ["A neck", "neck", false],
       ["b neck", "neck", false],
       ["Z general", null, false],
+    ])
+  })
+
+  it("has his own areas before General, and a topic of one that is gone in General", () => {
+    const own = { code: "own-0a1b2c3d", label: "Calf" } as const
+    const topics = [
+      topic("general"),
+      topic("calf", { body_area: "own-0a1b2c3d" }),
+      topic("gone", { body_area: "own-99999999" }),
+      topic("neck", { body_area: "neck" }),
+    ]
+    expect(toTopicViews(topics, courses, [], null, [own]).map((v) => [v.title, v.area])).toEqual([
+      ["neck", "neck"],
+      ["calf", "own-0a1b2c3d"],
+      ["general", null],
+      ["gone", null],
     ])
   })
 

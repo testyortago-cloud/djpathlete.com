@@ -1,5 +1,6 @@
 import { requirePermission } from "@/lib/permissions/guard"
 import { resolveAdminTenant } from "@/lib/tenancy/resolve"
+import { listStudyAreas } from "@/lib/db/study-areas"
 import { listStudyPassageAreas } from "@/lib/db/study-chunks"
 import { listStudyCourses } from "@/lib/db/study-courses"
 import { listStudyFileSummaries } from "@/lib/db/study-files"
@@ -16,13 +17,14 @@ export const metadata = { title: "Topics | Study | Admin | DJP Athlete" }
 export default async function AdminStudyTopicsPage() {
   await requirePermission("study")
   const { businessId } = await resolveAdminTenant()
-  const [topics, courses, pages, openGaps] = await Promise.all([
+  const [topics, courses, pages, openGaps, areas] = await Promise.all([
     listStudyTopics(businessId),
     listStudyCourses(businessId),
     listStudyTopicPages(businessId),
     countOpenStudyGaps(businessId),
+    listStudyAreas(businessId),
   ])
-  let views = toTopicViews(topics, courses, pages, null)
+  let views = toTopicViews(topics, courses, pages, null, areas)
   // While one is being written this refreshes every 5 s, so nothing is compared until it is done. Something has been read
   // then, or it could not have been started.
   let anyRead = true
@@ -31,7 +33,7 @@ export default async function AdminStudyTopicsPage() {
       listStudyPassageAreas(createServiceRoleClient(), businessId),
       listStudyFileSummaries(businessId),
     ])
-    views = toTopicViews(topics, courses, pages, { passages, files })
+    views = toTopicViews(topics, courses, pages, { passages, files }, areas)
     anyRead = passages.length > 0
   }
   return (
@@ -39,7 +41,7 @@ export default async function AdminStudyTopicsPage() {
       <StudySwitch open="Topics" openGaps={openGaps}>
         The subjects your courses cover. Keep the ones you want, remove the rest, or add your own.
       </StudySwitch>
-      <TopicsPanel topics={views} anyRead={anyRead} />
+      <TopicsPanel topics={views} areas={areas} anyRead={anyRead} />
     </div>
   )
 }

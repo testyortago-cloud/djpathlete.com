@@ -35,7 +35,7 @@ import {
   studyApi,
 } from "@/components/admin/study/study-api"
 import { leftOutNote } from "@/components/admin/study/write-up-words"
-import { STUDY_BODY_AREAS } from "@/lib/study/body-areas"
+import type { BodyArea } from "@/lib/study/body-areas"
 import { costLabel, QUESTION_USD } from "@/lib/study/estimate"
 import { PART_NOT_CHECKED, QUESTION_MAX, type QuestionView, type RecentQuestion } from "@/lib/study/question-view"
 import { cn } from "@/lib/utils"
@@ -63,10 +63,13 @@ const unreadNote = (files: number) =>
 
 export function AskPanel({
   courses,
+  areas,
   recent,
 }: {
   /** `read`: at least one of its files has been. */
   courses: { id: string; title: string; read: boolean }[]
+  /** Every one the business has. */
+  areas: BodyArea[]
   /** The last asked first. */
   recent: RecentQuestion[]
 }) {
@@ -226,7 +229,7 @@ export function AskPanel({
               onChange={(e) => setAsked({ ...asked, area: e.target.value })}
             >
               <option value="">All body areas</option>
-              {STUDY_BODY_AREAS.map((a) => (
+              {areas.map((a) => (
                 <option key={a.code} value={a.code}>
                   {a.label}
                 </option>

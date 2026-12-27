@@ -3,6 +3,7 @@
 import type { ReactNode } from "react"
 import Link from "next/link"
 import { ArrowLeft } from "lucide-react"
+import { DeleteArea } from "@/components/admin/study/OwnArea"
 import { GapBadge, TopicBadges, timesAskedLine } from "@/components/admin/study/StateBadges"
 import {
   DataTable,
@@ -14,8 +15,9 @@ import {
   DataTableRow,
 } from "@/components/ui/data-table"
 import type { AreaCourse, AreaModule, StudyArea } from "@/lib/study/areas"
+import { isOwnArea } from "@/lib/study/body-areas"
 import type { GapView } from "@/lib/study/question-view"
-import { topicAreaLabel, type TopicView } from "@/lib/study/topic-view"
+import type { TopicView } from "@/lib/study/topic-view"
 
 const ADD_A_COURSE = { href: "/admin/study#add-a-course", name: "Add a course" }
 const ASK = { href: "/admin/study/ask", name: "Ask a question" }
@@ -26,7 +28,7 @@ const COLUMN = "hidden whitespace-nowrap md:table-cell"
 export const UNDER = "flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground md:hidden"
 
 export function AreaPage({
-  own: { area, courses, modules, topics, gaps, toStudy },
+  own: { area, label, courses, modules, topics, gaps, toStudy },
   anyModules,
 }: {
   own: StudyArea
@@ -41,7 +43,10 @@ export function AreaPage({
           <ArrowLeft className="size-4" aria-hidden="true" />
           Study
         </Link>
-        <h1 className="mt-2 font-heading text-xl font-semibold text-primary sm:text-2xl">{topicAreaLabel(area)}</h1>
+        <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
+          <h1 className="min-w-0 font-heading text-xl font-semibold wrap-anywhere text-primary sm:text-2xl">{label}</h1>
+          {area && isOwnArea(area) && <DeleteArea area={{ code: area, label }} />}
+        </div>
         <p className="mt-1 text-sm text-muted-foreground">
           {area
             ? "What you have about this body area, and what your courses don't answer yet."

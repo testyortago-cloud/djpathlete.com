@@ -3,11 +3,13 @@
 // REQUEST so staff are judged on the real path (403), then the tenant (403 when none is reachable).
 import { NextResponse } from "next/server"
 import type { ZodType } from "zod"
+import { listStudyAreas } from "@/lib/db/study-areas"
 import { auth } from "@/lib/auth"
 import { canAccessAdminPath } from "@/lib/permissions/guard"
 import type { PermissionActor } from "@/lib/permissions/registry"
 import { NoAccessibleBusinessError, resolveAdminTenantForRequest } from "@/lib/tenancy/resolve"
 import type { AuditTarget } from "@/lib/audit/types"
+import { isOwnArea, type StudyBodyArea } from "@/lib/study/body-areas"
 
 export interface StudyGate {
   businessId: string
@@ -38,6 +40,17 @@ export async function studyGate(request: Request): Promise<StudyGate | NextRespo
 export const notFound = () =>
   NextResponse.json({ error: "This is not here any more. Refresh the page." }, { status: 404 })
 export const noContent = () => new NextResponse(null, { status: 204 })
+
+export const AREA_GONE = "That body area is not there any more. Refresh the page."
+/** The answer when one of these is an own area that he deleted since the page was opened. Null when all are there. */
+export async function missingArea(businessId: string, codes: (StudyBodyArea | null)[]): Promise<NextResponse | null> {
+  const own = codes.filter((code) => code && isOwnArea(code))
+  if (!own.length) return null
+  const there = await listStudyAreas(businessId)
+  return own.every((code) => there.some((a) => a.code === code))
+    ? null
+    : NextResponse.json({ error: AREA_GONE }, { status: 404 })
+}
 
 /**
  * The DAL answers "this row is not in your business" with an Error, not null: create/link checks say "not found",

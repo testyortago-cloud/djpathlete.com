@@ -7,7 +7,9 @@ import { chunkStudyPages } from "./chunk.js"
 import { StudyReadError } from "./failure-reason.js"
 import { savePagesJson, studyBucket, studyFileDir, type StudyPagesJson } from "./output.js"
 import type { StudyFileRow } from "./process-file.js"
+import type { OwnBodyArea } from "./body-areas.js"
 import { tagBodyAreas } from "./tag-areas.js"
+import { tagOwnAreas } from "./tag-own-areas.js"
 
 export const NO_PAGES_JSON = "This file's reading is missing. Press Try again to read it again."
 export const WRONG_PAGES_JSON = "This file's reading belongs to another file. Press Try again to read it again."
@@ -59,6 +61,13 @@ export async function clearStudyChunks(
   if (error) throw new Error(`[study] could not clear passages of file ${fileId}: ${error.message}`)
 }
 
+/** Not saved without them: a file that missed one of his areas would drop out of its page with nothing to say so. */
+async function listOwnAreas(supabase: SupabaseClient, businessId: string): Promise<OwnBodyArea[]> {
+  const { data, error } = await supabase.from("study_areas").select("code, label").eq("business_id", businessId)
+  if (error) throw new Error(`[study] could not read the body areas of business ${businessId}: ${error.message}`)
+  return (data ?? []) as OwnBodyArea[]
+}
+
 /** `token`: the run doing this (process-file.ts). None from the re-index script, which runs outside any read. */
 export async function indexStudyFile(
   supabase: SupabaseClient,
@@ -96,8 +105,16 @@ export async function indexStudyFile(
   const texts = passages.map((p) => p.text)
   const vectors = texts.length ? await embedTexts(texts) : []
   const tags = texts.length ? await tagBodyAreas(texts) : { areas: [], costUsd: 0 }
+  const own = texts.length ? await listOwnAreas(supabase, file.business_id) : []
+  const ownTags = own.length
+    ? await tagOwnAreas(
+        texts,
+        own.map((a) => a.label),
+      )
+    : { found: [], costUsd: 0 }
+  const ownAreasOf = (i: number) => own.flatMap(({ code }, n) => (ownTags.found[n].includes(i) ? [code] : []))
   const embedCost = texts.reduce((sum, t) => sum + t.length, 0) * EMBED_USD_PER_CHAR
-  const costUsd = embedCost + tags.costUsd
+  const costUsd = embedCost + tags.costUsd + ownTags.costUsd
 
   // Replace, never add: a re-index leaves exactly the passages of this reading. Tenant and parents come from the
   // row loaded above, never from the caller.
@@ -119,7 +136,7 @@ export async function indexStudyFile(
       start_seconds: p.start_seconds,
       end_seconds: p.end_seconds,
       snapshot_path: p.snapshot_path,
-      body_areas: tags.areas[i] ?? [],
+      body_areas: [...(tags.areas[i] ?? []), ...ownAreasOf(i)],
       embedding: JSON.stringify(vectors[i]),
     }))
     const { error: insertError } = await supabase.from("study_chunks").insert(rows)

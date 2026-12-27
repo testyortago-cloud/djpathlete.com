@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { embedText } from "@/lib/ai/embeddings"
 import type { AuditAction } from "@/lib/audit/actions"
 import { withAudit } from "@/lib/audit/with-audit"
+import { listStudyAreas } from "@/lib/db/study-areas"
 import { listStudyCourses } from "@/lib/db/study-courses"
 import { listStudyFileSummaries } from "@/lib/db/study-files"
 import { isWaitingToBeRead } from "@/lib/study/course-status"
@@ -14,7 +15,7 @@ import { ASK_LIMIT_MS, findPassages, pickPassages, writeAnswer } from "@/lib/stu
 import { costOfError } from "@/lib/study/ask-model"
 import { AI_BALANCE_EMPTY, isPaymentRequired } from "@/lib/study/failure-reason"
 import { PART_NOT_CHECKED, toQuestionView } from "@/lib/study/question-view"
-import { parseBody, studyGate } from "@/lib/study/route-guard"
+import { AREA_GONE, parseBody, studyGate } from "@/lib/study/route-guard"
 import { studyAskSchema } from "@/lib/validators/study"
 
 /** ASK_LIMIT_MS, the embedding at its slowest and 20 s to read and save; a test holds them together. */
@@ -61,7 +62,14 @@ export const POST = withAudit(
     if (body instanceof Response) return body
     const { question, body_areas, course_ids } = body.data
     const filtered = body_areas.length + course_ids.length > 0
-    const [courses, files] = await Promise.all([listStudyCourses(businessId), listStudyFileSummaries(businessId)])
+    const [courses, files, areas] = await Promise.all([
+      listStudyCourses(businessId),
+      listStudyFileSummaries(businessId),
+      listStudyAreas(businessId),
+    ])
+    if (!body_areas.every((code) => areas.some((a) => a.code === code))) {
+      return NextResponse.json({ error: AREA_GONE }, { status: 404 })
+    }
     if (!course_ids.every((id) => courses.some((c) => c.id === id))) {
       return NextResponse.json({ error: COURSE_GONE }, { status: 404 })
     }
@@ -105,7 +113,7 @@ export const POST = withAudit(
     const answer = { ...written.answer, unread_files: askedOf.filter((f) => isWaitingToBeRead(f)).length }
     const asked = { asked_by: userId, question, body_areas, course_ids, answer, cost_usd: costUsd }
     const now = new Date().toISOString()
-    const view = toQuestionView({ ...asked, last_asked_at: now, gap_status: null }, courses, sources)
+    const view = toQuestionView({ ...asked, last_asked_at: now, gap_status: null }, courses, sources, areas)
     const problems = view.notChecked ? [PART_NOT_CHECKED] : []
     // The answer may be in a file that is being read now. Any other status can last for ever, so it does not hide a gap.
     const beingRead = askedOf.some((f) => f.status === "processing")

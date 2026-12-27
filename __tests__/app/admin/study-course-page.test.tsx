@@ -21,6 +21,11 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/permissions/guard", () => ({ requirePermission: async () => ({ user: { id: "me" } }) }))
 vi.mock("@/lib/tenancy/resolve", () => ({ resolveAdminTenant: async () => ({ businessId: BIZ }) }))
 vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => "the client" }))
+const OWN_AREA = vi.hoisted(() => ({ code: "own-0a1b2c3d", label: "Calf and shin" }) as const)
+vi.mock("@/lib/db/study-areas", async () => {
+  const { STUDY_BODY_AREAS } = await import("@/lib/study/body-areas")
+  return { listStudyAreas: async () => [...STUDY_BODY_AREAS, OWN_AREA] }
+})
 vi.mock("@/lib/db/study-courses", () => ({
   getStudyCourse: async () => ({
     id: COURSE,

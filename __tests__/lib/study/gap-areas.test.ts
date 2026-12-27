@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest"
-import type { StudyBodyArea } from "@/lib/study/body-areas"
-import { gapAreas } from "@/lib/study/gap-areas"
+import { STUDY_BODY_AREAS, type BodyArea, type StudyBodyArea } from "@/lib/study/body-areas"
+import { gapAreas as gapAreasOf } from "@/lib/study/gap-areas"
+
+const gapAreas = (question: string, own: BodyArea[] = []) => gapAreasOf(question, [...STUDY_BODY_AREAS, ...own])
 
 const GENERAL = [null]
 
@@ -128,5 +130,29 @@ describe("words that mean something else", () => {
     expect(gapAreas("Where do the hands go: hands on hips?")).toEqual(["hip", "elbow"])
     expect(gapAreas("Does upper back pain need a scan?")).toEqual(["neck"])
     expect(gapAreas("When can she go back to running after knee surgery?")).toEqual(["knee"])
+  })
+})
+
+describe("an area of his own has only its name to go by", () => {
+  const own = (label: string): BodyArea => ({ code: "own-0a1b2c3d", label })
+  it.each([
+    ["Calf and shin", "What helps a tight calf?", true],
+    ["Calf and shin", "Is it a shin splint?", true],
+    ["Calf and shin", "What about calf-raises?", true],
+    ["Rib cage", "How do I move the rib cage?", true],
+    ["Rib cage", "Is it a broken rib?", false],
+    ["Ribs", "Is it a broken rib?", true],
+    ["Rib cage", "How big is the cage?", false],
+    ["Runner's toe", "What is runner's toe?", true],
+    ["Core (front)", "Is the core (front) weak?", false], // a bracket is no end of a word; it must only not break
+    ["Jaw", "Does jawing help?", false],
+    ["& /", "Is anything about this?", false],
+    ["S", "Is anything about this?", false],
+  ])("%s: %s %s", (label, question, about) => {
+    expect(gapAreas(question, [own(label)]).includes("own-0a1b2c3d")).toBe(about)
+  })
+
+  it("comes after the eight, and is beside them", () => {
+    expect(gapAreas("What helps a tight calf?", [own("Calf and shin")])).toEqual(["ankle", "own-0a1b2c3d"])
   })
 })

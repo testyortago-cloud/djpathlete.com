@@ -3,6 +3,7 @@
 import { NextResponse } from "next/server"
 import { withAudit } from "@/lib/audit/with-audit"
 import type { AuditAction } from "@/lib/audit/actions"
+import { listStudyAreas } from "@/lib/db/study-areas"
 import { listStudyTopicPassages } from "@/lib/db/study-chunks"
 import { listStudyFileSummaries } from "@/lib/db/study-files"
 import { listStudyTopics, saveSuggestedTopics } from "@/lib/db/study-topics"
@@ -25,16 +26,20 @@ const TRY_AGAIN = "Press Try again."
 const NOT_SAVED = "The topics could not be saved. Press Try again."
 
 async function load(businessId: string) {
-  const [files, passages, existing] = await Promise.all([
+  const [files, passages, existing, areas] = await Promise.all([
     listStudyFileSummaries(businessId),
     listStudyTopicPassages(createServiceRoleClient(), businessId),
     listStudyTopics(businessId),
+    listStudyAreas(businessId),
   ])
   // Only the passages of files that are read, as for a topic's page (loadTopicPlan): a file being read again, or that
   // failed, can still have passages from before.
   const ready = new Set(files.filter((f) => f.status === "ready").map((f) => f.id))
-  const groups = groupForTopics(passages.filter((p) => ready.has(p.file_id)))
-  return { groups, existing, estimate: estimateTopics(groups, existing) }
+  const groups = groupForTopics(
+    passages.filter((p) => ready.has(p.file_id)),
+    areas,
+  )
+  return { groups, existing, areas, estimate: estimateTopics(groups, existing) }
 }
 const nothingRead = () => NextResponse.json({ error: NOTHING_READ }, { status: 409 })
 
@@ -59,17 +64,17 @@ export const POST = withAudit(
     if (gate instanceof Response) return gate
     const body = await parseBody(request, studySuggestTopicsSchema)
     if (body instanceof Response) return body
-    const { groups, existing, estimate } = await load(gate.businessId)
+    const { groups, existing, areas, estimate } = await load(gate.businessId)
     if (!groups.length) return nothingRead()
     if (costsMore(estimate, body.data.shownUsd)) {
       return NextResponse.json({ error: COST_CHANGED, estimate }, { status: 409 })
     }
 
-    const { topics, failedAreas, balanceEmpty, costUsd } = await suggestTopics(groups, existing)
+    const { topics, failedAreas, balanceEmpty, costUsd } = await suggestTopics(groups, existing, areas)
     const answer = (status: number, json: object, { saved, failed } = { saved: 0, failed: 0 }) => {
       const spent = { cost_usd: costUsd, added: saved, not_saved: failed }
-      const areas = { areas: groups.length, areas_failed: failedAreas.length }
-      return NextResponse.json(json, { status, headers: { [SPENT]: JSON.stringify({ ...spent, ...areas }) } })
+      const counts = { areas: groups.length, areas_failed: failedAreas.length }
+      return NextResponse.json(json, { status, headers: { [SPENT]: JSON.stringify({ ...spent, ...counts }) } })
     }
     const whatToDo = balanceEmpty ? AI_BALANCE_EMPTY : TRY_AGAIN
     if (failedAreas.length === groups.length) {
@@ -80,7 +85,8 @@ export const POST = withAudit(
     const count = await saveSuggestedTopics(gate.businessId, topics, gate.userId)
     if (count.failed && !count.saved) return answer(500, { error: NOT_SAVED }, count)
     const problems = [
-      failedAreas.length && `Some areas could not be read: ${failedAreas.map(topicAreaLabel).join("; ")}.`,
+      failedAreas.length &&
+        `Some areas could not be read: ${failedAreas.map((a) => topicAreaLabel(a, areas)).join("; ")}.`,
       count.failed && `${count.failed} ${count.failed === 1 ? "topic" : "topics"} could not be saved.`,
     ].filter(Boolean)
     const problem = problems.length ? [...problems, whatToDo].join(" ") : null

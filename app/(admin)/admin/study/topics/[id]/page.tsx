@@ -2,6 +2,7 @@ import { notFound } from "next/navigation"
 import { z } from "zod"
 import { requirePermission } from "@/lib/permissions/guard"
 import { resolveAdminTenant } from "@/lib/tenancy/resolve"
+import { listStudyAreas } from "@/lib/db/study-areas"
 import { listStudyPassageAreas } from "@/lib/db/study-chunks"
 import { listStudyCourses } from "@/lib/db/study-courses"
 import { listStudyFileSummaries } from "@/lib/db/study-files"
@@ -24,7 +25,11 @@ export default async function AdminStudyTopicPage({ params }: { params: Promise<
   const { businessId } = await resolveAdminTenant()
   const topic = await getStudyTopic(businessId, id)
   if (!topic || topic.status === "dismissed") notFound()
-  const [output, courses] = await Promise.all([getStudyTopicOutput(businessId, id), listStudyCourses(businessId)])
+  const [output, courses, areas] = await Promise.all([
+    getStudyTopicOutput(businessId, id),
+    listStudyCourses(businessId),
+    listStudyAreas(businessId),
+  ])
   const content = output?.content ?? null
   // While it is being written the page refreshes every 5 s, so nothing is compared until it is done.
   const compared = output?.status === "ready" || output?.status === "failed" ? content : null
@@ -41,7 +46,7 @@ export default async function AdminStudyTopicPage({ params }: { params: Promise<
   ])
   return (
     <TopicPage
-      topic={{ id, title: topic.title, area: topicAreaLabel(topic.body_area), kept: topic.status === "kept" }}
+      topic={{ id, title: topic.title, area: topicAreaLabel(topic.body_area, areas), kept: topic.status === "kept" }}
       view={output && toTopicPageView(output, courses, sources, checkedBy)}
       outOfDate={compared !== null && isTopicOutOfDate(topic.body_area, compared, { passages, files })}
     />

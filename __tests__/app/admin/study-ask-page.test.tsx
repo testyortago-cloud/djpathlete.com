@@ -13,6 +13,10 @@ vi.mock("next/navigation", () => ({
 }))
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }))
 vi.mock("@/lib/tenancy/resolve", () => ({ resolveAdminTenant: vi.fn() }))
+vi.mock("@/lib/db/study-areas", async () => {
+  const { STUDY_BODY_AREAS } = await import("@/lib/study/body-areas")
+  return { listStudyAreas: async () => [...STUDY_BODY_AREAS] }
+})
 vi.mock("@/lib/db/study-courses", () => ({ listStudyCourses: vi.fn() }))
 vi.mock("@/lib/db/study-files", () => ({ listStudyFileSummaries: vi.fn() }))
 vi.mock("@/lib/db/study-outputs", () => ({ resolveStudySources: vi.fn() }))

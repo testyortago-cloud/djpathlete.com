@@ -125,6 +125,52 @@ describe("indexStudyFile", () => {
     )
   })
 
+  describe("the coach's own body areas", () => {
+    const CALF = { business_id: BIZ, code: "own-0a1b2c3d", label: "Calf and shin" }
+    const THEIRS = { business_id: OTHER, code: "own-ffffffff", label: "Theirs" }
+    /** The fixed tags as above; the question about his own answers with letters. */
+    const both = (own: () => unknown) =>
+      createMock.mockImplementation(async (body: { messages: { content: string }[] }) =>
+        body.messages[0].content.includes("I: ")
+          ? own()
+          : {
+              choices: [{ message: { content: '{"0":["knee"],"1":["shoulder"]}' }, finish_reason: "stop" }],
+              usage: { cost: 0.0004 },
+            },
+      )
+
+    it("go beside the fixed ones on the passages about them, for this business only", async () => {
+      both(() => ({
+        choices: [{ message: { content: '{"1":{"about":"x","fits":["A","I"]},"2":{"about":"x","fits":["F"]}}' } }],
+        usage: { cost: 0.001 },
+      }))
+      const db = fakeDb(row())
+      db.state.areas.push(THEIRS, CALF)
+      const out = await indexStudyFile(db.client, { businessId: BIZ, fileId: FILE })
+      expect(db.state.chunks.map((c) => c.body_areas)).toEqual([["knee", CALF.code], ["shoulder"]])
+      expect(JSON.stringify(createMock.mock.calls)).toContain("I: Calf and shin")
+      expect(JSON.stringify(createMock.mock.calls)).not.toContain("Theirs")
+      expect(out.costUsd).toBeGreaterThan(0.0014)
+    })
+
+    it("cost nothing when he has none", async () => {
+      const db = fakeDb(row())
+      db.state.areas.push(THEIRS)
+      await indexStudyFile(db.client, { businessId: BIZ, fileId: FILE })
+      expect(createMock).toHaveBeenCalledTimes(1)
+    })
+
+    it("never leave a file without them: when they can't be asked about, no passage is saved", async () => {
+      both(() => {
+        throw Object.assign(new Error("down"), { status: 402 })
+      })
+      const db = fakeDb(row())
+      db.state.areas.push(CALF)
+      await expect(indexStudyFile(db.client, { businessId: BIZ, fileId: FILE })).rejects.toMatchObject({ status: 402 })
+      expect(db.chunkWrites()).toEqual([])
+    })
+  })
+
   it("a re-index replaces the old passages instead of adding to them", async () => {
     const db = fakeDb(row())
     db.state.chunks.push({ business_id: BIZ, file_id: FILE, position: 0, text: "old" })

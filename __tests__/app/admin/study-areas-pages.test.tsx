@@ -18,6 +18,11 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }))
 vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => "the client" }))
 vi.mock("@/lib/tenancy/resolve", () => ({ resolveAdminTenant: vi.fn() }))
+const OWN_AREA = vi.hoisted(() => ({ code: "own-0a1b2c3d", label: "Calf and shin" }) as const)
+vi.mock("@/lib/db/study-areas", async () => {
+  const { STUDY_BODY_AREAS } = await import("@/lib/study/body-areas")
+  return { listStudyAreas: async () => [...STUDY_BODY_AREAS, OWN_AREA] }
+})
 vi.mock("@/lib/db/study-chunks", () => ({ listStudyPassageAreas: vi.fn() }))
 vi.mock("@/lib/db/study-courses", () => ({ listStudyCourses: vi.fn() }))
 vi.mock("@/lib/db/study-files", () => ({ listStudyFileSummaries: vi.fn() }))
@@ -126,7 +131,7 @@ const openStudy = async () => render(await StudyPage())
 const openArea = async (area: string) => render(await AreaPage({ params: Promise.resolve({ area }) }))
 
 const ASK = "/admin/study/ask"
-const SLUGS = ["knee", "ankle", "hamstring", "hip", "back", "shoulder", "elbow", "neck", "general"]
+const SLUGS = ["knee", "ankle", "hamstring", "hip", "back", "shoulder", "elbow", "neck", OWN_AREA.code, "general"]
 const cards = () =>
   within(screen.getByRole("region", { name: "Start from a body area" }))
     .getAllByRole("link")
@@ -149,7 +154,7 @@ beforeEach(() => {
 })
 
 describe("the cards on the Study page", () => {
-  it("are nine, the areas in their order and then General, each with what is there", async () => {
+  it("are the eight, then his own and then General, each with what is there", async () => {
     await openStudy()
     expect(cards().map((c) => c.href)).toEqual(SLUGS.map((s) => `/admin/study/areas/${s}`))
     expect(card("knee")).toEqual(["Knee", "2 courses · 2 topics", "2 questions to study"])
@@ -158,6 +163,7 @@ describe("the cards on the Study page", () => {
     expect(card("neck")).toEqual(["Neck and upper back", "1 course"])
     expect(card("general")).toEqual(["General", "1 course · 1 topic", "1 question to study"])
     expect(card("shoulder")).toEqual(["Shoulder", "Nothing yet"])
+    expect(card(OWN_AREA.code)).toEqual(["Calf and shin", "1 post started"])
   })
 
   it("never say Nothing yet when the page behind them has something", async () => {

@@ -3,7 +3,7 @@ import { NextResponse } from "next/server"
 import { withAudit } from "@/lib/audit/with-audit"
 import type { AuditAction } from "@/lib/audit/actions"
 import { addStudyTopic } from "@/lib/db/study-topics"
-import { changeMetadata, parseBody, studyGate, withChange } from "@/lib/study/route-guard"
+import { changeMetadata, missingArea, parseBody, studyGate, withChange } from "@/lib/study/route-guard"
 import { studyTopicCreateSchema } from "@/lib/validators/study"
 
 const TOPIC_ADDED: AuditAction = "study.topic_added"
@@ -23,6 +23,8 @@ export const POST = withAudit(
     if (gate instanceof Response) return gate
     const body = await parseBody(request, studyTopicCreateSchema)
     if (body instanceof Response) return body
+    const gone = await missingArea(gate.businessId, [body.data.body_area])
+    if (gone) return gone
     const { topic, result } = await addStudyTopic(gate.businessId, body.data, gate.userId)
     if (result === "exists") {
       const error =

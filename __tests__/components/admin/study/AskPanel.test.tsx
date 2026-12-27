@@ -69,7 +69,7 @@ const serverSays = async (res: Response | Error) => act(async () => looks.shift(
 const serverIsThere = () => serverSays(new Response(null, { status: 204 }))
 
 const show = (recent: RecentQuestion[] = [], courses = COURSES) =>
-  render(<AskPanel courses={courses} recent={recent} />)
+  render(<AskPanel areas={[...STUDY_BODY_AREAS]} courses={courses} recent={recent} />)
 const box = () => screen.getByLabelText("Ask your courses") as HTMLTextAreaElement
 const area = () => screen.getByLabelText("Body area") as HTMLSelectElement
 const course = () => screen.getByLabelText("Course") as HTMLSelectElement
@@ -145,7 +145,7 @@ describe("the box", () => {
     await refuse("A course you chose is not there any more.", 404)
     expect(course().value).toBe("c2")
     // The list came back without it.
-    page.rerender(<AskPanel courses={COURSES.filter((c) => c.id !== "c2")} recent={[]} />)
+    page.rerender(<AskPanel areas={[...STUDY_BODY_AREAS]} courses={COURSES.filter((c) => c.id !== "c2")} recent={[]} />)
     expect(course().value).toBe("")
     press()
     expect(sent.slice(1)).toEqual([{ question: QUESTION, body_areas: ["neck"], course_ids: [] }])
@@ -513,7 +513,7 @@ describe("Look again", () => {
     const page = await lose([before("a")])
     look()
     await serverIsThere()
-    page.rerender(<AskPanel courses={COURSES} recent={now} />)
+    page.rerender(<AskPanel areas={[...STUDY_BODY_AREAS]} courses={COURSES} recent={now} />)
     expect(status().textContent).toBe("There is something new in your recent questions.")
     // Still so when he looks once more: it is compared with the list from before he asked.
     look()
@@ -546,7 +546,7 @@ describe("Look again", () => {
         const next = new Promise<RecentQuestion[]>((ok) => (arrive = () => ok([before("a")])))
         startTransition(() => setList(next))
       })
-      return <AskPanel courses={COURSES} recent={use(list)} />
+      return <AskPanel areas={[...STUDY_BODY_AREAS]} courses={COURSES} recent={use(list)} />
     }
     const FIRST = Promise.resolve([before("a")])
     await act(async () => render(<Held />))

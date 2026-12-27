@@ -5,22 +5,23 @@ import { MODEL_HAIKU, MODEL_SONNET } from "@/lib/ai/models"
 import { getOpenRouterClient, toOpenRouterModel } from "@/lib/ai/openrouter"
 import type { TopicPassage } from "@/lib/db/study-chunks"
 import type { StudyTopic } from "@/lib/db/study-topics"
-import { STUDY_BODY_AREA_CODES, bodyAreaLabel, type StudyBodyArea } from "@/lib/study/body-areas"
+import { MAX_AREAS, type BodyArea, type StudyBodyArea } from "@/lib/study/body-areas"
 import { PRICES_PER_MILLION, TOKENS_PER_WORD, costLabel } from "@/lib/study/estimate"
 import { isPaymentRequired } from "@/lib/study/failure-reason"
+import { GENERAL, topicAreaLabel, topicAreas } from "@/lib/study/topic-view"
 import { TOPIC_TITLE_MAX, cleanTitle, titleKey } from "@/lib/study/topics"
 
 const MAX_PASSAGES = 300
 const MAX_WORDS = 80
 const MAX_TOPICS = 12
-const CALLS_AT_ONCE = 3
+const CALLS_AT_ONCE = 7
 /** A group smaller than this can back a topic with one passage; any other needs two. */
 const SMALL_GROUP = 10
 /** A call is stopped after this long, and is not tried again. */
 const CALL_MS = 60_000
 const TIDY_MS = 90_000
-/** Every area's group and the one for no area, then the tidying. The route's maxDuration leaves room for it (tested). */
-export const LONGEST_RUN_MS = Math.ceil((STUDY_BODY_AREA_CODES.length + 1) / CALLS_AT_ONCE) * CALL_MS + TIDY_MS
+/** The group of every area he can have and the one for no area, then the tidying. The route's maxDuration leaves room for it (tested). */
+export const LONGEST_RUN_MS = Math.ceil((MAX_AREAS + 1) / CALLS_AT_ONCE) * CALL_MS + TIDY_MS
 
 export interface TopicGroup {
   /** Null for the passages about no one body area. */
@@ -59,12 +60,12 @@ function spread(passages: TopicPassage[]): TopicPassage[] {
 }
 
 /** What each call will read: one group an area that has passages. A passage about two areas is in both. */
-export function groupForTopics(passages: TopicPassage[]): TopicGroup[] {
+export function groupForTopics(passages: TopicPassage[], areas: readonly BodyArea[]): TopicGroup[] {
   const inOrder = [...passages].sort(
     (a, b) => Number(a.file_id > b.file_id) - Number(a.file_id < b.file_id) || a.position - b.position,
   )
-  return [...STUDY_BODY_AREA_CODES, null]
-    .map((area) => ({
+  return topicAreas(areas)
+    .map(({ area }) => ({
       area,
       passages: spread(inOrder.filter((p) => (area ? p.body_areas.includes(area) : p.body_areas.length === 0))).map(
         ({ course_id, text }) => ({ course_id, text: text.split(/\s+/).filter(Boolean).slice(0, MAX_WORDS).join(" ") }),
@@ -76,9 +77,9 @@ export function groupForTopics(passages: TopicPassage[]): TopicGroup[] {
 /** How many of a group's passages must be about a topic. */
 const neededIn = ({ passages }: TopicGroup) => (passages.length < SMALL_GROUP ? 1 : 2)
 
-const areaPrompt = (group: TopicGroup, existing: ExistingTopic[]) =>
+const areaPrompt = (group: TopicGroup, existing: ExistingTopic[], areas: readonly BodyArea[]) =>
   `You list the topics that a sports-rehab coach's own courses cover, so that the coach can look them up later.
-Below are numbered passages from those courses. ${group.area ? `They are about: ${bodyAreaLabel(group.area)}.` : "They are not about one body area."}
+Below are numbered passages from those courses. ${group.area ? `They are about: ${topicAreaLabel(group.area, areas)}.` : "They are not about one body area."}
 
 List 3 to ${MAX_TOPICS} topics.
 - A topic is an injury, a condition, a test or a method that a coach would look up.
@@ -90,14 +91,13 @@ Answer with strict JSON only, no markdown: {"topics":[{"title":"...","passages":
 
 ${group.passages.map((p, i) => `[${i + 1}] ${p.text}`).join("\n")}`
 
-const GENERAL = "general"
 const STATUS_WORDS: Record<StudyTopic["status"], string> = {
   kept: "kept",
   suggested: "suggested",
   dismissed: "removed",
 }
 
-const tidyPrompt = (candidates: Candidate[], existing: ExistingTopic[]) =>
+const tidyPrompt = (candidates: Candidate[], existing: ExistingTopic[], areas: readonly BodyArea[]) =>
   `A sports-rehab coach keeps a list of topics to look up in their own courses. Below are numbered candidates for that list, found by reading the courses one body area at a time. Choose the ones that belong on it.
 
 Leave out a candidate that is:
@@ -106,12 +106,12 @@ Leave out a candidate that is:
 - the same subject as a topic the coach already has, however either is worded. That goes for the removed ones too: the coach does not want them back.
 When several candidates are the same subject, choose the clearest name and give the numbers of the others in "same".
 For each one you choose:
-- "area" is the body area it belongs to, which may not be the one it was found under: ${[...STUDY_BODY_AREA_CODES, GENERAL].join(", ")}. Use ${GENERAL} when it belongs to no one area.
+- "area" is the body area it belongs to, which may not be the one it was found under: ${[...areas.map((a) => a.code), GENERAL].join(", ")}. Use ${GENERAL} when it belongs to no one area.
 - "title" is the candidate's own title, or that of one in its "same" if it is clearer, with a capital on the first word only, apart from names and abbreviations. Change nothing but capitals.
 If there is nothing left to add, answer {"topics":[],"nothing_new":true}.
 Answer with strict JSON only, no markdown: {"topics":[{"candidate":1,"same":[2],"area":"knee","title":"..."}]}
 
-The body areas: ${STUDY_BODY_AREA_CODES.map((code) => `${code} is ${bodyAreaLabel(code)}`).join("; ")}.
+The body areas: ${areas.map(({ code, label }) => `${code} is ${label}`).join("; ")}.
 
 Topics the coach already has:
 ${existing.map((t) => `- ${t.title} (${STATUS_WORDS[t.status]})`).join("\n") || "None."}
@@ -256,7 +256,7 @@ function backedUp(answered: unknown[], group: TopicGroup, existing: ExistingTopi
  * What the tidying chose, held to what it may do: choose among the candidates, each used once; join their courses; give
  * one of our areas; and use the title of any candidate it joined, with other capitals if it likes.
  */
-function tidied(answered: unknown[], candidates: Candidate[]): SuggestedTopic[] {
+function tidied(answered: unknown[], candidates: Candidate[], areas: readonly BodyArea[]): SuggestedTopic[] {
   const left = new Map(candidates.map((c, i) => [i + 1, c]))
   const take = (n: unknown): Candidate[] => {
     const own = left.get(n as number)
@@ -268,7 +268,7 @@ function tidied(answered: unknown[], candidates: Candidate[]): SuggestedTopic[] 
     const [own] = take(candidate)
     if (!own) return []
     const joined = [own, ...(Array.isArray(same) ? same.flatMap(take) : [])]
-    const known = area === GENERAL ? null : STUDY_BODY_AREA_CODES.find((code) => code === area)
+    const known = area === GENERAL ? null : areas.find(({ code }) => code === area)?.code
     return [
       {
         title:
@@ -290,6 +290,7 @@ function tidied(answered: unknown[], candidates: Candidate[]): SuggestedTopic[] 
 export async function suggestTopics(
   groups: TopicGroup[],
   existing: ExistingTopic[],
+  areas: readonly BodyArea[],
 ): Promise<{
   topics: SuggestedTopic[] | null
   failedAreas: (StudyBodyArea | null)[]
@@ -304,7 +305,7 @@ export async function suggestTopics(
     for (const [i, group] of queue) {
       if (balanceEmpty) return
       const what = `topics for ${group.area ?? GENERAL}`
-      const reply = await ask(what, READER, areaPrompt(group, existing))
+      const reply = await ask(what, READER, areaPrompt(group, existing, areas))
       costUsd += reply.costUsd
       balanceEmpty ||= reply.balanceEmpty
       const answer = answerIn(reply.content)
@@ -318,11 +319,11 @@ export async function suggestTopics(
   if (!candidates.length) return { topics: [], failedAreas, balanceEmpty, costUsd }
 
   // Asked even after an empty balance: what the other areas found is paid for, and this may still go through.
-  const reply = await ask("topics, tidying", TIDIER, tidyPrompt(candidates, existing))
+  const reply = await ask("topics, tidying", TIDIER, tidyPrompt(candidates, existing, areas))
   costUsd += reply.costUsd
   balanceEmpty ||= reply.balanceEmpty
   const answer = answerIn(reply.content)
-  const chosen = answer ? tidied(answer.topics, candidates) : []
+  const chosen = answer ? tidied(answer.topics, candidates, areas) : []
   console.log(`[study] topics, tidying: ${chosen.length} of ${candidates.length} chosen`)
   const finished = chosen.length > 0 || (answer?.nothingNew && answer.topics.length === 0)
   if (!finished) return { topics: null, failedAreas, balanceEmpty, costUsd }

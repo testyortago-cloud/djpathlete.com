@@ -2,6 +2,7 @@ import Link from "next/link"
 import { Library, Plus } from "lucide-react"
 import { requirePermission } from "@/lib/permissions/guard"
 import { resolveAdminTenant } from "@/lib/tenancy/resolve"
+import { listStudyAreas } from "@/lib/db/study-areas"
 import { listStudyCourses } from "@/lib/db/study-courses"
 import { listStudyFileSummaries, type StudyFileSummary } from "@/lib/db/study-files"
 import { listStudyPassageAreas } from "@/lib/db/study-chunks"
@@ -10,7 +11,7 @@ import { listStudyGaps } from "@/lib/db/study-questions"
 import { listStudyTopics } from "@/lib/db/study-topics"
 import { toAreas } from "@/lib/study/areas"
 import { courseStatus } from "@/lib/study/course-status"
-import { GENERAL, topicAreaLabel, toTopicViews } from "@/lib/study/topic-view"
+import { GENERAL, toTopicViews } from "@/lib/study/topic-view"
 import { createServiceRoleClient } from "@/lib/supabase"
 import { AreaCards } from "@/components/admin/study/AreaCards"
 import { LINK, UNDER } from "@/components/admin/study/AreaPage"
@@ -40,21 +41,23 @@ const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", y
 export default async function AdminStudyPage() {
   await requirePermission("study")
   const { businessId } = await resolveAdminTenant()
-  const [courses, summaries, modules, passages, topics, gaps] = await Promise.all([
+  const [courses, summaries, modules, passages, topics, gaps, bodyAreas] = await Promise.all([
     listStudyCourses(businessId),
     listStudyFileSummaries(businessId),
     listStudyModuleSummaries(businessId),
     listStudyPassageAreas(createServiceRoleClient(), businessId),
     listStudyTopics(businessId),
     listStudyGaps(businessId),
+    listStudyAreas(businessId),
   ])
   // Without the topics' pages: a card only counts topics.
   const areas = toAreas({
+    areas: bodyAreas,
     courses,
     modules,
     files: summaries,
     passages,
-    topics: toTopicViews(topics, courses, [], null),
+    topics: toTopicViews(topics, courses, [], null, bodyAreas),
     gaps,
   })
   const anything = areas.some((a) => a.courses.length + a.topics.length + a.gaps.length > 0)
@@ -112,9 +115,9 @@ export default async function AdminStudyPage() {
               const status = <DataTableBadge tone={tone}>{label}</DataTableBadge>
               const updated = day.format(new Date(c.updated_at))
               const about = areas.filter((a) => a.courses.some(({ id }) => id === c.id))
-              const badges = about.map(({ area }) => (
+              const badges = about.map(({ area, label }) => (
                 <DataTableBadge key={area ?? GENERAL} className="whitespace-nowrap">
-                  {topicAreaLabel(area)}
+                  {label}
                 </DataTableBadge>
               ))
               return (

@@ -12,7 +12,12 @@ type Call = { table: string; op: string; payload?: unknown; filters: [string, st
 export function fakeDb(initial: Record<string, unknown> | null) {
   const calls: Call[] = []
   /** study_chunks is kept as a list: delete removes and update changes the rows its filters match, insert appends. */
-  const state = { row: initial, chunks: [] as Record<string, unknown>[] }
+  const state = {
+    row: initial,
+    chunks: [] as Record<string, unknown>[],
+    /** study_areas: the coach's own body areas. Each belongs to a business, and a read must ask for that one. */
+    areas: [] as { business_id: string; code: string; label: string }[],
+  }
   const client = {
     from(table: string) {
       const call: Call = { table, op: "", filters: [] }
@@ -40,6 +45,12 @@ export function fakeDb(initial: Record<string, unknown> | null) {
             if (call.op === "delete") state.chunks = state.chunks.filter((c) => !match(c))
             if (call.op === "insert") state.chunks.push(...(call.payload as Record<string, unknown>[]))
             return Promise.resolve({ data: null, error: null }).then(res)
+          }
+          if (table === "study_areas") {
+            const data = state.areas.filter((a) =>
+              call.filters.some(([, col, v]) => col === "business_id" && v === a.business_id),
+            )
+            return Promise.resolve({ data, error: null }).then(res)
           }
           const r = hit()
           if (r && call.op === "update") Object.assign(r, call.payload)

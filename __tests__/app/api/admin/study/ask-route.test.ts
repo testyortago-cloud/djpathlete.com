@@ -29,6 +29,11 @@ vi.mock("@/lib/permissions/guard", async () => (await import("@/__tests__/helper
 vi.mock("@/lib/audit/record", async () => (await import("@/__tests__/helpers/study-route")).recordModule())
 vi.mock("@/lib/tenancy/resolve", async () => (await import("@/__tests__/helpers/study-route")).tenantModule())
 vi.mock("@/lib/supabase", () => ({ createServiceRoleClient: () => ({}) }))
+const OWN_AREA = vi.hoisted(() => ({ code: "own-0a1b2c3d", label: "Calf and shin" }) as const)
+vi.mock("@/lib/db/study-areas", async () => {
+  const { STUDY_BODY_AREAS } = await import("@/lib/study/body-areas")
+  return { listStudyAreas: async () => [...STUDY_BODY_AREAS, OWN_AREA] }
+})
 vi.mock("@/lib/db/study-courses", () => ({ listStudyCourses: (...a: unknown[]) => coursesMock(...a) }))
 vi.mock("@/lib/db/study-files", () => ({ listStudyFileSummaries: (...a: unknown[]) => filesMock(...a) }))
 vi.mock("@/lib/db/study-chunks", () => ({ matchStudyChunks: (_db: unknown, ...a: unknown[]) => matchMock(...a) }))
@@ -476,6 +481,14 @@ describe("what stops a question", () => {
     )
     expect(embedMock).not.toHaveBeenCalled()
     nothingStored()
+  })
+
+  it("refuses an area he deleted before anything is spent, and keeps the question for him", async () => {
+    const res = await ask({ question: QUESTION, body_areas: ["own-ffffffff"] })
+    expect(res.status).toBe(404)
+    expect((await res.json()).error).toBe("That body area is not there any more. Refresh the page.")
+    for (const m of [embedMock, writerMock, saveMock, gapMock]) expect(m).not.toHaveBeenCalled()
+    expect((await ask({ question: QUESTION, body_areas: [OWN_AREA.code] })).status).toBe(200)
   })
 
   it.each([[null], [{ question: "  a " }], [{ question: QUESTION, body_areas: ["calf"] }]])(

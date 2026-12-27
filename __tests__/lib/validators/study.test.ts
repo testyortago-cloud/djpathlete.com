@@ -7,6 +7,7 @@ import {
   studyModuleCreateSchema,
   studyLessonCreateSchema,
   studyReorderSchema,
+  studyAreaCreateSchema,
   studyTopicCreateSchema,
   studyFileKindSchema,
 } from "@/lib/validators/study"
@@ -95,6 +96,17 @@ describe("studyTopicCreateSchema", () => {
       expect(parse(body).success).toBe(false)
     },
   )
+})
+
+describe("studyAreaCreateSchema", () => {
+  const parse = (label: unknown) => studyAreaCreateSchema.safeParse({ label, confirm: true, shownUsd: 0.01 })
+  it("cleans the spacing, and counts 2 to 40 characters after it", () => {
+    expect(parse("  Calf \n and  shin ").data?.label).toBe("Calf and shin")
+    expect(parse(` ${"a".repeat(40)} `).success).toBe(true)
+  })
+  it.each([[undefined], [""], [" a "], ["a".repeat(41)], [7]])("refuses %j", (label) => {
+    expect(parse(label).success).toBe(false)
+  })
 })
 
 describe("studyAskSchema", () => {

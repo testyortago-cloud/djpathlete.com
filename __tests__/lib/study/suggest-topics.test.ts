@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import type { TopicPassage } from "@/lib/db/study-chunks"
-import type { StudyBodyArea } from "@/lib/study/body-areas"
+import { STUDY_BODY_AREAS, type BodyArea, type StudyBodyArea } from "@/lib/study/body-areas"
 
 /** The area calls (Haiku), and the one that tidies what they found (Sonnet). */
 const createMock = vi.fn()
@@ -18,7 +18,18 @@ vi.mock("@/lib/ai/openrouter", async (orig) => ({
   }),
 }))
 
-import { estimateTopics, groupForTopics, suggestTopics, type TopicGroup } from "@/lib/study/suggest-topics"
+import * as topics from "@/lib/study/suggest-topics"
+import type { ExistingTopic, TopicGroup } from "@/lib/study/suggest-topics"
+
+const { estimateTopics } = topics
+const groupForTopics = (passages: TopicPassage[], areas: readonly BodyArea[] = STUDY_BODY_AREAS) =>
+  topics.groupForTopics(passages, areas)
+const suggestTopics = (
+  groups: TopicGroup[],
+  existing: ExistingTopic[],
+  areas: readonly BodyArea[] = STUDY_BODY_AREAS,
+) => topics.suggestTopics(groups, existing, areas)
+const CALF = { code: "own-0a1b2c3d", label: "Calf and shin" } as const
 
 let n = 0
 const passage = (course_id: string, body_areas: StudyBodyArea[], text = "some words"): TopicPassage => ({
@@ -132,6 +143,20 @@ describe("suggestTopics", () => {
     expect(prompt).toContain("[1] secret words 1\n[2] secret words 2\n")
     expect(prompt).toContain("[10] secret words 10")
     expect(prompt).toContain(`"Jumper's knee"`)
+  })
+
+  it("asks about an area of his own by its name, and lets the tidying put a topic in it", async () => {
+    const areas = [...STUDY_BODY_AREAS, CALF]
+    expect(groupForTopics([passage("c1", ["ankle", CALF.code])], areas).map((g) => g.area)).toEqual([
+      "ankle",
+      CALF.code,
+    ])
+    createMock.mockResolvedValue(answer([{ title: "Calf strain", passages: [1, 6] }]))
+    tidyMock.mockResolvedValue(keeps([{ candidate: 1, area: CALF.code }]))
+    const found = await suggestTopics([ten("ankle"), ten(CALF.code)], [], areas)
+    expect(createMock.mock.calls.map((c) => promptOf(c)).join()).toContain("They are about: Calf and shin.")
+    expect(promptOf(tidyMock.mock.calls[0])).toContain("own-0a1b2c3d is Calf and shin")
+    expect(found.topics).toEqual([{ title: "Calf strain", body_area: CALF.code, course_ids: ["c1", "c2"] }])
   })
 
   it("takes the courses from the passages, never from the model", async () => {
@@ -276,7 +301,8 @@ describe("suggestTopics", () => {
       "Ankle and foot": reply(),
       "Hip and groin": answer([]),
     })
-    const areas: StudyBodyArea[] = ["knee", "ankle", "hip", "back", "shoulder", "elbow", "neck"]
+    // More than are asked about at once, with Neck last.
+    const areas: StudyBodyArea[] = ["knee", "ankle", "hip", "back", "shoulder", "elbow", "hamstring", "back", "neck"]
     const out = await suggestTopics(
       areas.map((a) => ten(a)),
       [],
@@ -288,7 +314,7 @@ describe("suggestTopics", () => {
     expect(createMock.mock.calls.length).toBeLessThan(areas.length)
   })
 
-  it("makes at most 3 calls at once", async () => {
+  it("makes at most 7 calls at once", async () => {
     let going = 0
     let most = 0
     createMock.mockImplementation(async () => {
@@ -302,7 +328,7 @@ describe("suggestTopics", () => {
       [],
     )
     expect(createMock).toHaveBeenCalledTimes(9)
-    expect(most).toBe(3)
+    expect(most).toBe(7)
   })
 
   it("works the cost out from the tokens when the answer carries none", async () => {

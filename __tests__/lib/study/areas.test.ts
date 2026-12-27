@@ -2,13 +2,13 @@ import { describe, it, expect } from "vitest"
 import type { StudyFileStatus } from "@/lib/db/study-files"
 import type { StudyGap } from "@/lib/db/study-questions"
 import { foundAreas, placesOf, toAreas, type StudyLibrary } from "@/lib/study/areas"
-import type { StudyBodyArea } from "@/lib/study/body-areas"
+import { STUDY_BODY_AREAS, type StudyBodyArea } from "@/lib/study/body-areas"
 import type { TopicView } from "@/lib/study/topic-view"
 
 /** The areas of `n` passages. */
 const of = (n: number, ...areas: StudyBodyArea[]): StudyBodyArea[][] => Array.from({ length: n }, () => areas)
 const places = (tags: StudyBodyArea[][], byHand?: StudyBodyArea[]) =>
-  placesOf(tags, byHand).map((p) => [p.area, p.howMuch])
+  placesOf(tags, STUDY_BODY_AREAS, byHand).map((p) => [p.area, p.howMuch])
 
 describe("what a course is about", () => {
   it.each<[string, StudyBodyArea[][], unknown[]]>([
@@ -114,9 +114,18 @@ describe("what a course is about", () => {
 })
 
 it("names only the areas its files are about, never his own tag or General", () => {
-  expect(foundAreas([...of(6), ...of(3, "shoulder"), ...of(1, "knee"), ...of(3, "neck")])).toEqual(["shoulder", "neck"])
-  expect(foundAreas(of(5))).toEqual([])
-  expect(foundAreas([])).toEqual([])
+  const found = (tags: StudyBodyArea[][]) => foundAreas(tags, STUDY_BODY_AREAS)
+  expect(found([...of(6), ...of(3, "shoulder"), ...of(1, "knee"), ...of(3, "neck")])).toEqual(["shoulder", "neck"])
+  expect(found(of(5))).toEqual([])
+  expect(found([])).toEqual([])
+})
+
+const CALF = { code: "own-0a1b2c3d", label: "Calf and shin" } as const
+
+it("finds an area of his own like any other, and never one that is not in the list any more", () => {
+  const tags = [...of(3, "ankle", CALF.code), ...of(20, "hip")]
+  expect(foundAreas(tags, [...STUDY_BODY_AREAS, CALF])).toEqual(["ankle", "hip", CALF.code])
+  expect(foundAreas(tags, STUDY_BODY_AREAS)).toEqual(["ankle", "hip"])
 })
 
 const course = (id: string, body_areas: StudyBodyArea[] = []) => ({
@@ -143,6 +152,7 @@ const gap = (id: string, question: string, gap_status: StudyGap["gap_status"] = 
   last_asked_at: "2026-12-18T10:00:00+00:00",
 })
 const library = (over: Partial<StudyLibrary>): StudyLibrary => ({
+  areas: STUDY_BODY_AREAS,
   courses: [],
   modules: [],
   files: [],
@@ -168,9 +178,30 @@ describe("toAreas", () => {
       "neck",
       null,
     ])
-    for (const { area: _area, ...lists } of areas) {
+    for (const { area: _area, label: _label, ...lists } of areas) {
       expect(lists).toEqual({ courses: [], modules: [], topics: [], gaps: [], toStudy: 0 })
     }
+  })
+
+  it("has his own areas after the 8 and before General, each with its name and what is in it", () => {
+    const areas = toAreas(
+      library({
+        areas: [...STUDY_BODY_AREAS, CALF],
+        courses: [course("c1"), course("c2", [CALF.code])],
+        files: [file("f1", "c1")],
+        passages: read("f1", of(4, CALF.code)),
+        gaps: [gap("1", "What helps a tight calf?")],
+      }),
+    )
+    expect(areas.slice(-2).map((a) => [a.area, a.label])).toEqual([
+      [CALF.code, "Calf and shin"],
+      [null, "General"],
+    ])
+    expect(areas.at(-2)!.courses.map((c) => [c.id, c.howMuch])).toEqual([
+      ["c1", "Most of it"],
+      ["c2", "Not read yet"],
+    ])
+    expect(areas.at(-2)!.gaps).toHaveLength(1)
   })
 
   it("puts the course that is most about an area first, and one that is only tagged last", () => {

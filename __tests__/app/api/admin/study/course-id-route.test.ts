@@ -16,6 +16,11 @@ vi.mock("@/lib/auth", async () => (await import("@/__tests__/helpers/study-route
 vi.mock("@/lib/permissions/guard", async () => (await import("@/__tests__/helpers/study-route")).guardModule())
 vi.mock("@/lib/audit/record", async () => (await import("@/__tests__/helpers/study-route")).recordModule())
 vi.mock("@/lib/tenancy/resolve", async () => (await import("@/__tests__/helpers/study-route")).tenantModule())
+const OWN_AREA = vi.hoisted(() => ({ code: "own-0a1b2c3d", label: "Calf and shin" }) as const)
+vi.mock("@/lib/db/study-areas", async () => {
+  const { STUDY_BODY_AREAS } = await import("@/lib/study/body-areas")
+  return { listStudyAreas: async (b: string) => (b === BIZ ? [...STUDY_BODY_AREAS, OWN_AREA] : []) }
+})
 vi.mock("@/lib/db/study-courses", () => ({
   getStudyCourse: (...a: unknown[]) => getMock(...a),
   updateStudyCourse: (...a: unknown[]) => updateMock(...a),
@@ -98,6 +103,15 @@ describe("PATCH /api/admin/study/courses/[id]", () => {
     expect(await res.json()).toEqual({ course: { id: ID, title: "Renamed" } })
     expect(updateMock).toHaveBeenCalledWith(BIZ, ID, { title: "Renamed", terms_ok: true })
     expect(auditFor("study.course_updated")).toMatchObject({ outcome: "success", target: { type: "study_course", id: ID } })
+  })
+
+  it("takes an area of his own, and refuses one that he deleted", async () => {
+    const tag = (code: string) => PATCH(req("PATCH", URL, { body_areas: ["knee", code] }) as never, idParams)
+    expect((await tag(OWN_AREA.code)).status).toBe(200)
+    expect(updateMock).toHaveBeenCalledWith(BIZ, ID, { body_areas: ["knee", OWN_AREA.code] })
+    updateMock.mockClear()
+    expect((await tag("own-ffffffff")).status).toBe(404)
+    expect(updateMock).not.toHaveBeenCalled()
   })
 
   it("400s an invalid body", async () => {

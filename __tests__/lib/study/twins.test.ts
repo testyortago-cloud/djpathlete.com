@@ -25,6 +25,7 @@ it("copies the writer, its rules and its checks", () => {
     "support-check",
     "write-cited",
     "failure-reason",
+    "tag-own-areas",
   ])
 })
 

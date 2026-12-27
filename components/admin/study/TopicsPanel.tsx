@@ -34,8 +34,8 @@ import { useNextRow } from "@/components/admin/study/next-row"
 import { TopicBadges } from "@/components/admin/study/StateBadges"
 import { STUDY_API, messageOf, refreshAfter, studyApi } from "@/components/admin/study/study-api"
 import { SELECT, TAP, useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
-import { STUDY_BODY_AREAS } from "@/lib/study/body-areas"
-import { GENERAL, TOPIC_AREAS, coursesLine, topicAreaLabel, type TopicView } from "@/lib/study/topic-view"
+import type { BodyArea } from "@/lib/study/body-areas"
+import { GENERAL, coursesLine, topicAreas, type TopicView } from "@/lib/study/topic-view"
 import { TOPIC_TITLE_MAX } from "@/lib/study/topics"
 import { cn } from "@/lib/utils"
 
@@ -43,10 +43,13 @@ const TOPICS_API = `${STUDY_API}/topics`
 
 export function TopicsPanel({
   topics,
+  areas,
   anyRead,
 }: {
   /** In the order they are shown. */
   topics: TopicView[]
+  /** Every one the business has. */
+  areas: BodyArea[]
   /** False when no file has been read yet, so there is nothing to suggest from. */
   anyRead: boolean
 }) {
@@ -61,8 +64,9 @@ export function TopicsPanel({
 
   useRefreshWhile(topics.some((t) => t.page === "writing"))
 
-  const groups = TOPIC_AREAS.filter((area) => !filter || filter === (area ?? GENERAL))
-    .map((area) => ({ area, own: topics.filter((t) => t.area === area) }))
+  const groups = topicAreas(areas)
+    .filter(({ area }) => !filter || filter === (area ?? GENERAL))
+    .map(({ area, label }) => ({ area, label, own: topics.filter((t) => t.area === area) }))
     .filter((g) => g.own.length > 0)
 
   function suggested(answer: { added: number; problem: string | null } | null, refused: string | null) {
@@ -108,9 +112,9 @@ export function TopicsPanel({
             className={SELECT}
           >
             <option value="">All body areas</option>
-            {TOPIC_AREAS.map((area) => (
+            {topicAreas(areas).map(({ area, label }) => (
               <option key={area ?? GENERAL} value={area ?? GENERAL}>
-                {topicAreaLabel(area)}
+                {label}
               </option>
             ))}
           </select>
@@ -143,11 +147,11 @@ export function TopicsPanel({
               <span className="sr-only">Keep or remove</span>
             </DataTableHead>
           </DataTableHeader>
-          {groups.map(({ area, own }) => (
+          {groups.map(({ area, label, own }) => (
             <tbody key={area ?? GENERAL} className="border-b border-border last:border-b-0">
               <tr className="border-b border-border bg-surface">
                 <th scope="rowgroup" colSpan={3} className="px-4 py-2 text-left font-semibold text-primary">
-                  {topicAreaLabel(area)}
+                  {label}
                 </th>
               </tr>
               {own.map((t) => (
@@ -179,7 +183,7 @@ export function TopicsPanel({
           onDone={suggested}
         />
       )}
-      {adding && <AddTopic onClose={() => setAdding(false)} />}
+      {adding && <AddTopic areas={areas} onClose={() => setAdding(false)} />}
     </div>
   )
 }
@@ -288,7 +292,7 @@ function TopicRow({ topic, toNextRow }: { topic: TopicView; toNextRow: ReturnTyp
 }
 
 /** Mounted only while open, so it always starts empty. */
-function AddTopic({ onClose }: { onClose: () => void }) {
+function AddTopic({ areas, onClose }: { areas: BodyArea[]; onClose: () => void }) {
   const router = useRouter()
   const [title, setTitle] = useState("")
   const [area, setArea] = useState("")
@@ -344,7 +348,7 @@ function AddTopic({ onClose }: { onClose: () => void }) {
               className={cn(SELECT, "w-full")}
             >
               <option value="">General</option>
-              {STUDY_BODY_AREAS.map((a) => (
+              {areas.map((a) => (
                 <option key={a.code} value={a.code}>
                   {a.label}
                 </option>

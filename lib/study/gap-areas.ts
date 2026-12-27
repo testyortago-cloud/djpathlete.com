@@ -3,13 +3,19 @@
 // ponytail: a list of words, so a subject without one of them ("How many pitches can a pitcher throw?") is General, and
 // a body part in a saying that OTHER_MEANINGS does not have ("foot the bill") gives its area. When that is not good
 // enough, have Haiku tag the question when it is recorded, and keep that in a column.
-import { STUDY_BODY_AREA_CODES, type StudyBodyArea } from "@/lib/study/body-areas"
+import {
+  STUDY_BODY_AREA_CODES,
+  isOwnArea,
+  type BodyArea,
+  type FixedBodyArea,
+  type StudyBodyArea,
+} from "@/lib/study/body-areas"
 
 /**
  * Whole words, with a | between them. Capitals do not count, a hyphen is a space, and an "s" may follow. A name of two
  * areas alike (labrum, impingement) is in neither. (?!...) and (?<!...) are what may not come after or before it.
  */
-const WORDS: Record<StudyBodyArea, string[]> = {
+const WORDS: Record<FixedBodyArea, string[]> = {
   knee: ["knee|kneecap|patella|patellar|patellofemoral|meniscus|menisci|meniscal|ACL|PCL|MCL|LCL|cruciate"],
   ankle: [
     "ankle|foot|feet|forefoot|midfoot|barefoot|heel|toe|achilles|plantar",
@@ -52,11 +58,28 @@ const OTHER_MEANINGS = [
 
 const wordsIn = (list: string[], flags: string) => new RegExp(`\\b(?:${list.join("|")})s?\\b`, flags)
 const OTHERS = wordsIn(OTHER_MEANINGS, "gi")
-const AREAS = STUDY_BODY_AREA_CODES.map((area) => ({ area, names: wordsIn(WORDS[area], "i") }))
+const FIXED = STUDY_BODY_AREA_CODES.map((code) => ({ code, names: wordsIn(WORDS[code], "i") }))
 
-/** In the order of the areas. Never empty: `[null]` is General. */
-export function gapAreas(question: string): (StudyBodyArea | null)[] {
-  const words = question.replace(/[\s\u2010-\u2015-]+/g, " ").replace(OTHERS, "…")
-  const areas = AREAS.filter(({ names }) => names.test(words)).map(({ area }) => area)
-  return areas.length ? areas : [null]
+const oneSpace = (text: string) => text.replace(/[\s\u2010-\u2015-]+/g, " ").trim()
+
+/**
+ * An own area has no list of words, only the name he gave it: "Calf and shin" is calf or shin, "Rib cage" is only the two
+ * together. A last "s" is left off, because one may follow.
+ */
+function namesOf({ code, label }: BodyArea) {
+  const names = oneSpace(label)
+    .split(/ ?(?:[,/&+]| and | or ) ?/i)
+    .map((name) => name.replace(/s$/i, "").replace(/[^\p{L}\p{N} ]/gu, "\\$&"))
+    .filter(Boolean)
+  // An empty list would be in every question.
+  return { code, names: names.length ? wordsIn(names, "i") : /(?!)/ }
+}
+
+/** In the order of `areas`, which are all that the business has. Never empty: `[null]` is General. */
+export function gapAreas(question: string, areas: readonly BodyArea[]): (StudyBodyArea | null)[] {
+  const words = oneSpace(question).replace(OTHERS, "…")
+  const about = [...FIXED, ...areas.filter((a) => isOwnArea(a.code)).map(namesOf)]
+    .filter(({ names }) => names.test(words))
+    .map(({ code }) => code)
+  return about.length ? about : [null]
 }
