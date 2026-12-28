@@ -10,7 +10,7 @@ export const generateMetadata = ({ params }: Props) => printTitle(params, "Repor
 
 export default async function AdminStudyReportPrintPage({ params }: Props) {
   const { course, output, sources } = await loadForPrint(params, "report")
-  const finished = output && toReportView(output, sources).finished
+  const finished = output && toReportView(output, sources, course.title).finished
   if (!finished) return <NothingToPrint courseId={course.id}>Make the report first.</NothingToPrint>
   return <PrintReport title={course.title} report={finished} />
 }

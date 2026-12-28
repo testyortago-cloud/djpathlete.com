@@ -54,11 +54,12 @@ const sources = new Map([
   ["p4", source("f3", "notes.docx", null)],
 ])
 
+const COURSE = "Knee rehab"
 const picture = (id: string) => `/api/admin/study/passages/${id}/picture`
 
 describe("toOverviewView", () => {
   it("links each source to its page or second, once, and says when a source is gone", () => {
-    const { finished } = toOverviewView(output(), sources)
+    const { finished } = toOverviewView(output(), sources, COURSE)
     const base = "/admin/study/courses/c1/files"
     expect(finished!.modules[0].sections).toEqual([
       {
@@ -89,6 +90,7 @@ describe("toOverviewView", () => {
           ["p1", page(p1)],
           ["p2", page(p2)],
         ]),
+        COURSE,
       ).finished!.modules[0].sections[0].lines[0].sources.map((s) => s.pictureUrl)
     // The third citation, p3, is gone here: "Source removed", with no picture.
     expect(shown("p1", "p1")).toEqual([picture("p1"), null])
@@ -98,28 +100,39 @@ describe("toOverviewView", () => {
 
   it("never hands over where a picture is stored, even if a source came with it", () => {
     const leaky = { ...source("f1", "a.pdf", 4, null, "p1"), snapshot_path: "study/biz/secret.webp" }
-    const sent = JSON.stringify(toOverviewView(output(), new Map([["p1", leaky]])))
+    const sent = JSON.stringify(toOverviewView(output(), new Map([["p1", leaky]]), COURSE))
     expect(sent).toContain(picture("p1"))
     expect(sent).not.toContain("secret.webp")
   })
 
   it("counts the lines left out of the finished overview, not of the run going on now", () => {
-    expect(toOverviewView(output({ status: "generating" }), sources)).toMatchObject({
+    expect(toOverviewView(output({ status: "generating" }), sources, COURSE)).toMatchObject({
       state: "writing",
       finished: { droppedLines: 7, unreadFiles: 6, madeOn: "18 Dec 2026" },
     })
   })
 
   it("never hands over the draft or the run's key", () => {
-    const sent = JSON.stringify(toOverviewView(output({ status: "failed", error: "Why." }), sources))
+    const sent = JSON.stringify(toOverviewView(output({ status: "failed", error: "Why." }), sources, COURSE))
     expect(sent).toContain("Why.")
     expect(sent).toContain("Module 1")
     expect(sent).not.toContain("HALF WRITTEN")
     expect(sent).not.toContain("secret-key")
   })
 
+  it("files in no module are Other files beside a module, and go by the course's name when they are all it has", () => {
+    const titles = (modules: typeof content.modules) =>
+      toOverviewView(output({ content: { ...content, modules } }), sources, COURSE).finished!.modules.map(
+        (m) => m.title,
+      )
+    const [named, loose] = content.modules
+    expect(titles([named, loose])).toEqual(["Module 1", "Other files"])
+    expect(titles([loose])).toEqual([COURSE])
+    expect(titles([named])).toEqual(["Module 1"])
+  })
+
   it("has nothing finished before the first run ends", () => {
-    expect(toOverviewView(output({ status: "queued", content: null }), new Map())).toEqual({
+    expect(toOverviewView(output({ status: "queued", content: null }), new Map(), COURSE)).toEqual({
       state: "writing",
       reason: null,
       finished: null,

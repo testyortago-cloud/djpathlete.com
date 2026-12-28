@@ -72,6 +72,16 @@ describe("the slides print page", () => {
     expect(resolveStudySources).toHaveBeenCalledWith(BIZ, ["p1"])
   })
 
+  it("of a course with no modules open with the course's name", async () => {
+    const content = { ...row.content, modules: [{ ...row.content.modules[0], module_id: null, title: "Other files" }] }
+    vi.mocked(getStudyOutput).mockResolvedValue({ ...row, content } as unknown as Awaited<
+      ReturnType<typeof getStudyOutput>
+    >)
+    const html = await show()
+    expect(html).toContain("My course</h2>")
+    expect(html).not.toContain("Other files")
+  })
+
   it("is named after the course, for the saved file, and only for someone who may see it", async () => {
     const title = () => generateMetadata({ params: Promise.resolve({ id: COURSE }) })
     expect(await title()).toEqual({ title: { absolute: "My course - Slides" } })

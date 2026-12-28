@@ -101,6 +101,16 @@ describe("the Slides tab", () => {
     expect(place()).toBe("1 of 3")
   })
 
+  // A course can have no modules, so the slide does not speak of one.
+  it("a slide of points with no picture is headed Key points", () => {
+    const made = view()
+    made.finished!.modules[0].sections[0].lines = [{ text: "From a video.", sources: [] }]
+    show(made)
+    press("Next")
+    expect(within(deck()).getByRole("heading").textContent).toBe("Key points")
+    expect(within(deck()).getByRole("listitem").textContent).toBe("From a video.")
+  })
+
   it("stops at both ends, and the arrow keys still work there", () => {
     show(view(1))
     const at = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-disabled")

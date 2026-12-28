@@ -7,7 +7,10 @@ type Written = { module_id: string | null; title: string; source_hash: string }[
 export interface OverviewChange {
   /** "new": there is something to read in it now, and the write-up does not have it. "gone": the other way round. */
   change: "changed" | "new" | "gone"
-  /** The module's name now; for a deleted module, its name in the write-up. */
+  /**
+   * The module's name now; for a deleted module, its name in the write-up. Files in no module: "Other files", or the
+   * course's name when it has no modules.
+   */
   title: string
 }
 
@@ -19,9 +22,11 @@ export function overviewChanges(
   written: Written,
   now: { module_id: string | null; source_hash: string }[],
   modules: { id: string; title: string }[],
+  courseTitle: string,
 ): OverviewChange[] {
+  const loose = modules.length ? "Other files" : courseTitle
   const titleOf = (id: string | null, before = "") =>
-    id === null ? "Other files" : (modules.find((m) => m.id === id)?.title ?? before)
+    id === null ? loose : (modules.find((m) => m.id === id)?.title ?? before)
   return [
     ...now.flatMap(({ module_id, source_hash }): OverviewChange[] => {
       const before = written.find((m) => m.module_id === module_id)

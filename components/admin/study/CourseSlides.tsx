@@ -210,7 +210,7 @@ function SlideView({ slide, hidden, full }: { slide: Slide; hidden: boolean; ful
               full && (picture ? "max-h-[35vh] overflow-y-auto" : "min-h-0 overflow-y-auto"),
             )}
           >
-            {slide.kind === "words" && <h3 className="text-lg font-semibold text-primary">Also in this module</h3>}
+            {slide.kind === "words" && <h3 className="text-lg font-semibold text-primary">Key points</h3>}
             {/* Safari stops calling a list without bullets a list, unless told. */}
             <ul role="list" className="space-y-3 text-base">
               {slide.kind === "picture"

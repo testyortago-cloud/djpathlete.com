@@ -11,7 +11,7 @@ export const generateMetadata = ({ params }: Props) => printTitle(params, "Slide
 
 export default async function AdminStudySlidesPrintPage({ params }: Props) {
   const { course, output, sources } = await loadForPrint(params, "overview")
-  const finished = output && toOverviewView(output, sources).finished
+  const finished = output && toOverviewView(output, sources, course.title).finished
   const slides = finished ? toSlideDeck(finished) : []
 
   if (!slides.length) {

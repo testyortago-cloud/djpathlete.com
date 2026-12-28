@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { StrictMode, type ComponentProps } from "react"
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 const toastError = vi.fn()
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: (...a: unknown[]) => toastError(...a) } }))
@@ -683,6 +683,31 @@ describe("the Report tab", () => {
     expect(screen.getByRole("link", { name: "Save as PDF" }).getAttribute("href")).toBe(
       "/admin/study/courses/c1/report/print",
     )
+  })
+
+  it("with one part only: no contents list, and the way to the PDF is still there", () => {
+    showReport(reportView({ finished: { ...report, modules: report.modules.slice(0, 1) } }))
+    expect(screen.queryByRole("navigation", { name: "In this report" })).toBeNull()
+    expect(screen.getByRole("heading", { name: "Module 1" })).toBeTruthy()
+    expect(screen.getByRole("link", { name: "Save as PDF" })).toBeTruthy()
+  })
+
+  // A course is often one file with the course's own name. "Proximal-to-Distal.pdf" becomes "Proximal to Distal".
+  it("does not head the only chapter with the name right above it", () => {
+    const [{ chapters }] = report.modules
+    const headings = (...titles: string[]) => {
+      const modules = [
+        { id: "none", title: "Proximal-to-Distal", chapters: titles.map((title) => ({ ...chapters[0], title })) },
+      ]
+      showReport(reportView({ finished: { ...report, modules } }))
+      const found = screen.getAllByRole("heading").map((h) => h.textContent)
+      cleanup()
+      return found.filter((h) => /distal|neck/i.test(h!))
+    }
+    expect(headings("Proximal to distal")).toEqual(["Proximal-to-Distal"])
+    expect(headings("Neck")).toEqual(["Proximal-to-Distal", "Neck"])
+    // Beside another chapter, its name says where it begins.
+    expect(headings("Proximal to distal", "Neck")).toEqual(["Proximal-to-Distal", "Proximal to distal", "Neck"])
   })
 
   it("says when the files have changed since the report was made, and not on the overview", () => {

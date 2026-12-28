@@ -93,6 +93,30 @@ describe("the report print page", () => {
     expect(resolveStudySources).toHaveBeenCalledWith(BIZ, ["p1", "p1", "gone"])
   })
 
+  it("of a course with no modules has the course's name once, at the top, and no Other files", async () => {
+    const content = { ...row.content, modules: [{ ...row.content.modules[0], module_id: null, title: "Other files" }] }
+    vi.mocked(getStudyOutput).mockResolvedValue({ ...row, content } as unknown as Awaited<
+      ReturnType<typeof getStudyOutput>
+    >)
+    const html = await show()
+    expect(html.match(/My course/g)).toHaveLength(1)
+    expect(html).toContain("My course</h2>")
+    expect(html).not.toContain("<h3")
+    expect(html).not.toContain("Other files")
+    expect(html).toContain("Neck</h4>")
+  })
+
+  it("of a course that is one file with the course's own name says it once", async () => {
+    const [module] = row.content.modules
+    const modules = [
+      { ...module, module_id: null, title: "Other files", chapters: [{ ...module.chapters[0], title: "My course" }] },
+    ]
+    vi.mocked(getStudyOutput).mockResolvedValue({ ...row, content: { ...row.content, modules } } as unknown as Awaited<
+      ReturnType<typeof getStudyOutput>
+    >)
+    expect((await show()).match(/My course/g)).toHaveLength(1)
+  })
+
   it("is named after the course, for the saved file, and only for someone who may see it", async () => {
     const title = () => generateMetadata({ params: Promise.resolve({ id: COURSE }) })
     expect(await title()).toEqual({ title: { absolute: "My course - Report" } })

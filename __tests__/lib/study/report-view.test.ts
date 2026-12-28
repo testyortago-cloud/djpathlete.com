@@ -63,8 +63,10 @@ const sources = new Map<string, StudySource>([
   ["p1", { courseId: "c1", fileId: "f1", fileName: "Neck.pdf", page: 4, seconds: null, pictureOf: "p1" }],
 ])
 
+const COURSE = "Knee rehab"
+
 describe("toReportView", () => {
-  const { finished, state } = toReportView(output, sources)
+  const { finished, state } = toReportView(output, sources, COURSE)
 
   it("joins the teaching into paragraphs and leaves the other lists line by line, with sources", () => {
     expect(state).toBe("ready")
@@ -84,6 +86,12 @@ describe("toReportView", () => {
       ["none", ["Gone"]],
     ])
     expect(finished).toMatchObject({ droppedLines: 5, unreadFiles: 2, madeOn: "18 Dec 2026" })
+  })
+
+  it("files in no module are Other files beside a module, and go by the course's name when they are all it has", () => {
+    expect(finished!.modules.map((m) => m.title)).toEqual(["Module 1", "Other files"])
+    const alone = { ...output, content: { ...content, modules: content.modules.slice(1) } }
+    expect(toReportView(alone, sources, COURSE).finished!.modules.map((m) => m.title)).toEqual([COURSE])
   })
 
   it("a file deleted since says Source removed", () => {
@@ -115,7 +123,7 @@ it("a file deleted or moved since it was made shows as a change, as for the over
     chapters: [],
   }))
   const changes = (files: ReturnType<typeof file>[]) =>
-    overviewChanges(made, now(files), modules).map((c) => `${c.change} ${c.title}`)
+    overviewChanges(made, now(files), modules, COURSE).map((c) => `${c.change} ${c.title}`)
   expect(changes([file("f1", "m1"), file("f2", "m1"), file("f3", "m2")])).toEqual([])
   expect(changes([file("f1", "m1"), file("f3", "m2")])).toEqual(["changed Neck"])
   expect(changes([file("f1", "m1"), file("f2", null), file("f3", "m2")])).toEqual(["changed Neck", "new Other files"])
@@ -124,7 +132,7 @@ it("a file deleted or moved since it was made shows as a change, as for the over
 // What a flag is checked against: it must be the words on the page, whatever kind of write-up it is.
 describe("shownLines", () => {
   it("of a report are the paragraphs and lines of its page", () => {
-    const view = toReportView(output, new Map())
+    const view = toReportView(output, new Map(), COURSE)
     const onPage = view.finished!.modules.flatMap((m) => m.chapters.flatMap((c) => c.sections.flatMap((s) => s.lines)))
     expect(shownLines(content)).toEqual(onPage.map((l) => l.text))
     expect(shownLines(content)).toEqual(["A. B.", "T.", "U.", "C."])

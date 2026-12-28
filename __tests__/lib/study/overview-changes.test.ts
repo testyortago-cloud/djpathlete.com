@@ -39,7 +39,7 @@ function changes(now: Partial<Course>, then: Partial<Course> = {}) {
     ...p,
     title: made.modules.find((m) => m.id === p.module_id)?.title ?? "Other files",
   }))
-  return overviewChanges(written, partsOf(course), course.modules).map((c) => [c.change, c.title])
+  return overviewChanges(written, partsOf(course), course.modules, "Knee rehab").map((c) => [c.change, c.title])
 }
 const { modules, files } = COURSE
 const put = (id: string, patch: Partial<File>) => files.map((f) => (f.id === id ? { ...f, ...patch } : f))
@@ -90,6 +90,13 @@ describe("overviewChanges", () => {
     expect(changes({ files: loose })).toEqual([["new", "Other files"]])
     expect(changes({ files: [...loose, file("f6", null)] }, { files: loose })).toEqual([["changed", "Other files"]])
     expect(changes({}, { files: loose })).toEqual([["gone", "Other files"]])
+  })
+
+  it("in a course with no modules, its files go by the course's name", () => {
+    const loose = { modules: [], files: [file("f1", null)] }
+    const more = { modules: [], files: [...loose.files, file("f2", null)] }
+    expect(changes(more, loose)).toEqual([["changed", "Knee rehab"]])
+    expect(changes({ modules: [], files: [] }, loose)).toEqual([["gone", "Knee rehab"]])
   })
 
   it("files not read when it was made, and read now, show their modules; still unread ones do not", () => {

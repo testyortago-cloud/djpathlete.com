@@ -1,6 +1,7 @@
 // lib/study/report-view.ts — a report as the Report tab and its print page show it.
 import type { StudyOutput, StudySource } from "@/lib/db/study-outputs"
 import {
+  moduleTitle,
   partsOf,
   toSectionViews,
   toWriteUpView,
@@ -43,11 +44,15 @@ export const shownLines = (content: AnyContent | null): string[] =>
     .flatMap(shown)
     .map((l) => l.text)
 
-export function toReportView(output: StudyOutput<"report">, sources: ReadonlyMap<string, StudySource>): ReportView {
+export function toReportView(
+  output: StudyOutput<"report">,
+  sources: ReadonlyMap<string, StudySource>,
+  courseTitle: string,
+): ReportView {
   return toWriteUpView(output, (content) => ({
     modules: content.modules.map((m) => ({
       id: m.module_id ?? "none",
-      title: m.title,
+      title: moduleTitle(m, content.modules, courseTitle),
       chapters: m.chapters
         .map((c) => ({
           title: c.title,

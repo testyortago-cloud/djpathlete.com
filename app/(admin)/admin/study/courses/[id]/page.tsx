@@ -86,10 +86,10 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
       <CourseOverview
         courseId={course.id}
         courseTitle={course.title}
-        overview={output && toOverviewView(output, sources)}
-        changes={made ? overviewChanges(made.modules, now, modules) : []}
-        report={reportOutput && toReportView(reportOutput, reportSources)}
-        reportChanges={madeReport ? overviewChanges(madeReport.modules, now, modules) : []}
+        overview={output && toOverviewView(output, sources, course.title)}
+        changes={made ? overviewChanges(made.modules, now, modules, course.title) : []}
+        report={reportOutput && toReportView(reportOutput, reportSources, course.title)}
+        reportChanges={madeReport ? overviewChanges(madeReport.modules, now, modules, course.title) : []}
         audio={audioOutput && toAudioView(audioOutput, audioSources, reportOutput)}
         flags={{ overview: flags, report: reportFlags, audio: audioFlags }}
         fileCount={files.length}

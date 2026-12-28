@@ -101,7 +101,7 @@ function PrintSlide({ slide, place }: { slide: Slide; place: string }) {
             </div>
           )}
           <div className="shrink-0 space-y-[0.5em] leading-snug wrap-anywhere">
-            {slide.kind === "words" && <h2 className="text-[1.6em] font-semibold">Also in this module</h2>}
+            {slide.kind === "words" && <h2 className="text-[1.6em] font-semibold">Key points</h2>}
             <ul role="list" className="space-y-[0.5em]">
               {slide.kind === "picture"
                 ? slide.points.map((text, i) => <li key={i}>{text}</li>)

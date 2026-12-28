@@ -48,6 +48,13 @@ it("the button works without waiting", async () => {
   await settle()
 })
 
+// A course can have no modules, so the slide does not speak of one.
+it("a slide of points with no picture is headed Key points", async () => {
+  render(<PrintSlides slides={[{ kind: "words", module: "Knee rehab", points: [{ text: "A.", sources: [] }] }]} />)
+  await settle()
+  expect(document.querySelector("h2")!.textContent).toBe("Key points")
+})
+
 it("loads every picture at once, one section for each slide, landscape", async () => {
   render(<PrintSlides slides={slides} />)
   await settle()

@@ -115,6 +115,7 @@ it("from the stored overview: two passages of one page are one slide, and the wh
       ["p2", source(4)],
       ["p3", source(5)],
     ]),
+    "Knee rehab",
   )
   const slides = toSlideDeck(finished!)
   expect(slides.map((s) => (s.kind === "picture" ? s.points : s.kind))).toEqual(["title", ["A", "C"], ["B"]])

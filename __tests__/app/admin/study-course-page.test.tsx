@@ -36,7 +36,7 @@ vi.mock("@/lib/db/study-courses", () => ({
     terms_ok_at: saidOn,
   }),
 }))
-vi.mock("@/lib/db/study-modules", () => ({ listStudyModules: async () => [{ id: "w1", title: "Week 1" }] }))
+vi.mock("@/lib/db/study-modules", () => ({ listStudyModules: async () => modules }))
 vi.mock("@/lib/db/study-lessons", () => ({ listStudyLessonsForCourse: async () => [] }))
 vi.mock("@/lib/db/study-files", async (orig) => ({
   STUDY_READABLE_FROM: (await orig<typeof import("@/lib/db/study-files")>()).STUDY_READABLE_FROM,
@@ -46,6 +46,7 @@ vi.mock("@/lib/db/study-chunks", () => ({
   listStudyPassageIds: async () => [],
   listStudyPassageAreas: (...a: unknown[]) => passageAreas(...a),
 }))
+let modules: { id: string; title: string }[] = []
 /** What has been written of the course, by kind. */
 let outputs: Record<string, unknown> = {}
 const lineFlags = vi.fn()
@@ -65,6 +66,7 @@ const passages = (n: number, ...body_areas: string[]) => Array(n).fill({ id: "p"
 beforeEach(() => {
   vi.resetAllMocks()
   outputs = {}
+  modules = [{ id: "w1", title: "Week 1" }]
   sessionStorage.clear()
   listFiles.mockResolvedValue([])
 })
@@ -198,6 +200,31 @@ it("shows on each tab what he flagged in that write-up, read for this business",
   ]) {
     fireEvent.mouseDown(screen.getByRole("tab", { name: tab }), { button: 0 })
     expect(screen.getByRole("tabpanel").textContent).toContain(`Your note: Note of ${id}`)
+    // A write-up of files in no module, and nothing else, goes by the course's name. A listening script has file names.
+    const named = tab === "Listen" ? 0 : 1
+    expect(screen.queryAllByRole("heading", { name: "Upper body", level: 3 })).toHaveLength(named)
+    expect(screen.queryByRole("heading", { name: "Other files" })).toBeNull()
+  }
+  cleanup()
+})
+
+it("in a course with no modules, says that its files have changed by the course's name", async () => {
+  modules = []
+  passageAreas.mockResolvedValue([])
+  const same = { status: "ready", error: null, course_id: COURSE, updated_at: "2026-12-18T10:00:00Z" }
+  const module = { module_id: null, title: "Other files", source_hash: "h", dropped: 0 }
+  outputs = {
+    overview: {
+      ...same,
+      id: "o-1",
+      content: { modules: [{ ...module, sections: [] }], course: null, unread_files: 0 },
+    },
+    report: { ...same, id: "r-1", content: { modules: [{ ...module, chapters: [] }], unread_files: 0 } },
+  }
+  render(await Page({ params: Promise.resolve({ id: COURSE }) }))
+  for (const tab of ["Overview", "Report"]) {
+    fireEvent.mouseDown(screen.getByRole("tab", { name: tab }), { button: 0 })
+    expect(screen.getByRole("tabpanel").textContent).toContain("No files ready in: Upper body")
   }
   cleanup()
 })

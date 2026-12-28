@@ -127,10 +127,29 @@ export function toWriteUpView<C extends AnyContent, B>(
   }
 }
 
-export function toOverviewView(output: StudyOutput, sources: ReadonlyMap<string, StudySource>): OverviewView {
+/**
+ * What a module of a write-up is called on the page. Files in no module are stored as "Other files", which is right beside
+ * modules. When they are all there is, "other" than what? They go by the course's name. Done here and not when the
+ * write-up is made, so older ones read right too.
+ */
+export const moduleTitle = (
+  m: { module_id: string | null; title: string },
+  modules: readonly unknown[],
+  courseTitle: string,
+) => (m.module_id === null && modules.length === 1 ? courseTitle : m.title)
+
+export function toOverviewView(
+  output: StudyOutput,
+  sources: ReadonlyMap<string, StudySource>,
+  courseTitle: string,
+): OverviewView {
   const view = (sections: WrittenSection[]) => toSectionViews(sections, sources)
   return toWriteUpView(output, (content) => ({
     course: view(content.course?.sections ?? []),
-    modules: content.modules.map((m) => ({ id: m.module_id ?? "none", title: m.title, sections: view(m.sections) })),
+    modules: content.modules.map((m) => ({
+      id: m.module_id ?? "none",
+      title: moduleTitle(m, content.modules, courseTitle),
+      sections: view(m.sections),
+    })),
   }))
 }
