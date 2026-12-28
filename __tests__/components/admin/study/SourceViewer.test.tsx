@@ -133,6 +133,60 @@ describe("SourceViewer", () => {
     expect(scrolled).toEqual(["line-1"])
   })
 
+  describe("a source link names the whole stretch, ?t= to ?to=", () => {
+    const line = (start: number, end: number) => ({ start, end, text: `A made-up line at ${start}.` })
+    const show = (segments: StudyFilePages["segments"], initialSecond: number, initialUntil: number | null) =>
+      render(
+        <SourceViewer
+          courseId={C}
+          file={asFile(loom)}
+          fileName="Talk"
+          data={{ ...loom, segments }}
+          initialPage={null}
+          initialSecond={initialSecond}
+          initialUntil={initialUntil}
+        />,
+      )
+    const marked = () =>
+      screen
+        .getAllByRole("listitem")
+        .filter((l) => l.className.split(" ").includes("bg-accent/15"))
+        .map((l) => l.id)
+
+    it("marks every line in it and no other, and goes to its first line", () => {
+      show([line(0, 12), line(12, 40), line(40, 90), line(90, 100)], 12, 90)
+      expect(marked()).toEqual(["line-1", "line-2"])
+      expect(scrolled).toEqual(["line-1"])
+    })
+
+    it("starts at its own first line when a video's times are not whole seconds", () => {
+      show([line(240.2, 250.6), line(250.6, 255.31), line(255.31, 338.25), line(338.25, 340)], 250.6, 338.25)
+      expect(marked()).toEqual(["line-1", "line-2"])
+      expect(scrolled).toEqual(["line-1"])
+    })
+
+    it("holds a last line that starts at the second it ends", () => {
+      // A Loom's times are whole seconds, so a short line can end where it starts.
+      show([line(0, 90), line(90, 90), line(90, 100)], 0, 90)
+      expect(marked()).toEqual(["line-0", "line-1"])
+    })
+
+    it("a link with no end, or one that no line fits, marks the line at its second", () => {
+      const lines = [line(0, 12), line(12, 40), line(40, 90)]
+      const { unmount } = show(lines, 20, null)
+      expect(marked()).toEqual(["line-1"])
+      unmount()
+      show(lines, 20, 25)
+      expect(marked()).toEqual(["line-1"])
+      expect(scrolled).toEqual(["line-1", "line-1"])
+    })
+
+    it("a file opened with no time has nothing marked", () => {
+      render(<SourceViewer courseId={C} file={asFile(loom)} fileName="Talk" data={loom} initialPage={null} />)
+      expect(marked()).toEqual([])
+    })
+  })
+
   it("two lines at the same second are both shown, with ids of their own", () => {
     const twice = { ...loom, segments: [...loom.segments, { start: 250, end: 260, text: "Same second." }] }
     render(

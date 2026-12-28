@@ -13,7 +13,7 @@ export default async function AdminStudyFilePage({
   searchParams,
 }: {
   params: Promise<{ id: string; fileId: string }>
-  searchParams: Promise<{ page?: string; t?: string }>
+  searchParams: Promise<{ page?: string; t?: string; to?: string }>
 }) {
   await requirePermission("study")
   const { id, fileId } = await params
@@ -26,6 +26,7 @@ export default async function AdminStudyFilePage({
   const query = await searchParams
   const page = Number(query.page)
   const second = Number(query.t)
+  const until = Number(query.to)
 
   return (
     <SourceViewer
@@ -41,6 +42,7 @@ export default async function AdminStudyFilePage({
       data={data}
       initialPage={Number.isInteger(page) && page > 0 ? page : null}
       initialSecond={query.t !== undefined && Number.isFinite(second) && second >= 0 ? second : null}
+      initialUntil={Number.isFinite(until) ? until : null}
     />
   )
 }

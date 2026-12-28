@@ -89,6 +89,7 @@ it("from the stored overview: two passages of one page are one slide, and the wh
     fileName: "a.pdf",
     page: n,
     seconds: null,
+    until: null,
     pictureOf: n === 4 ? "p1" : "p3",
   })
   const { finished } = toOverviewView(

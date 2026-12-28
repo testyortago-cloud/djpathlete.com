@@ -332,7 +332,10 @@ describe("what the browser gets", () => {
   ]
   const source = (id: string, over: Partial<StudySource> = {}): [string, StudySource] => [
     id,
-    { ...{ courseId: "a", fileId: "f1", fileName: "neck.pdf", page: 4, seconds: null, pictureOf: id }, ...over },
+    {
+      ...{ courseId: "a", fileId: "f1", fileName: "neck.pdf", page: 4, seconds: null, until: null, pictureOf: id },
+      ...over,
+    },
   ]
   const found = (id: string, course_id: string) =>
     passage(id, { course_id, text: "A wing.", snapshot_path: "secret/path.webp" })
@@ -340,7 +343,11 @@ describe("what the browser gets", () => {
   it("is each course with its name, and of each passage the link, its picture and the words, and nothing else", () => {
     const sources = new Map([
       source("p1"),
-      source("p2", { ...{ courseId: "b", fileId: "f2", fileName: "talk.mp4", page: null }, seconds: 204.6 }),
+      source("p2", {
+        ...{ courseId: "b", fileId: "f2", fileName: "talk.mp4", page: null },
+        seconds: 204.6,
+        until: 290,
+      }),
     ])
     const words = [
       { text: "A ", marked: false },
@@ -353,7 +360,7 @@ describe("what the browser gets", () => {
         title: "Shoulder rehab",
         results: [
           {
-            ...{ id: "p2", label: "talk.mp4, 3:24", href: "/admin/study/courses/b/files/f2?t=204" },
+            ...{ id: "p2", label: "talk.mp4, 3:24", href: "/admin/study/courses/b/files/f2?t=204.6&to=290" },
             ...{ pictureUrl: "/api/admin/study/passages/p2/picture", words, missing: [] },
           },
         ],

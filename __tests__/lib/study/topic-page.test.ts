@@ -61,6 +61,7 @@ const source = (courseId: string) => ({
   fileName: `${courseId}.pdf`,
   page: 4,
   seconds: null,
+  until: null,
   pictureOf: null,
 })
 const sources = new Map([

@@ -35,7 +35,12 @@ function respond(q: RecordedQuery) {
               ? contains(r[col as string], v)
               : true,
     )
-  if (q.table === "study_chunks") return { data: chunks.filter(keep), error: null }
+  if (q.table === "study_chunks") {
+    // Only the columns asked for, so one that is read but not asked for is missing here too.
+    const asked = String(firstArg(q, "select")).split(", ")
+    const only = (r: Row) => Object.fromEntries(Object.entries(r).filter(([col]) => asked.includes(col)))
+    return { data: chunks.filter(keep).map(only), error: null }
+  }
   if (q.table === "study_files") return { data: files.filter(keep), error: null }
   const inserted = firstArg(q, "insert") as Row | undefined
   if (inserted) {
@@ -313,6 +318,7 @@ describe("resolveStudySources", () => {
       file_id: i % 2 ? "f1" : "f2",
       page_number: i % 2 ? i : null,
       start_seconds: i % 2 ? null : 250.5,
+      end_seconds: i % 2 ? null : 338.25,
       snapshot_path: i % 2 ? `study/secret/${i}.webp` : null,
     }))
     chunks.push({
@@ -335,6 +341,7 @@ describe("resolveStudySources", () => {
       fileName: "a.pdf",
       page: 1,
       seconds: null,
+      until: null,
       pictureOf: "p1",
     })
     expect(out.get("p2")).toEqual({
@@ -343,6 +350,7 @@ describe("resolveStudySources", () => {
       fileName: "Lesson 2",
       page: null,
       seconds: 250.5,
+      until: 338.25,
       pictureOf: null,
     })
     expect(out.has("p249")).toBe(false)

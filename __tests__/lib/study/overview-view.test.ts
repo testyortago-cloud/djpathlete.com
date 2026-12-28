@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest"
 import type { StudyOutput, StudySource } from "@/lib/db/study-outputs"
-import { citedIds, toOverviewView } from "@/lib/study/overview-view"
+import { citedIds, toOverviewView, toSource } from "@/lib/study/overview-view"
 
 const line = (text: string, ...cites: string[]) => ({ text, cites })
 const content = {
@@ -39,18 +39,20 @@ const source = (
   page: number | null,
   seconds: number | null = null,
   pictureOf: string | null = null,
+  until: number | null = null,
 ): StudySource => ({
   courseId: "c1",
   fileId,
   fileName,
   page,
   seconds,
+  until,
   pictureOf,
 })
 const sources = new Map([
   ["p1", source("f1", "a.pdf", 4)],
   ["p2", source("f1", "a.pdf", 4)],
-  ["p3", source("f2", "Lesson 2", null, 250.6, "p3")],
+  ["p3", source("f2", "Lesson 2", null, 250.6, "p3", 338.25)],
   ["p4", source("f3", "notes.docx", null)],
 ])
 
@@ -69,7 +71,7 @@ describe("toOverviewView", () => {
             text: "One.",
             sources: [
               { label: "a.pdf, page 4", href: `${base}/f1?page=4`, pictureUrl: null },
-              { label: "Lesson 2, 4:10", href: `${base}/f2?t=250`, pictureUrl: picture("p3") },
+              { label: "Lesson 2, 4:10", href: `${base}/f2?t=250.6&to=338.25`, pictureUrl: picture("p3") },
             ],
           },
           { text: "Two.", sources: [{ label: "Source removed", href: null, pictureUrl: null }] },
@@ -79,6 +81,10 @@ describe("toOverviewView", () => {
     expect(finished!.course[0].lines[0].sources).toEqual([
       { label: "notes.docx", href: `${base}/f3`, pictureUrl: null },
     ])
+  })
+
+  it("a video's passage with no end stored still links to its second", () => {
+    expect(toSource(source("f2", "Lesson 2", null, 250.6)).href).toBe("/admin/study/courses/c1/files/f2?t=250.6")
   })
 
   it("two passages of one page stay one link, with the picture of the first that has one", () => {

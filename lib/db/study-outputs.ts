@@ -61,13 +61,15 @@ type StudyOutputSubject =
   | { kind: Exclude<StudyOutputKind, "topic">; courseId: string }
   | { kind: "topic"; topicId: string }
 
-/** Where a cited passage is: its course and file, and the page or the second. */
+/** Where a cited passage is: its course and file, and the page or the seconds. */
 export interface StudySource {
   courseId: string
   fileId: string
   fileName: string
   page: number | null
   seconds: number | null
+  /** Of a video or a Loom: the second it ends at. */
+  until: number | null
   /**
    * The passage to ask for its picture: the same one for every passage of one page, photo or video moment, so one
    * picture has one address. Null when it has none. Where it is stored stays on the server.
@@ -265,12 +267,13 @@ export async function resolveStudySources(businessId: string, passageIds: string
     file_id: string
     page_number: number | null
     start_seconds: number | null
+    end_seconds: number | null
     snapshot_path: string | null
   }[] = []
   for (const ids of inBatches([...new Set(passageIds)])) {
     const { data, error } = await db
       .from("study_chunks")
-      .select("id, course_id, file_id, page_number, start_seconds, snapshot_path")
+      .select("id, course_id, file_id, page_number, start_seconds, end_seconds, snapshot_path")
       .eq("business_id", businessId)
       .in("id", ids)
     if (error) fail("resolveStudySources", error)
@@ -293,7 +296,7 @@ export async function resolveStudySources(businessId: string, passageIds: string
     if (snapshot_path && !(pictureOf.get(snapshot_path)! < id)) pictureOf.set(snapshot_path, id)
   }
   return new Map(
-    passages.flatMap(({ id, course_id, file_id, page_number, start_seconds, snapshot_path }) => {
+    passages.flatMap(({ id, course_id, file_id, page_number, start_seconds, end_seconds, snapshot_path }) => {
       const file = files.get(file_id)
       if (!file) return []
       // A picture is stored as a one-page file; "page 1" of a photo says nothing.
@@ -304,6 +307,7 @@ export async function resolveStudySources(businessId: string, passageIds: string
         fileName: file.original_name,
         page,
         seconds: start_seconds,
+        until: end_seconds,
       }
       return [[id, { ...source, pictureOf: pictureOf.get(snapshot_path ?? "") ?? null }] as const]
     }),

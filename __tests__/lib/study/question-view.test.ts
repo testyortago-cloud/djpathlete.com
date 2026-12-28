@@ -24,6 +24,7 @@ const source = (courseId: string, page: number): StudySource => ({
   fileName: `${courseId}.pdf`,
   page,
   seconds: null,
+  until: null,
   pictureOf: courseId === "c1" ? "p1" : null,
 })
 const asked = {

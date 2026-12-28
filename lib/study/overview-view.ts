@@ -73,12 +73,14 @@ export function citedIds(content: AnyContent | null): string[] {
 
 export function toSource(source: StudySource | undefined): OverviewSource {
   if (!source) return { label: SOURCE_REMOVED, href: null, pictureUrl: null }
-  const { courseId, fileId, fileName, page, seconds } = source
+  const { courseId, fileId, fileName, page, seconds, until } = source
   const pictureUrl = source.pictureOf && `/api/admin/study/passages/${source.pictureOf}/picture`
   const href = `/admin/study/courses/${courseId}/files/${fileId}`
   if (page !== null) return { label: `${fileName}, page ${page}`, href: `${href}?page=${page}`, pictureUrl }
   if (seconds !== null) {
-    return { label: `${fileName}, ${formatLoomTime(seconds)}`, href: `${href}?t=${Math.floor(seconds)}`, pictureUrl }
+    // Not rounded: a second earlier is another line of the transcript.
+    const stretch = until === null ? `?t=${seconds}` : `?t=${seconds}&to=${until}`
+    return { label: `${fileName}, ${formatLoomTime(seconds)}`, href: href + stretch, pictureUrl }
   }
   return { label: fileName, href, pictureUrl }
 }

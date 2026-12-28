@@ -2,7 +2,7 @@
 
 // components/admin/study/SourceViewer.tsx — one read file, as Darren reads it: each page's picture beside the
 // words found on it, a document's sections, or the timed transcript of a Loom or a video. Opens at ?page=N, or for a
-// Loom or a video at ?t=<seconds> (search results will link there).
+// Loom or a video at ?t=<seconds>, with the lines up to ?to=<seconds> marked. Source links name both.
 import { useEffect, useRef } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -28,6 +28,14 @@ export function lineAt(segments: StudySegment[], second: number): StudySegment |
   let hit: StudySegment | null = null
   for (const s of segments) if (s.start <= second) hit = s
   return hit
+}
+
+/** The lines a link names: all from `second` to `until`, or else the one playing at `second`. */
+function linesAt(segments: StudySegment[], second: number, until: number | null): StudySegment[] {
+  const named = until === null ? [] : segments.filter((s) => s.start >= second && s.end <= until)
+  if (named.length > 0) return named
+  const playing = lineAt(segments, second)
+  return playing ? [playing] : []
 }
 
 function goToPage(n: number) {
@@ -86,6 +94,7 @@ export function SourceViewer({
   data,
   initialPage,
   initialSecond = null,
+  initialUntil = null,
 }: {
   courseId: string
   file: {
@@ -99,18 +108,20 @@ export function SourceViewer({
   /** Null when the file has not been read yet. */
   data: StudyFilePages | null
   initialPage: number | null
-  /** ?t= of a Loom or a video: the line covering that second is scrolled to. */
+  /** ?t= of a Loom or a video: the line covering that second is marked and scrolled to. */
   initialSecond?: number | null
+  /** ?to=: where the stretch that starts at ?t= ends. All its lines are marked. */
+  initialUntil?: number | null
 }) {
   const isLoom = file.kind === "loom"
   const video = useRef<HTMLVideoElement>(null)
   const segments = data?.segments ?? []
-  const current = initialSecond !== null ? lineAt(segments, initialSecond) : null
-  const currentIndex = current ? segments.indexOf(current) : null
+  const marked = initialSecond !== null ? linesAt(segments, initialSecond, initialUntil) : []
+  const firstMarked = marked.length > 0 ? segments.indexOf(marked[0]) : null
   useEffect(() => {
-    if (currentIndex !== null) document.getElementById(lineId(currentIndex))?.scrollIntoView({ block: "center" })
+    if (firstMarked !== null) document.getElementById(lineId(firstMarked))?.scrollIntoView({ block: "start" })
     else if (initialPage) document.getElementById(pageId(initialPage))?.scrollIntoView({ block: "start" })
-  }, [initialPage, currentIndex])
+  }, [initialPage, firstMarked])
 
   function playFrom(second: number) {
     if (!video.current) return
@@ -272,7 +283,7 @@ export function SourceViewer({
               <li
                 key={i}
                 id={lineId(i)}
-                className={`flex scroll-mt-6 gap-4 px-4 py-3 text-sm ${s === current ? "bg-surface" : ""}`}
+                className={`flex gap-4 px-4 py-3 text-sm ${data?.videoUrl ? "scroll-mt-6" : "scroll-mt-20"} ${marked.includes(s) ? "bg-accent/15" : ""}`}
               >
                 {at ? (
                   <a

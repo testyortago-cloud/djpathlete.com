@@ -121,7 +121,7 @@ describe("toAudioView", () => {
       ...extra,
     }) as StudyOutput<"audio">
   const sources = new Map([
-    ["p1", { courseId: "c1", fileId: "f1", fileName: "a.pdf", page: 4, seconds: null, pictureOf: null }],
+    ["p1", { courseId: "c1", fileId: "f1", fileName: "a.pdf", page: 4, seconds: null, until: null, pictureOf: null }],
   ])
 
   it("has each line with its sources, and never where the file is", () => {
