@@ -150,6 +150,7 @@ const gap = (id: string, question: string, gap_status: StudyGap["gap_status"] = 
   times_asked: 1,
   created_at: "2026-12-17T10:00:00+00:00",
   last_asked_at: "2026-12-18T10:00:00+00:00",
+  topic_id: null,
 })
 const library = (over: Partial<StudyLibrary>): StudyLibrary => ({
   areas: STUDY_BODY_AREAS,
@@ -273,5 +274,15 @@ describe("toAreas", () => {
     expect(lists("knee")).toEqual([["1", "2", "4"], 2])
     expect(lists("hip")).toEqual([["4"], 1])
     expect(lists(null)).toEqual([["5"], 1])
+  })
+
+  it("has the gap a topic's page left in that topic's area, whatever its words say", () => {
+    const topics = [topic("t1", "shoulder"), topic("t2", null)]
+    const gaps = [
+      { ...gap("1", "Serratus anterior: when should I refer someone on?"), topic_id: "t1" },
+      { ...gap("2", "Knee sleeves: when should I refer someone on?"), topic_id: "t2" },
+    ]
+    const ids = (area: StudyBodyArea | null) => at(area, { topics, gaps }).gaps.map((g) => g.id)
+    expect([ids("shoulder"), ids("knee"), ids(null)]).toEqual([["1"], [], ["2"]])
   })
 })

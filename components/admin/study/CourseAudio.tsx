@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Download, RotateCcw, RotateCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { SourceLinks } from "@/components/admin/study/SourceLinks"
+import { LineFoot } from "@/components/admin/study/LineFlag"
 import { MADE_AGAIN, type AudioBody } from "@/lib/study/audio-view"
 import { formatLoomTime } from "@/lib/study/loom"
 import { cn } from "@/lib/utils"
@@ -207,7 +207,7 @@ export function CourseAudio({ courseTitle, audio }: { courseTitle: string; audio
               ) : (
                 <div key={n} className="mt-3 space-y-1">
                   <p>{l.text}</p>
-                  <SourceLinks sources={l.sources} />
+                  <LineFoot line={l} />
                 </div>
               ),
             )}

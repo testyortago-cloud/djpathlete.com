@@ -59,6 +59,7 @@ import {
   claimStudyOutput,
   failStudyOutput,
   getStudyOutput,
+  getStudyOutputContent,
   getStudyTopicOutput,
   listStudyTopicPages,
   listTopicIdsFromCourse,
@@ -166,6 +167,14 @@ it("getStudyOutput reads one course's row, scoped by business", async () => {
   expect(await getStudyOutput(BIZ, COURSE, "overview")).toMatchObject({ id: "out-1" })
   expect(await getStudyOutput("biz-2", COURSE, "overview")).toBeNull()
   expect(hasOp(rec.queries[0], "eq", "business_id", BIZ)).toBe(true)
+})
+
+it("getStudyOutputContent reads the finished write-up by the row's id, and only of its business", async () => {
+  rows = [row(), row({ id: "out-2", kind: "report", content: null })]
+  expect((await getStudyOutputContent(BIZ, "out-1"))?.content).toEqual({ finished: true })
+  expect((await getStudyOutputContent(BIZ, "out-2"))?.content).toBeNull()
+  expect(await getStudyOutputContent("biz-2", "out-1")).toBeNull()
+  expect(rec.queries.map((q) => firstArg(q, "select"))).toEqual(["content", "content", "content"])
 })
 
 it("an overview and a report of one course are two rows, and starting or failing one leaves the other alone", async () => {

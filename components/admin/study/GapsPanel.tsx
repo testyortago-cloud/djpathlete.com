@@ -50,6 +50,8 @@ const OUTLINE_LOST = "The connection was lost before the outline came back. Pres
 const CLOSES_POST = "This closes the post you have open, and what you did not save is lost. Open the new outline?"
 /** Sonner's own buttons are 24 px high. */
 const TOAST_TAP = "max-md:h-11! max-md:px-4!"
+/** In the columns about asking, for a gap that a topic's page left. */
+const NOT_ASKED = "–"
 const LISTS = [
   { value: "study", label: "To study next", icon: ListTodo },
   { value: "dismissed", label: "Dismissed", icon: Archive },
@@ -172,7 +174,8 @@ export function GapsPanel({ gaps, canDraft }: { gaps: GapView[]; canDraft: boole
               ) : (
                 <>
                   <p>
-                    Nothing here yet. When you ask something your courses don&apos;t cover, it is added to this list.
+                    Nothing here yet. When you ask something your courses don&apos;t cover, it is added to this list. So
+                    is a topic whose page can&apos;t say when to refer someone on.
                   </p>
                   <Link
                     href="/admin/study/ask"
@@ -264,24 +267,36 @@ function GapRow({
             <GapBadge gap={gap} />
           </div>
         )}
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground xl:hidden">
-          <p>{timesAskedLine(gap)}</p>
-          <p>
-            First asked <span className="whitespace-nowrap">{gap.firstAsked}</span>
+        {gap.topicId ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            <Link
+              href={`/admin/study/topics/${gap.topicId}`}
+              className="inline-flex min-h-11 items-center underline underline-offset-2 hover:text-primary md:min-h-0"
+            >
+              From a topic&apos;s page
+            </Link>
+            , added <span className="whitespace-nowrap">{gap.firstAsked}</span>
           </p>
-          <p>
-            Last asked <span className="whitespace-nowrap">{gap.lastAsked}</span>
-          </p>
-        </div>
+        ) : (
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground xl:hidden">
+            <p>{timesAskedLine(gap)}</p>
+            <p>
+              First asked <span className="whitespace-nowrap">{gap.firstAsked}</span>
+            </p>
+            <p>
+              Last asked <span className="whitespace-nowrap">{gap.lastAsked}</span>
+            </p>
+          </div>
+        )}
       </DataTableCell>
       <DataTableCell align="right" className="hidden xl:table-cell">
-        {gap.timesAsked}
+        {gap.topicId ? NOT_ASKED : gap.timesAsked}
       </DataTableCell>
       <DataTableCell muted className="hidden whitespace-nowrap xl:table-cell">
-        {gap.firstAsked}
+        {gap.topicId ? NOT_ASKED : gap.firstAsked}
       </DataTableCell>
       <DataTableCell muted className="hidden whitespace-nowrap xl:table-cell">
-        {gap.lastAsked}
+        {gap.topicId ? NOT_ASKED : gap.lastAsked}
       </DataTableCell>
       <DataTableCell align="right" className="max-md:block max-md:pt-0">
         <div className="flex justify-end gap-2">
@@ -298,22 +313,25 @@ function GapRow({
               >
                 <Undo2 /> Put back
               </Button>
-              {/* Off the Dismissed list only: Dismiss is the soft way off "To study next". */}
-              <ConfirmDelete
-                name="question"
-                title="Delete this question?"
-                description={`This deletes “${gap.question}” and its answer, from Ask too. This can't be undone.`}
-                onConfirm={async () => {
-                  if (await deleteQuestion(gap.id)) toast.success(QUESTION_DELETED)
-                  else toast.info(QUESTION_GONE)
-                  startRefresh(() => router.refresh())
-                }}
-                trigger={
-                  <Button {...button} aria-label={`Delete ${gap.question}`}>
-                    <Trash2 /> Delete
-                  </Button>
-                }
-              />
+              {/* Off the Dismissed list only: Dismiss is the soft way off "To study next". Not for one that a topic's page
+                  left: that page made again would add it again, as only this row says that he dismissed it. */}
+              {!gap.topicId && (
+                <ConfirmDelete
+                  name="question"
+                  title="Delete this question?"
+                  description={`This deletes “${gap.question}” and its answer, from Ask too. This can't be undone.`}
+                  onConfirm={async () => {
+                    if (await deleteQuestion(gap.id)) toast.success(QUESTION_DELETED)
+                    else toast.info(QUESTION_GONE)
+                    startRefresh(() => router.refresh())
+                  }}
+                  trigger={
+                    <Button {...button} aria-label={`Delete ${gap.question}`}>
+                      <Trash2 /> Delete
+                    </Button>
+                  }
+                />
+              )}
             </>
           ) : (
             <>

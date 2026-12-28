@@ -12,9 +12,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CourseAudio } from "@/components/admin/study/CourseAudio"
 import { CourseReport } from "@/components/admin/study/CourseReport"
 import { CourseSlides } from "@/components/admin/study/CourseSlides"
+import { WriteUpFlagsContext } from "@/components/admin/study/LineFlag"
 import { PointList } from "@/components/admin/study/Points"
 import { HEADINGS } from "@/components/admin/study/write-up-words"
 import { FilesChanged, isOutOfDate, useRefreshWhile, WriteUpPanel } from "@/components/admin/study/WriteUpPanel"
+import type { WriteUpFlags } from "@/lib/db/study-line-flags"
+import type { WriteUpKind } from "@/lib/db/study-outputs"
 import { REPORT_FIRST, type AudioView } from "@/lib/study/audio-view"
 import type { OverviewChange } from "@/lib/study/overview-changes"
 import type { OverviewView } from "@/lib/study/overview-view"
@@ -69,6 +72,7 @@ export function CourseOverview({
   report,
   reportChanges,
   audio,
+  flags,
   files,
   fileCount,
   filesNeedHim,
@@ -82,6 +86,8 @@ export function CourseOverview({
   /** The same since the finished report was made. */
   reportChanges: OverviewChange[]
   audio: AudioView | null
+  /** The lines he flagged in each. */
+  flags: Record<WriteUpKind, WriteUpFlags | null>
   /** The modules and files, and the box to add more. Kept on the page on every tab, so uploads carry on. */
   files: ReactNode
   fileCount: number
@@ -165,7 +171,11 @@ export function CourseOverview({
             intro="A short summary of each module and of the whole course. Every point links to the page or moment it came from."
             writing="Writing the overview. This takes a few minutes."
           >
-            {(finished) => <FinishedOverview overview={finished} />}
+            {(finished) => (
+              <WriteUpFlagsContext value={flags.overview}>
+                <FinishedOverview overview={finished} />
+              </WriteUpFlagsContext>
+            )}
           </WriteUpPanel>
         </TabsContent>
         <TabsContent value="report" className="space-y-6 px-4 py-4 text-sm sm:px-6">
@@ -177,7 +187,11 @@ export function CourseOverview({
             intro="A longer write-up of every file, to read from start to finish. Every paragraph links to the page or moment it came from."
             writing="Writing the report. This takes a few minutes, or up to 25 for a course with many files. You can leave this page."
           >
-            {(finished) => <CourseReport courseId={courseId} modules={finished.modules} />}
+            {(finished) => (
+              <WriteUpFlagsContext value={flags.report}>
+                <CourseReport courseId={courseId} modules={finished.modules} />
+              </WriteUpFlagsContext>
+            )}
           </WriteUpPanel>
         </TabsContent>
         {/* Kept on the page once there is something to hear, so looking at another tab does not stop it. */}
@@ -203,7 +217,11 @@ export function CourseOverview({
               intro="Your report read aloud, to listen to on your phone or in the car. The words are underneath, with where they came from."
               writing="Making the audio. This takes a few minutes, or up to 25 for a long report. You can leave this page."
             >
-              {(finished) => <CourseAudio key={finished.url} courseTitle={courseTitle} audio={finished} />}
+              {(finished) => (
+                <WriteUpFlagsContext value={flags.audio}>
+                  <CourseAudio key={finished.url} courseTitle={courseTitle} audio={finished} />
+                </WriteUpFlagsContext>
+              )}
             </WriteUpPanel>
           )}
         </TabsContent>

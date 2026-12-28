@@ -122,7 +122,10 @@ export function toAreas({ areas, courses, modules, files, passages, topics, gaps
   )
   const allGaps = gaps
     .filter((g) => g.gap_status !== "dismissed")
-    .map((g) => ({ gap: toGapView(g), areas: gapAreas(g.question, areas) }))
+    .map((g) => {
+      const topic = topics.find((t) => t.id === g.topic_id)
+      return { gap: toGapView(g), areas: topic ? [topic.area] : gapAreas(g.question, areas) }
+    })
 
   return topicAreas(areas).map(({ area, label }) => {
     const here = <T>(all: { item: T; places: Place[] }[]): Placed<T>[] =>

@@ -47,10 +47,10 @@ const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", y
 
 export const SOURCE_REMOVED = "Source removed"
 
-type AnyContent = OverviewContent | ReportContent | AudioContent | TopicContent
+export type AnyContent = OverviewContent | ReportContent | AudioContent | TopicContent
 
 /** Every part of a write-up that has lines of its own: the modules and the whole course, the chapters, or a topic's whole page. */
-function partsOf(content: AnyContent): { sections: WrittenSection[]; dropped: number }[] {
+export function partsOf(content: AnyContent): { sections: WrittenSection[]; dropped: number }[] {
   if ("audio_path" in content)
     return content.chapters.map((c) => ({ sections: [{ key: "", lines: c.lines }], dropped: 0 }))
   if ("covered" in content) {

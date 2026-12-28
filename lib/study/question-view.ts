@@ -52,6 +52,8 @@ export interface GapView {
   firstAsked: string
   lastAsked: string
   status: GapStatus
+  /** The topic whose page left it. Nobody asked that one: it was added on the day of `firstAsked`. */
+  topicId: string | null
 }
 
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" })
@@ -111,4 +113,5 @@ export const toGapView = (gap: StudyGap): GapView => ({
   firstAsked: day.format(new Date(gap.created_at)),
   lastAsked: day.format(new Date(gap.last_asked_at)),
   status: gap.gap_status,
+  topicId: gap.topic_id,
 })

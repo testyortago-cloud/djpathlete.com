@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 const toastError = vi.fn()
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: (m: string) => toastError(m) } }))
@@ -52,8 +52,9 @@ const view = (over: Partial<Finished> = {}, run: Partial<TopicPageView> = {}): T
   ...run,
 })
 const topic = { id: "t1", title: "Serratus", area: "Shoulder", kept: true }
-const show = (v: TopicPageView | null, outOfDate = false) =>
-  render(<TopicPage topic={topic} view={v} outOfDate={outOfDate} />)
+const NO_FLAGS = { flags: null, referGap: false }
+const show = (v: TopicPageView | null, outOfDate = false, over: Partial<Parameters<typeof TopicPage>[0]> = {}) =>
+  render(<TopicPage topic={topic} view={v} outOfDate={outOfDate} {...NO_FLAGS} {...over} />)
 const section = (name: string) => within(screen.getByRole("heading", { level: 2, name }).closest("section")!)
 const headings = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
 const press = (name: string, where: { getByRole: typeof screen.getByRole } = screen) =>
@@ -100,6 +101,37 @@ describe("the sections", () => {
     expect(section("Hands-on options").getByRole("heading", { level: 3 }).textContent).toBe("Course 2")
     expect(section("When to refer on").getByText("Refer if numb.")).toBeTruthy()
     expect(document.body.textContent).toContain("2 lines were left out because your files did not back them up.")
+  })
+
+  it("every line can be flagged, a side of a difference too, and a flagged one shows its note", () => {
+    show(view(), false, { flags: { outputId: "o1", lines: { "No rest.": "It says 2 days." } } })
+    const flagged = screen.getAllByRole("button", { name: /^This reads wrong: / })
+    expect(flagged.map((b) => b.getAttribute("aria-label")!.replace("This reads wrong: ", ""))).toEqual([
+      "One says.",
+      "Two says.",
+      "Both say.",
+      "A week.",
+      "Release it.",
+      "Refer if numb.",
+    ])
+    const differ = section("Where they differ")
+    expect(differ.getByRole("button", { name: "Flagged as wrong: No rest." })).toBeTruthy()
+    expect(differ.getByText("It says 2 days.")).toBeTruthy()
+  })
+
+  it("when to refer on, empty: a link to the list of gaps, only when it is on it", () => {
+    show(view({ refer: [] }), false, { referGap: true })
+    const refer = () => section("When to refer on")
+    expect(refer().getByRole("link", { name: "It is on your list of gaps" }).getAttribute("href")).toBe(
+      "/admin/study/gaps",
+    )
+    cleanup()
+    show(view({ refer: [] }))
+    expect(refer().queryByRole("link")).toBeNull()
+    cleanup()
+    // An open gap of the page before this one: this one does say it.
+    show(view(), false, { referGap: true })
+    expect(refer().queryByRole("link", { name: /list of gaps/ })).toBeNull()
   })
 
   it("say so in one line when they are empty", () => {
@@ -181,10 +213,17 @@ describe("making the page", () => {
     const status = screen.getByRole("status")
     const alert = screen.getByRole("alert")
     expect([status.textContent, alert.textContent]).toEqual(["", ""])
-    rerender(<TopicPage topic={topic} view={view({}, { state: "writing" })} outOfDate={false} />)
+    rerender(<TopicPage topic={topic} view={view({}, { state: "writing" })} outOfDate={false} {...NO_FLAGS} />)
     expect(screen.getByRole("status")).toBe(status)
     expect(status.textContent).toContain("Writing this page.")
-    rerender(<TopicPage topic={topic} view={view({}, { state: "failed", reason: "It broke." })} outOfDate={false} />)
+    rerender(
+      <TopicPage
+        topic={topic}
+        view={view({}, { state: "failed", reason: "It broke." })}
+        outOfDate={false}
+        {...NO_FLAGS}
+      />,
+    )
     expect(screen.getByRole("alert")).toBe(alert)
     expect([status.textContent, alert.textContent]).toEqual(["", "It broke."])
   })
@@ -219,7 +258,7 @@ describe("the check", () => {
     press("Mark as checked")
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
     const checked = view({ checked: { on: "18 December 2026", by: "Sam Lee" } })
-    rerender(<TopicPage topic={topic} view={checked} outOfDate={false} />)
+    rerender(<TopicPage topic={topic} view={checked} outOfDate={false} {...NO_FLAGS} />)
     expect(screen.getByText("Checked by Sam Lee on 18 December 2026")).toBeTruthy()
     expect(screen.queryByText("Not checked yet")).toBeNull()
     press("Undo")

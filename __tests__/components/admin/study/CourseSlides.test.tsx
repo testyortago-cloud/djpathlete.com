@@ -37,6 +37,7 @@ const page = (overview: OverviewView | null) => (
       report={null}
       reportChanges={[]}
       audio={null}
+      flags={{ overview: null, report: null, audio: null }}
       files={null}
       fileCount={3}
       filesNeedHim={false}

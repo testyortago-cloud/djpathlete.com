@@ -129,6 +129,36 @@ async function loadTitle(supabase: SupabaseClient, businessId: string, topicId: 
   return topic.title
 }
 
+/**
+ * What a finished page leaves on the list of gaps (migration 00315): the question it could not answer when its courses do
+ * not say when to refer on. One a topic, so a page made again never brings back one he has dismissed; one that is still
+ * open goes when the page does say it. None for a suggested topic he removed while its page was written: that only marks
+ * the topic, and nobody can open the page. The page is finished whatever happens here.
+ */
+async function noteReferGap(
+  supabase: SupabaseClient,
+  { businessId, topicId, title, refers }: { businessId: string; topicId: string; title: string; refers: boolean },
+): Promise<void> {
+  const topic = await supabase.from("study_topics").select("status").eq("business_id", businessId).eq("id", topicId)
+  if (topic.data?.[0]?.status === "dismissed") return
+  const gaps = supabase.from("study_questions")
+  const { error } = refers
+    ? await gaps.delete().eq("business_id", businessId).eq("topic_id", topicId).eq("gap_status", "open")
+    : await gaps.upsert(
+        {
+          business_id: businessId,
+          topic_id: topicId,
+          question: `${title}: when should I refer someone on?`,
+          covered: false,
+          answer: { lines: [], left_out: [], unread_files: 0 },
+          gap_status: "open",
+          times_asked: 0,
+        },
+        { onConflict: "topic_id", ignoreDuplicates: true },
+      )
+  if (error) console.error(`[study] the gap of topic ${topicId} could not be saved: ${error.message}`)
+}
+
 export function generateTopic(supabase: SupabaseClient, run: StudyRun, limitMs?: number): Promise<WriteUpOutcome> {
   const { businessId, outputId } = run
   const compose: Output<TopicContent, TopicDraft>["compose"] = async (its) => {
@@ -249,7 +279,9 @@ export function generateTopic(supabase: SupabaseClient, run: StudyRun, limitMs?:
     const content = finished(dropped)
     const counts = Object.entries(sections).map(([key, lines]) => `${key} ${lines.length}`)
     console.log(`[study] topic ${outputId}: ${passages.length} passages, ${counts.join(", ")}, left out ${dropped}`)
-    return content.covered ? { content, dropped } : null
+    if (!content.covered) return null
+    const gap = { businessId, topicId: subjectId, title, refers: sections.refer.length > 0 }
+    return { content, dropped, settled: async (saved) => (saved ? noteReferGap(supabase, gap) : undefined) }
   }
   return runOutput(supabase, run, { kind: "topic", failed: TOPIC_FAILED, compose }, limitMs)
 }

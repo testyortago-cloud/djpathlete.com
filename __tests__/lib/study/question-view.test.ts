@@ -108,7 +108,9 @@ it("a gap is shown with how often, its two days and how it stands", () => {
     created_at: "2026-12-17T10:00:00+00:00",
     last_asked_at: "2026-12-19T10:00:00+00:00",
     gap_status: "drafted" as const,
+    topic_id: null,
   }
+  expect(toGapView({ ...gap, topic_id: "t1" }).topicId).toBe("t1")
   expect(toGapView(gap)).toEqual({
     id: "g1",
     question: "How long?",
@@ -116,6 +118,7 @@ it("a gap is shown with how often, its two days and how it stands", () => {
     firstAsked: "17 Dec 2026",
     lastAsked: "19 Dec 2026",
     status: "drafted",
+    topicId: null,
   })
 })
 

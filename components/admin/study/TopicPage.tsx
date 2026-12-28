@@ -8,9 +8,11 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { ArrowLeft, Check, CircleCheck, TriangleAlert } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { WriteUpFlagsContext } from "@/components/admin/study/LineFlag"
 import { PointList, PointRow } from "@/components/admin/study/Points"
 import { STUDY_API, messageOf, refreshAfter, studyApi } from "@/components/admin/study/study-api"
 import { TAP, useRefreshWhile, WriteUpPanel } from "@/components/admin/study/WriteUpPanel"
+import type { WriteUpFlags } from "@/lib/db/study-line-flags"
 import type { CoursePoints, TopicBody, TopicPageView } from "@/lib/study/topic-page"
 import { cn } from "@/lib/utils"
 
@@ -21,12 +23,18 @@ export function TopicPage({
   topic,
   view,
   outOfDate,
+  flags,
+  referGap,
 }: {
   topic: { id: string; title: string; area: string; kept: boolean }
   /** Null when its page was never started. */
   view: TopicPageView | null
   /** The files have changed since the finished page was made. */
   outOfDate: boolean
+  /** The lines he flagged on it. */
+  flags: WriteUpFlags | null
+  /** When to refer on is on the list of gaps. */
+  referGap: boolean
 }) {
   const writing = view?.state === "writing"
   useRefreshWhile(writing)
@@ -82,7 +90,13 @@ export function TopicPage({
           writing="Writing this page. This takes a few minutes. You can leave this page."
         >
           {(page) =>
-            page.covered ? <Sections page={page} /> : <p className="text-base">None of your courses cover this yet.</p>
+            page.covered ? (
+              <WriteUpFlagsContext value={flags}>
+                <Sections page={page} referGap={referGap} />
+              </WriteUpFlagsContext>
+            ) : (
+              <p className="text-base">None of your courses cover this yet.</p>
+            )
           }
         </WriteUpPanel>
       </div>
@@ -176,7 +190,13 @@ function ByCourse({ points }: { points: CoursePoints[] }) {
   )
 }
 
-function Sections({ page: { courses, says, agree, differ, handsOn, refer } }: { page: TopicBody }) {
+function Sections({
+  page: { courses, says, agree, differ, handsOn, refer },
+  referGap,
+}: {
+  page: TopicBody
+  referGap: boolean
+}) {
   return (
     <>
       <Section title="What your courses say">
@@ -232,7 +252,17 @@ function Sections({ page: { courses, says, agree, differ, handsOn, refer } }: { 
             <PointList points={refer} />
           </div>
         ) : (
-          <p>Your courses don&apos;t say when to refer this on.</p>
+          <div>
+            <p>Your courses don&apos;t say when to refer this on.</p>
+            {referGap && (
+              <Link
+                href="/admin/study/gaps"
+                className="inline-flex min-h-11 items-center underline underline-offset-2 hover:text-primary md:mt-2 md:min-h-0"
+              >
+                It is on your list of gaps
+              </Link>
+            )}
+          </div>
         )}
       </section>
     </>

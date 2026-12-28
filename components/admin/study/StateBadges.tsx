@@ -42,5 +42,5 @@ export function TopicBadges({ topic: { kept, typed, page, outOfDate } }: { topic
 
 export const GapBadge = ({ gap }: { gap: GapView }) => <Badge {...GAP_STATES[gap.status]} />
 
-export const timesAskedLine = ({ timesAsked }: GapView) =>
-  timesAsked === 1 ? "Asked once" : `Asked ${timesAsked} times`
+export const timesAskedLine = ({ timesAsked, topicId }: GapView) =>
+  topicId ? "From a topic's page" : timesAsked === 1 ? "Asked once" : `Asked ${timesAsked} times`

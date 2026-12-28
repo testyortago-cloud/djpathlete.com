@@ -40,7 +40,7 @@ export function PrintReport({
         </p>
         <ReportBody
           modules={modules}
-          sources={(sources) => (
+          foot={({ sources }) => (
             <p className="text-[0.8em] text-neutral-600">{sources.map((s) => s.label).join(" · ")}</p>
           )}
         />

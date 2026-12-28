@@ -12,7 +12,13 @@ export function fakeDb(
   tables: Record<string, Row[]>,
   failOn?: (q: { table: string; op: string; payload?: Row }) => string | undefined,
 ) {
-  const queries: { table: string; op: string; payload?: Row; eq: Row }[] = []
+  const queries: {
+    table: string
+    op: string
+    payload?: Row
+    upsert?: { onConflict: string; ignoreDuplicates?: boolean }
+    eq: Row
+  }[] = []
   const searches: { name: string; p_course_ids: string[]; p_query: string }[] = []
   const client = {
     from(table: string) {
@@ -25,6 +31,13 @@ export function fakeDb(
       const b = {
         select: (_c: string, o?: { count?: string }) => ((counting = !!o?.count), b),
         update: (payload: Row) => ((q.op = "update"), (q.payload = payload), b),
+        delete: () => ((q.op = "delete"), b),
+        upsert: (payload: Row, o: { onConflict: string; ignoreDuplicates?: boolean }) => (
+          (q.op = "upsert"),
+          (q.payload = payload),
+          (q.upsert = o),
+          b
+        ),
         eq: (c: string, v: unknown) => ((q.eq[c] = v), tests.push((r) => r[c] === v), b),
         neq: (c: string, v: unknown) => (tests.push((r) => r[c] !== v), b),
         in: (c: string, v: unknown[]) => (tests.push((r) => v.includes(r[c])), b),
@@ -33,7 +46,16 @@ export function fakeDb(
         then: (res: (v: unknown) => unknown) => {
           const error = failOn?.(q)
           if (error) return Promise.resolve({ data: null, count: null, error: { message: error } }).then(res)
-          const hit = (tables[table] ?? []).filter((r) => tests.every((t) => t(r)))
+          const rows = (tables[table] ??= [])
+          if (q.op === "upsert") {
+            const { onConflict, ignoreDuplicates } = q.upsert!
+            const there = rows.find((r) => r[onConflict] === q.payload![onConflict])
+            if (!there) rows.push(structuredClone(q.payload!))
+            else if (!ignoreDuplicates) Object.assign(there, structuredClone(q.payload))
+            return Promise.resolve({ data: null, error: null }).then(res)
+          }
+          const hit = rows.filter((r) => tests.every((t) => t(r)))
+          if (q.op === "delete") tables[table] = rows.filter((r) => !hit.includes(r))
           // A copy, as the wire gives: later changes to the draft in memory must not reach a saved row.
           if (q.op === "update") for (const r of hit) Object.assign(r, structuredClone(q.payload))
           hit.sort((x, y) => {

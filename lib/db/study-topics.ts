@@ -142,7 +142,10 @@ export async function keepStudyTopic(businessId: string, id: string): Promise<St
   return topic?.status === "kept" ? topic : null
 }
 
-/** Deletes a typed topic, and marks a suggestion dismissed. Null when the topic is not in this business. */
+/**
+ * Deletes a typed topic, and marks a suggestion dismissed. The gap its page left (00315) goes too, as it leads to that
+ * page: with a typed one the database does that. Null when the topic is not in this business.
+ */
 export async function removeStudyTopic(businessId: string, id: string): Promise<StudyTopic | null> {
   const db = getClient()
   const topic = await getStudyTopic(businessId, id)
@@ -152,5 +155,9 @@ export async function removeStudyTopic(businessId: string, id: string): Promise<
     ? await db.from("study_topics").delete().eq("business_id", businessId).eq("id", id)
     : await db.from("study_topics").update({ status: "dismissed" }).eq("business_id", businessId).eq("id", id)
   if (error) fail("removeStudyTopic", error)
+  if (!typed) {
+    const gap = await db.from("study_questions").delete().eq("business_id", businessId).eq("topic_id", id)
+    if (gap.error) fail("removeStudyTopic", gap.error)
+  }
   return topic
 }

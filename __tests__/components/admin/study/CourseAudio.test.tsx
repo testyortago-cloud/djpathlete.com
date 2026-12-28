@@ -79,7 +79,7 @@ describe("CourseAudio", () => {
     show()
     const stays = el().closest(".sticky")!
     // What the keyboard goes to stops below them, and only while this tab is the open one.
-    expect(document.querySelector("style")!.textContent).toMatch(
+    expect(document.body.querySelector("style")!.textContent).toMatch(
       /:not\(\[hidden\]\) audio\) \{ scroll-padding-top: 12rem/,
     )
     expect(stays).not.toBeNull()

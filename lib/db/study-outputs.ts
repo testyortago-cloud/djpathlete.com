@@ -110,6 +110,21 @@ export async function getStudyTopicOutput(businessId: string, topicId: string): 
   return (data as StudyTopicOutput | null) ?? null
 }
 
+/** The finished write-up of any kind, null in it when there is none yet. Null when no such row is in this business. */
+export async function getStudyOutputContent(
+  businessId: string,
+  id: string,
+): Promise<{ content: WriteUpContents[WriteUpKind] | TopicContent | null } | null> {
+  const { data, error } = await getClient()
+    .from("study_outputs")
+    .select("content")
+    .eq("business_id", businessId)
+    .eq("id", id)
+    .maybeSingle()
+  if (error) fail("getStudyOutputContent", error)
+  return data as { content: WriteUpContents[WriteUpKind] | TopicContent | null } | null
+}
+
 /** Every topic's page of the business, in one read. */
 // ponytail: whole pages, to know what they cite. Some 10 KB each; store the cited ids beside them if there are hundreds.
 export async function listStudyTopicPages(businessId: string): Promise<StudyTopicPage[]> {

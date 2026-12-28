@@ -22,7 +22,11 @@ import { BIZ, error402, fakeDb, isCheck, reply, RUN, type Row } from "./study-wr
 
 const own = { business_id: BIZ }
 /** Courses c1, c2, … of one ready file and `passages` passages each. In the writer's list, course 1's come first. */
-function library(courses: number, { output = {}, passages = 2 }: { output?: Row; passages?: number } = {}) {
+function library(
+  courses: number,
+  { output = {}, passages = 2 }: { output?: Row; passages?: number } = {},
+  failOn?: Parameters<typeof fakeDb>[1],
+) {
   const ids = Array.from({ length: courses }, (_, i) => `c${i + 1}`)
   const row: Row = {
     ...own,
@@ -67,7 +71,7 @@ function library(courses: number, { output = {}, passages = 2 }: { output?: Row;
       })),
     ),
   }
-  return { ...fakeDb(tables), tables, row }
+  return { ...fakeDb(tables, failOn), tables, row }
 }
 
 type Line = { text: string; cites: string[] }
@@ -199,6 +203,88 @@ describe("a finished page", () => {
     const logged = JSON.stringify(vi.mocked(console.log).mock.calls)
     expect(logged).toContain("summary 2, agree 1, differ 0")
     for (const words of ["One says", "Both say", "Passage", "Serratus", "Course"]) expect(logged).not.toContain(words)
+  })
+})
+
+describe("a page that says nothing about when to refer on", () => {
+  const SAYS = { summary: [line("One says.", "P1")] }
+  const REFERS = { ...SAYS, refer: [line("Refer if numb.", "P2")] }
+  const make = async (first: Partial<typeof FIRST>, gaps: Row[] = [], failOn?: Parameters<typeof fakeDb>[1]) => {
+    const { client, tables, row, queries } = library(1, {}, failOn)
+    tables.study_questions = gaps
+    model({ first })
+    return { outcome: await generateTopic(client, RUN), gaps: () => tables.study_questions, row, queries }
+  }
+  const gap = (gap_status: string, over: Row = {}): Row => ({ ...own, id: "g1", topic_id: "t1", gap_status, ...over })
+
+  it("puts that question on the list of gaps, as asked by nobody", async () => {
+    const { outcome, gaps } = await make(SAYS)
+    expect(outcome).toBe("ready")
+    expect(gaps()).toEqual([
+      {
+        business_id: BIZ,
+        topic_id: "t1",
+        question: "Serratus anterior: when should I refer someone on?",
+        covered: false,
+        answer: { lines: [], left_out: [], unread_files: 0 },
+        gap_status: "open",
+        times_asked: 0,
+      },
+    ])
+  })
+
+  it.each(["open", "dismissed", "drafted"])("leaves one that is %s already as it is", async (status) => {
+    expect((await make(SAYS, [gap(status)])).gaps()).toEqual([gap(status)])
+  })
+
+  it("takes an open one off again when the page does say it, and only this topic's", async () => {
+    const others = [gap("open", { id: "g2", topic_id: "t2" }), gap("open", { id: "g3", topic_id: null })]
+    expect((await make(REFERS, [gap("open"), ...others])).gaps()).toEqual(others)
+    for (const status of ["dismissed", "drafted"]) {
+      expect((await make(REFERS, [gap(status)])).gaps()).toEqual([gap(status)])
+    }
+  })
+
+  it("adds none for a page that no course covers, for one that failed, or for one that was replaced", async () => {
+    const uncovered = await make({})
+    expect([uncovered.outcome, uncovered.gaps()]).toEqual(["ready", []])
+    const failed = await make({ summary: [line("Invented.", "P9")] })
+    expect([failed.outcome, failed.gaps()]).toEqual(["failed", []])
+
+    const { client, tables, row } = library(1)
+    tables.study_questions = []
+    model({ first: SAYS, before: (step) => void (step === "check" && (row.run_token = "run-2")) })
+    expect(await generateTopic(client, RUN)).toBe("skipped")
+    expect(tables.study_questions).toEqual([])
+  })
+
+  it("adds none for a page that was replaced at its very last save", async () => {
+    const t = library(1, {}, (q) => {
+      if (q.payload?.status === "ready") t.row.run_token = "run-2"
+      return undefined
+    })
+    t.tables.study_questions = []
+    model({ first: SAYS })
+    expect(await generateTopic(t.client, RUN)).toBe("skipped")
+    expect(t.tables.study_questions).toEqual([])
+  })
+
+  // Removing a suggested topic only marks it (removeStudyTopic): its page is still written, but nobody can open it.
+  it("adds none for a suggested topic that he removed in the meantime", async () => {
+    const { client, tables } = library(1)
+    tables.study_questions = []
+    model({ first: SAYS, before: (step) => void (step === "check" && (tables.study_topics[0].status = "dismissed")) })
+    expect(await generateTopic(client, RUN)).toBe("ready")
+    expect(tables.study_questions).toEqual([])
+  })
+
+  it("stays finished when the list of gaps cannot be written, and says so in the log without the topic", async () => {
+    const { outcome, row } = await make(SAYS, [], (q) => (q.table === "study_questions" ? "no table" : undefined))
+    expect(outcome).toBe("ready")
+    expect(row).toMatchObject({ status: "ready", error: null })
+    const logged = JSON.stringify(vi.mocked(console.error).mock.calls)
+    expect(logged).toContain("no table")
+    expect(logged).not.toContain("Serratus")
   })
 })
 
@@ -452,7 +538,13 @@ describe("nothing to write", () => {
     const { client, row } = library(2)
     const { steps } = model()
     expect(await generateTopic(client, RUN)).toBe("ready")
-    expect(content(row)).toMatchObject({ title: "Serratus anterior", covered: false, dropped: 0, courses: [], sections: empty })
+    expect(content(row)).toMatchObject({
+      title: "Serratus anterior",
+      covered: false,
+      dropped: 0,
+      courses: [],
+      sections: empty,
+    })
     expect(row).toMatchObject({ status: "ready", draft: null, error: null })
     expect(steps()).toEqual(["first"])
   })

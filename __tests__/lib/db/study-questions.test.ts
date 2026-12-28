@@ -25,6 +25,7 @@ import {
   countOpenStudyGaps,
   deleteStudyQuestion,
   getStudyGapQuestion,
+  hasStudyTopicGap,
   listStudyGaps,
   listStudyQuestions,
   markStudyGapDrafted,
@@ -78,6 +79,8 @@ it("lists the last 20 of its business, the last asked first, and never reads the
   expectAllScoped(queries, BIZ)
   expect(hasOp(queries[0], "order", "last_asked_at", { ascending: false })).toBe(true)
   expect(hasOp(queries[0], "limit", 20)).toBe(true)
+  // Nobody asked the one that a topic's page left.
+  expect(hasOp(queries[0], "is", "topic_id", null)).toBe(true)
   expect(String(firstArg(queries[0], "select")).split(", ").sort()).toEqual([
     "answer",
     "body_areas",
@@ -108,7 +111,20 @@ it("lists the gaps of its business in any status, the most asked first, with onl
     "last_asked_at",
     "question",
     "times_asked",
+    "topic_id",
   ])
+})
+
+it.each([
+  [{ id: "g1" }, true],
+  [null, false],
+])("says whether a topic's page has a gap on the list of its business, not a dismissed one", async (data, there) => {
+  reply = { data, error: null }
+  expect(await hasStudyTopicGap(BIZ, "t1")).toBe(there)
+  expect(queries.map((q) => q.table)).toEqual(["study_questions"])
+  expectAllScoped(queries, BIZ)
+  expect(hasOp(queries[0], "eq", "topic_id", "t1")).toBe(true)
+  expect(hasOp(queries[0], "in", "gap_status", ["open", "drafted"])).toBe(true)
 })
 
 it("lists every gap past the 1000 rows of one answer, each page of its business", async () => {
@@ -184,6 +200,7 @@ it("throws when one fails", async () => {
   await expect(countOpenStudyGaps(BIZ)).rejects.toThrow("countOpenStudyGaps failed (23514): nope")
   await expect(setStudyGapStatus(BIZ, "g1", "open")).rejects.toThrow("setStudyGapStatus failed (23514): nope")
   await expect(getStudyGapQuestion(BIZ, "g1")).rejects.toThrow("getStudyGapQuestion failed (23514): nope")
+  await expect(hasStudyTopicGap(BIZ, "t1")).rejects.toThrow("hasStudyTopicGap failed (23514): nope")
   await expect(markStudyGapDrafted(BIZ, "g1")).rejects.toThrow("markStudyGapDrafted failed (23514): nope")
 })
 

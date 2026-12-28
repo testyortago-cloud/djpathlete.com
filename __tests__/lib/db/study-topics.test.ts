@@ -160,13 +160,16 @@ describe("keep and remove", () => {
     respond = () => ({ data: row({ status, course_ids: ["gone"] }), error: null })
     expect(await removeStudyTopic(BIZ, ID)).toMatchObject({ id: ID })
     expect(firstArg(did("update")[0], "update")).toEqual({ status: "dismissed" })
-    expect(did("delete")).toHaveLength(0)
+    // Only the gap its page left goes: the page it leads to is a 404 from now on.
+    expect(did("delete").map((q) => q.table)).toEqual(["study_questions"])
+    expect(hasOp(did("delete")[0], "eq", "topic_id", ID)).toBe(true)
     expectAllScoped(rec.queries, BIZ)
   })
 
-  it("deletes a typed topic", async () => {
+  it("deletes a typed topic, and the database its gap with it", async () => {
     respond = () => ({ data: row({}), error: null })
     await removeStudyTopic(BIZ, ID)
+    expect(did("delete").map((q) => q.table)).toEqual(["study_topics"])
     expect(hasOp(did("delete")[0], "eq", "id", ID)).toBe(true)
     expect(did("update")).toHaveLength(0)
     expectAllScoped(rec.queries, BIZ)

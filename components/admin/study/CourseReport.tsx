@@ -2,8 +2,8 @@
 import Link from "next/link"
 import { Printer } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { LineFoot } from "@/components/admin/study/LineFlag"
 import { ReportBody } from "@/components/admin/study/ReportBody"
-import { SourceLinks } from "@/components/admin/study/SourceLinks"
 import { TAP } from "@/components/admin/study/WriteUpPanel"
 import type { ReportModuleView } from "@/lib/study/report-view"
 
@@ -36,7 +36,7 @@ export function CourseReport({ courseId, modules }: { courseId: string; modules:
         </Button>
       </div>
       <div className="max-w-3xl text-base leading-relaxed">
-        <ReportBody modules={modules} anchor={anchor} sources={(sources) => <SourceLinks sources={sources} />} />
+        <ReportBody modules={modules} anchor={anchor} foot={(line) => <LineFoot line={line} />} />
       </div>
     </>
   )

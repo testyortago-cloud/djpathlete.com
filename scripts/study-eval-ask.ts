@@ -127,6 +127,7 @@ async function storedRow(businessId: string, since: string | null) {
     .from("study_questions")
     .select("id, question, times_asked, created_at, last_asked_at, answer")
     .eq("business_id", businessId)
+    .is("topic_id", null)
     .order("last_asked_at", { ascending: false })
     .limit(1)
   if (since) query = query.gt("last_asked_at", since)

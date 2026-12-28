@@ -766,6 +766,8 @@ export const AUDIT_ACTIONS = [
   { slug: "study.topic_page_started", category: "admin_write", description: "Study topic page started" },
   { slug: "study.topic_page_checked", category: "admin_write", description: "Study topic page marked as checked" },
   { slug: "study.topic_page_unchecked", category: "admin_write", description: "Study topic page check undone" },
+  { slug: "study.line_flagged", category: "admin_write", description: "Study line flagged as reading wrong" },
+  { slug: "study.line_unflagged", category: "admin_write", description: "Study line flag taken off" },
   { slug: "study.area_added", category: "admin_write", description: "Study body area added" },
   { slug: "study.area_deleted", category: "admin_write", description: "Study body area deleted" },
   { slug: "study.courses_arranged", category: "admin_write", description: "Study courses put in folders" },

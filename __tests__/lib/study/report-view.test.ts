@@ -2,10 +2,10 @@
 import { describe, it, expect } from "vitest"
 import type { StudyOutput, StudySource } from "@/lib/db/study-outputs"
 import { overviewChanges } from "@/lib/study/overview-changes"
-import { groupPassages } from "@/lib/study/overview-plan"
+import { groupPassages, type OverviewContent } from "@/lib/study/overview-plan"
 import { citedIds } from "@/lib/study/overview-view"
 import type { ReportContent } from "@/lib/study/report-plan"
-import { toParagraphs, toReportView } from "@/lib/study/report-view"
+import { shownLines, toParagraphs, toReportView } from "@/lib/study/report-view"
 
 const line = (text: string, ...cites: string[]) => ({ text, cites })
 
@@ -119,4 +119,41 @@ it("a file deleted or moved since it was made shows as a change, as for the over
   expect(changes([file("f1", "m1"), file("f2", "m1"), file("f3", "m2")])).toEqual([])
   expect(changes([file("f1", "m1"), file("f3", "m2")])).toEqual(["changed Neck"])
   expect(changes([file("f1", "m1"), file("f2", null), file("f3", "m2")])).toEqual(["changed Neck", "new Other files"])
+})
+
+// What a flag is checked against: it must be the words on the page, whatever kind of write-up it is.
+describe("shownLines", () => {
+  it("of a report are the paragraphs and lines of its page", () => {
+    const view = toReportView(output, new Map())
+    const onPage = view.finished!.modules.flatMap((m) => m.chapters.flatMap((c) => c.sections.flatMap((s) => s.lines)))
+    expect(shownLines(content)).toEqual(onPage.map((l) => l.text))
+    expect(shownLines(content)).toEqual(["A. B.", "T.", "U.", "C."])
+  })
+
+  it("of an overview, an audio and a topic's page are every line, and of nothing none", () => {
+    const section = (key: string, ...lines: string[]) => ({ key, lines: lines.map((l) => line(l, "p1")) })
+    const part = (...sections: ReturnType<typeof section>[]) => ({ sections, dropped: 0, title: "", source_hash: "" })
+    expect(
+      shownLines({
+        modules: [{ ...part(section("key_ideas", "A.", "B.")), module_id: "m1" }],
+        course: part(section("rules_of_thumb", "C.")),
+        unread_files: 0,
+      } as unknown as OverviewContent),
+    ).toEqual(["A.", "B.", "C."])
+    expect(
+      shownLines({ audio_path: "a.mp3", chapters: [{ title: "T", lines: [line("Said."), line("Twice.")] }] } as never),
+    ).toEqual(["Said.", "Twice."])
+    const topic = {
+      covered: true,
+      sections: {
+        summary: [line("S.")],
+        agree: [line("Both.")],
+        differ: [{ about: "x", sides: [line("One."), line("Other.")] }],
+        hands_on: [line("H.")],
+        refer: [line("R.")],
+      },
+    }
+    expect(shownLines(topic as never).sort()).toEqual(["Both.", "H.", "One.", "Other.", "R.", "S."])
+    expect(shownLines(null)).toEqual([])
+  })
 })

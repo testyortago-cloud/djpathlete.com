@@ -190,6 +190,7 @@ describe("the list of gaps (dev clone)", () => {
       "last_asked_at",
       "question",
       "times_asked",
+      "topic_id",
     ])
     expect(await countOpenStudyGaps(BIZ_A)).toBe(openBefore + 2)
   })

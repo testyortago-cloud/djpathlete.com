@@ -1,20 +1,20 @@
 // components/admin/study/ReportBody.tsx — a report's words, the same on the Report tab and on paper: modules, their
-// chapters, then the text. Only how sources look is up to the page. On paper no heading is split or left alone at the foot
-// of a page, and no paragraph's sources go over to the next one.
+// chapters, then the text. Only what is under each line, its sources, is up to the page. On paper no heading is split or
+// left alone at the foot of a page, and no paragraph's sources go over to the next one.
 import type { ReactNode } from "react"
 import { HEADINGS } from "@/components/admin/study/write-up-words"
-import type { OverviewSource } from "@/lib/study/overview-view"
+import type { OverviewSectionView } from "@/lib/study/overview-view"
 import type { ReportModuleView } from "@/lib/study/report-view"
 
 export function ReportBody({
   modules,
   anchor,
-  sources,
+  foot,
 }: {
   modules: ReportModuleView[]
   /** The id a link to a module goes to. */
   anchor?: (id: string) => string
-  sources: (sources: OverviewSource[]) => ReactNode
+  foot: (line: OverviewSectionView["lines"][number]) => ReactNode
 }) {
   return modules.map((m) => (
     <section key={m.id} className="mt-8 border-t border-border pt-6 wrap-anywhere first:mt-0">
@@ -40,7 +40,7 @@ export function ReportBody({
                 <div className="mt-2 space-y-4">
                   {s.lines.map((paragraph, n) => (
                     <Cited key={n} text={paragraph.text}>
-                      {sources(paragraph.sources)}
+                      {foot(paragraph)}
                     </Cited>
                   ))}
                 </div>
@@ -48,7 +48,7 @@ export function ReportBody({
                 <ul className="mt-2 list-disc space-y-3 pl-5">
                   {s.lines.map((line, n) => (
                     <li key={n}>
-                      <Cited text={line.text}>{sources(line.sources)}</Cited>
+                      <Cited text={line.text}>{foot(line)}</Cited>
                     </li>
                   ))}
                 </ul>

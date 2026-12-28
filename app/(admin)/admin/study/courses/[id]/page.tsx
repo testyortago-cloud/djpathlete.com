@@ -10,6 +10,7 @@ import { listStudyFiles } from "@/lib/db/study-files"
 import { listStudyAreas } from "@/lib/db/study-areas"
 import { listStudyPassageAreas, listStudyPassageIds } from "@/lib/db/study-chunks"
 import { getStudyOutput, listTopicIdsFromCourse, resolveStudySources } from "@/lib/db/study-outputs"
+import { getStudyLineFlags } from "@/lib/db/study-line-flags"
 import { listStudyTopics } from "@/lib/db/study-topics"
 import { CourseHeader } from "@/components/admin/study/CourseHeader"
 import { CourseOverview } from "@/components/admin/study/CourseOverview"
@@ -57,10 +58,13 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
   const writing = [output, reportOutput, audioOutput].some((o) => o?.status === "queued" || o?.status === "generating")
   const made = writing ? null : output?.content
   const madeReport = writing ? null : reportOutput?.content
-  const [sources, reportSources, audioSources, passages] = await Promise.all([
+  const [sources, reportSources, audioSources, flags, reportFlags, audioFlags, passages] = await Promise.all([
     resolveStudySources(businessId, citedIds(output?.content ?? null)),
     resolveStudySources(businessId, citedIds(reportOutput?.content ?? null)),
     resolveStudySources(businessId, citedIds(audioOutput?.content ?? null)),
+    getStudyLineFlags(businessId, output?.id),
+    getStudyLineFlags(businessId, reportOutput?.id),
+    getStudyLineFlags(businessId, audioOutput?.id),
     made || madeReport ? listStudyPassageIds(createServiceRoleClient(), businessId, id) : [],
   ])
   const now = groupPassages({ modules, lessons, files }, passages)
@@ -87,6 +91,7 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
         report={reportOutput && toReportView(reportOutput, reportSources)}
         reportChanges={madeReport ? overviewChanges(madeReport.modules, now, modules) : []}
         audio={audioOutput && toAudioView(audioOutput, audioSources, reportOutput)}
+        flags={{ overview: flags, report: reportFlags, audio: audioFlags }}
         fileCount={files.length}
         filesNeedHim={fileViews.some(fileNeedsHim)}
         files={

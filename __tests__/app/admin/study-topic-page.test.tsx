@@ -25,7 +25,8 @@ vi.mock("@/lib/db/study-outputs", () => ({
   listStudyTopicPages: vi.fn(),
   resolveStudySources: vi.fn(),
 }))
-vi.mock("@/lib/db/study-questions", () => ({ countOpenStudyGaps: async () => 0 }))
+vi.mock("@/lib/db/study-questions", () => ({ countOpenStudyGaps: async () => 0, hasStudyTopicGap: vi.fn() }))
+vi.mock("@/lib/db/study-line-flags", () => ({ getStudyLineFlags: vi.fn() }))
 vi.mock("@/lib/db/users", () => ({ getUserById: vi.fn() }))
 
 import { requirePermission } from "@/lib/permissions/guard"
@@ -33,6 +34,8 @@ import { resolveAdminTenant } from "@/lib/tenancy/resolve"
 import { listStudyPassageAreas } from "@/lib/db/study-chunks"
 import { listStudyCourses } from "@/lib/db/study-courses"
 import { listStudyFileSummaries } from "@/lib/db/study-files"
+import { getStudyLineFlags } from "@/lib/db/study-line-flags"
+import { hasStudyTopicGap } from "@/lib/db/study-questions"
 import { getStudyTopicOutput, listStudyTopicPages, resolveStudySources } from "@/lib/db/study-outputs"
 import { getStudyTopic, listStudyTopics } from "@/lib/db/study-topics"
 import { getUserById } from "@/lib/db/users"
@@ -42,6 +45,7 @@ import Page from "@/app/(admin)/admin/study/topics/[id]/page"
 const BIZ = "22222222-2222-2222-2222-222222222222"
 const TOPIC = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
 const row = {
+  id: "out-1",
   status: "ready",
   error: null,
   generated_at: "2026-12-18T10:05:00+00:00",
@@ -74,6 +78,8 @@ beforeEach(() => {
     biz === BIZ && id === TOPIC ? { id, title: "Serratus", body_area: "shoulder", status: "kept" } : null,
   )
   answer(getStudyTopicOutput, row)
+  answer(getStudyLineFlags, { outputId: "out-1", lines: {} })
+  answer(hasStudyTopicGap, false)
   answer(listStudyCourses, [{ id: "c1", title: "Shoulder" }])
   answer(resolveStudySources, new Map())
   answer(listStudyPassageAreas, [{ id: "p1", file_id: "f1", body_areas: [] }])
@@ -98,11 +104,21 @@ describe("the topic page", () => {
     expect(getStudyTopicOutput).not.toHaveBeenCalled()
   })
 
+  it("shows what he flagged on it, and that when to refer on is a gap", async () => {
+    answer(getStudyLineFlags, { outputId: "out-1", lines: { "A point.": "Not so." } })
+    answer(hasStudyTopicGap, true)
+    const html = await show()
+    for (const words of ["Flagged as wrong", "Not so.", "It is on your list of gaps"]) expect(html).toContain(words)
+  })
+
   it("shows the page, every read for this business", async () => {
     const html = await show()
     for (const words of ["Serratus</h1>", "Shoulder", "A point.", "Not checked yet"]) expect(html).toContain(words)
     expect(html).not.toContain(NOTICE)
+    expect(html).not.toContain("on your list of gaps")
     expect(getStudyTopicOutput).toHaveBeenCalledWith(BIZ, TOPIC)
+    expect(getStudyLineFlags).toHaveBeenCalledWith(BIZ, "out-1")
+    expect(hasStudyTopicGap).toHaveBeenCalledWith(BIZ, TOPIC)
     expect(listStudyCourses).toHaveBeenCalledWith(BIZ)
     expect(resolveStudySources).toHaveBeenCalledWith(BIZ, ["p1"])
     expect(listStudyPassageAreas).toHaveBeenCalledWith(expect.anything(), BIZ)

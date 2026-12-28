@@ -2,7 +2,7 @@
 // The course page hands the areas of its own passages to the body-area buttons, and goes to the module a link names. The
 // rest of the page has its own tests.
 import { it, expect, vi, beforeEach } from "vitest"
-import { render } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 const BIZ = "22222222-2222-2222-2222-222222222222"
@@ -46,8 +46,12 @@ vi.mock("@/lib/db/study-chunks", () => ({
   listStudyPassageIds: async () => [],
   listStudyPassageAreas: (...a: unknown[]) => passageAreas(...a),
 }))
+/** What has been written of the course, by kind. */
+let outputs: Record<string, unknown> = {}
+const lineFlags = vi.fn()
+vi.mock("@/lib/db/study-line-flags", () => ({ getStudyLineFlags: (...a: unknown[]) => lineFlags(...a) }))
 vi.mock("@/lib/db/study-outputs", () => ({
-  getStudyOutput: async () => null,
+  getStudyOutput: async (_biz: string, _course: string, kind: string) => outputs[kind] ?? null,
   listTopicIdsFromCourse: async () => [],
   resolveStudySources: async () => new Map(),
 }))
@@ -60,6 +64,8 @@ const passages = (n: number, ...body_areas: string[]) => Array(n).fill({ id: "p"
 
 beforeEach(() => {
   vi.resetAllMocks()
+  outputs = {}
+  sessionStorage.clear()
   listFiles.mockResolvedValue([])
 })
 
@@ -151,4 +157,47 @@ it("offers Read files only for files it would send: never for one that could not
   expect(await show()).not.toContain("Read files")
   listFiles.mockResolvedValue([file("scan", "unreadable"), file("new", "uploaded")])
   expect(await show()).toContain("Read files")
+})
+
+it("shows on each tab what he flagged in that write-up, read for this business", async () => {
+  passageAreas.mockResolvedValue([])
+  const made = "2026-12-18T10:00:00Z"
+  const same = { status: "ready", error: null, course_id: COURSE, generated_at: made, updated_at: made }
+  const sections = [{ key: "rules_of_thumb", lines: [{ text: "A line.", cites: [] }] }]
+  const module = { module_id: null, title: "Other files", source_hash: "h", dropped: 0 }
+  const chapter = { title: "Neck", file_ids: [], source_hash: "h", dropped: 0, sections }
+  outputs = {
+    overview: { ...same, id: "o-1", content: { modules: [{ ...module, sections }], course: null, unread_files: 0 } },
+    report: { ...same, id: "r-1", content: { modules: [{ ...module, chapters: [chapter] }], unread_files: 0 } },
+    audio: {
+      ...same,
+      id: "a-1",
+      content: {
+        audio_path: "a.mp3",
+        seconds: 9,
+        report_generated_at: made,
+        chapters: [
+          {
+            title: "Neck",
+            start_seconds: 0,
+            lines: [{ text: "Neck.", cites: [], heading: true }, sections[0].lines[0]],
+          },
+        ],
+      },
+    },
+  }
+  lineFlags.mockImplementation(async (biz, id) => ({
+    outputId: id,
+    lines: biz === BIZ ? { "A line.": `Note of ${id}` } : {},
+  }))
+  render(await Page({ params: Promise.resolve({ id: COURSE }) }))
+  for (const [tab, id] of [
+    ["Overview", "o-1"],
+    ["Report", "r-1"],
+    ["Listen", "a-1"],
+  ]) {
+    fireEvent.mouseDown(screen.getByRole("tab", { name: tab }), { button: 0 })
+    expect(screen.getByRole("tabpanel").textContent).toContain(`Your note: Note of ${id}`)
+  }
+  cleanup()
 })

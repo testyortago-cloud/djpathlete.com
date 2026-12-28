@@ -45,6 +45,7 @@ const BASE = {
   courseId: "c1",
   courseTitle: "Shoulder rehab",
   audio: null,
+  flags: { overview: null, report: null, audio: null },
   files: null,
   fileCount: 3,
   filesNeedHim: false,
@@ -756,6 +757,57 @@ describe("the Listen tab", () => {
     rerender(page(audio({}, true)))
     expect(screen.getByText(NOTICE)).toBeTruthy()
     expect(screen.getAllByRole("button", { name: "Make again" })).toHaveLength(1)
+  })
+
+  it("a line can be flagged on each of the three, as a line of that one, and a heading cannot", async () => {
+    const calls = stubFetch(COST, new Response(null, { status: 204 }))
+    const said = audio()
+    said.finished!.chapters[0].lines.push(
+      { text: "Tuck.", heading: true, sources: [] },
+      { ...line("Said."), heading: false },
+    )
+    const written = {
+      ...report,
+      finished: {
+        modules: [
+          { id: "m1", title: "M", chapters: [{ title: "C", sections: [{ key: "teaching", lines: [line("Read.")] }] }] },
+        ],
+      },
+    } as unknown as ReportView
+    const flags = Object.fromEntries(
+      ["overview", "report", "audio"].map((k) => [k, { outputId: `${k}-id`, lines: {} }]),
+    ) as Parameters<typeof CourseOverview>[0]["flags"]
+    render(
+      <CourseOverview
+        {...BASE}
+        flags={flags}
+        audio={said}
+        overview={view()}
+        changes={[]}
+        report={written}
+        reportChanges={[]}
+      />,
+    )
+    const names = () =>
+      within(screen.getByRole("tabpanel"))
+        .queryAllByRole("button", { name: /^This reads wrong/ })
+        .map((b) => b.getAttribute("aria-label"))
+    for (const [tab, lines] of [
+      ["Overview", ["Course point.", "Module point.", "Old point.", "A rule."]],
+      ["Report", ["Read."]],
+      ["Listen", ["Said."]],
+      ["Slides", []],
+    ] as const) {
+      open(tab)
+      expect(names()).toEqual(lines.map((l) => `This reads wrong: ${l}`))
+      if (!lines.length) continue
+      press(`This reads wrong: ${lines[0]}`)
+      press("Flag this line")
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    }
+    expect(calls.map((c) => [c.method, c.url])).toEqual(
+      ["overview", "report", "audio"].map((k) => ["PUT", `/api/admin/study/outputs/${k}-id/flags`]),
+    )
   })
 
   it("the same player stays, out of sight, while another tab is open", () => {

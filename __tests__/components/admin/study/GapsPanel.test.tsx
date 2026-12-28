@@ -31,6 +31,7 @@ const gap = (id: string, status: GapView["status"], timesAsked = 1): GapView => 
   firstAsked: "17 Dec 2026",
   lastAsked: "19 Dec 2026",
   status,
+  topicId: null,
 })
 const OPEN = gap("a", "open", 3)
 const DRAFTED = gap("b", "drafted")
@@ -79,6 +80,18 @@ describe("the list", () => {
     expect(questions()).toEqual(["Question a?", "Question b?"])
   })
 
+  it("one that a topic's page left leads to that page, and says nothing about asking", () => {
+    show([OPEN, { ...DRAFTED, topicId: "t1", timesAsked: 0 }])
+    expect(row("b").getByRole("link", { name: "From a topic's page" }).getAttribute("href")).toBe(
+      "/admin/study/topics/t1",
+    )
+    expect(row("b").getByText("17 Dec 2026")).toBeTruthy()
+    expect(row("b").getAllByText("–")).toHaveLength(3)
+    expect(row("b").queryByText(/asked/i)).toBeNull()
+    expect(row("a").queryByRole("link")).toBeNull()
+    expect(row("a").getByText("Asked 3 times")).toBeTruthy()
+  })
+
   // A switch, not a dropdown: both lists, and how many are in each, can be seen without opening anything.
   it("shows both lists side by side, the open one solid, with how many are in each", () => {
     show([OPEN, DRAFTED, DISMISSED])
@@ -112,25 +125,16 @@ describe("the list", () => {
     // The first cell has it all for a narrow screen, where the four after it are hidden.
     const narrow = "First asked 17 Dec 2026Last asked 19 Dec 2026"
     const days = ["17 Dec 2026", "19 Dec 2026"]
-    expect(cells("a")).toEqual([
-      `Question a?Asked 3 times${narrow}`,
-      "3",
-      ...days,
-      "Draft a post Dismiss",
-    ])
-    expect(cells("b")).toEqual([
-      `Question b?Post startedAsked once${narrow}`,
-      "1",
-      ...days,
-      "Draft a post Dismiss",
-    ])
+    expect(cells("a")).toEqual([`Question a?Asked 3 times${narrow}`, "3", ...days, "Draft a post Dismiss"])
+    expect(cells("b")).toEqual([`Question b?Post startedAsked once${narrow}`, "1", ...days, "Draft a post Dismiss"])
     choose("Dismissed")
     expect(cells("c")).toEqual([`Question c?Asked once${narrow}`, "1", ...days, "Put back Delete"])
   })
 })
 
 describe("with nothing to show", () => {
-  const ASK = "Nothing here yet. When you ask something your courses don't cover, it is added to this list."
+  const ASK =
+    "Nothing here yet. When you ask something your courses don't cover, it is added to this list. So is a topic whose page can't say when to refer someone on."
 
   it("and nothing ever, says how a question comes here, with the way to ask one", () => {
     show([])
@@ -603,10 +607,19 @@ describe("Delete", () => {
     choose("Dismissed")
     fireEvent.click(row("c").getByRole("button", { name: "Delete Question c?" }))
     const dialog = await screen.findByRole("alertdialog")
-    expect(dialog.textContent).toContain("This deletes “Question c?” and its answer, from Ask too. This can't be undone.")
+    expect(dialog.textContent).toContain(
+      "This deletes “Question c?” and its answer, from Ask too. This can't be undone.",
+    )
     expect(calls).toEqual([])
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }))
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
     expect(calls).toEqual(["DELETE /api/admin/study/questions/c"])
+  })
+
+  it("is not on one that a topic's page left: without it, that page made again would put the question back", () => {
+    show([{ ...DISMISSED, topicId: "t1", timesAsked: 0 }])
+    choose("Dismissed")
+    expect(row("c").getByRole("button", { name: "Put back Question c?" })).toBeTruthy()
+    expect(row("c").queryByRole("button", { name: /^Delete/ })).toBeNull()
   })
 })

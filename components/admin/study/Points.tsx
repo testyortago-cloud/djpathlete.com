@@ -14,7 +14,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { SourceLinks } from "@/components/admin/study/SourceLinks"
+import { LineFoot } from "@/components/admin/study/LineFlag"
 import { TAP } from "@/components/admin/study/WriteUpPanel"
 import type { OverviewSectionView } from "@/lib/study/overview-view"
 import { cn } from "@/lib/utils"
@@ -101,7 +101,7 @@ function PointWords({ point }: { point: Point }) {
           ))}
         </ul>
       )}
-      <SourceLinks sources={point.sources} />
+      <LineFoot line={point} />
     </div>
   )
 }

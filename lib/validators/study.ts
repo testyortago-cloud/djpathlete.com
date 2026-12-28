@@ -137,6 +137,19 @@ export const studyTopicCheckSchema = z.object({
   generated_at: z.iso.datetime({ offset: true, error: "Refresh the page and try again." }),
 })
 
+export const FLAG_NOTE_MAX = 500
+/** A line of a write-up exactly as it is shown, and what is wrong with it. */
+export const studyLineFlagSchema = z.object({
+  line: z.string().min(1),
+  note: z
+    .string()
+    .trim()
+    .max(FLAG_NOTE_MAX, `Keep the note to ${FLAG_NOTE_MAX} characters or fewer.`)
+    .optional()
+    .transform((note) => note || null),
+})
+export type StudyLineFlagInput = z.infer<typeof studyLineFlagSchema>
+
 /** The only change a topic can be given. Removing one is a DELETE. */
 export const studyTopicKeepSchema = z.object({ status: z.literal("kept") })
 

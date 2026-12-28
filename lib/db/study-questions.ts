@@ -1,4 +1,5 @@
-// lib/db/study-questions.ts — questions asked of the courses, with their answers, and the gaps they show (migration 00311).
+// lib/db/study-questions.ts — questions asked of the courses, with their answers, and the gaps they show (migration 00311),
+// and the gaps that a topic's page left (00315), which functions/src/study/generate-topic.ts writes.
 // Tenant-scoped like study-courses.ts.
 import { createServiceRoleClient } from "@/lib/supabase"
 import type { StudyBodyArea } from "@/lib/study/body-areas"
@@ -41,6 +42,9 @@ export interface StoredQuestion extends Pick<AskedQuestion, "question" | "body_a
 export interface StudyGap {
   id: string
   question: string
+  /** The topic whose page could not answer it. Null for one that was asked. */
+  topic_id: string | null
+  /** 0 for one that a topic's page left. */
   times_asked: number
   created_at: string
   last_asked_at: string
@@ -93,6 +97,7 @@ export async function listStudyQuestions(businessId: string): Promise<StoredQues
     .from("study_questions")
     .select("id, question, body_areas, course_ids, answer, times_asked, last_asked_at, gap_status")
     .eq("business_id", businessId)
+    .is("topic_id", null)
     .order("last_asked_at", { ascending: false })
     .limit(20)
   if (error) fail("listStudyQuestions", error)
@@ -107,7 +112,7 @@ export async function listStudyGaps(businessId: string): Promise<StudyGap[]> {
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await getClient()
       .from("study_questions")
-      .select("id, question, times_asked, created_at, last_asked_at, gap_status")
+      .select("id, question, topic_id, times_asked, created_at, last_asked_at, gap_status")
       .eq("business_id", businessId)
       .not("gap_status", "is", null)
       .order("times_asked", { ascending: false })
@@ -165,6 +170,19 @@ export async function getStudyGapQuestion(businessId: string, id: string): Promi
     .maybeSingle()
   if (error) fail("getStudyGapQuestion", error)
   return (data as { question: string } | null)?.question ?? null
+}
+
+/** Whether a topic's page has left a gap that is on the list. */
+export async function hasStudyTopicGap(businessId: string, topicId: string): Promise<boolean> {
+  const { data, error } = await getClient()
+    .from("study_questions")
+    .select("id")
+    .eq("business_id", businessId)
+    .eq("topic_id", topicId)
+    .in("gap_status", ON_THE_LIST)
+    .maybeSingle()
+  if (error) fail("hasStudyTopicGap", error)
+  return data !== null
 }
 
 /** A post has been started from this gap. One that was dismissed in the meantime stays dismissed. */
