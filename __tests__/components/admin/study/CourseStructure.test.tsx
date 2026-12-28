@@ -763,7 +763,7 @@ describe("Reading files", () => {
       fireEvent.click(screen.getByRole("button", { name: "Paste the transcript: Talk a" }))
       const dialog = await screen.findByRole("dialog")
       expect(dialog.textContent).toContain(
-        "Open the Loom, click Transcript, select all the text and copy it here. Keep the times.",
+        "Open the Loom, click Transcript, then click Copy. Paste it here and keep the times. If Copy is grey, log in to Loom first.",
       )
       const save = within(dialog).getByRole("button", { name: "Save and read" })
       expect((save as HTMLButtonElement).disabled).toBe(true)

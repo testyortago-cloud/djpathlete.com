@@ -68,7 +68,8 @@ export function PasteTranscript({
           <DialogHeader className="pr-8">
             <DialogTitle className="break-words">{`Paste the transcript of: ${name}`}</DialogTitle>
             <DialogDescription>
-              Open the Loom, click Transcript, select all the text and copy it here. Keep the times.
+              Open the Loom, click Transcript, then click Copy. Paste it here and keep the times. If Copy is grey, log
+              in to Loom first.
             </DialogDescription>
             {sourceUrl && (
               <a
