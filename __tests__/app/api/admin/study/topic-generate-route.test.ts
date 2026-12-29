@@ -175,7 +175,7 @@ describe("POST /topics/[id]/generate", () => {
     const res = await post(body)
     expect(res.status).toBe(409)
     expect(await res.json()).toMatchObject({
-      error: "The cost has changed. Please check it again.",
+      error: "Something has changed since you opened this. Press the button again to go ahead.",
       estimate: { usd },
       unreadFiles: 3,
       resumes: mode === "resume",

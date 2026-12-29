@@ -483,7 +483,7 @@ export function StudyUploader({
 
   /**
    * Starts reading the course's files, as its Read files button does, and says how many went up. Reading never had a
-   * price box: it costs about $0.0001 a page (audit H2). The route sends no Loom without a transcript, so a course of
+   * box to say yes in: it costs about $0.0001 a page (audit H2). The route sends no Loom without a transcript, so a course of
    * Looms starts nothing, and the toast says nothing about reading.
    */
   async function added(ci: number, n: number) {
@@ -731,8 +731,7 @@ export function StudyUploader({
                     {sortButton(count === 1 ? "Suggest a course for it" : "Suggest courses for these")}
                     <p className="mt-2 text-sm text-muted-foreground">
                       {count === 1 ? "Is it from a course you have already?" : "Are they from more than one course?"}{" "}
-                      Study looks at the file names and puts each file in a course, one you have or a new one. It costs
-                      less than $0.01.
+                      Study looks at the file names and puts each file in a course, one you have or a new one.
                     </p>
                   </div>
                 )}

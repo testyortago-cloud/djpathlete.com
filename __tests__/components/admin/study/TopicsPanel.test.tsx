@@ -251,17 +251,18 @@ describe("suggesting", () => {
   async function accept() {
     press("Suggest topics")
     const box = within(screen.getByRole("dialog"))
-    await box.findByText("This will cost up to about $0.02.")
+    await box.findByText("Do you want to go ahead?")
     press("Suggest topics", box)
   }
 
-  it("shows the cost, and sends nothing until it is accepted", async () => {
+  it("asks to go ahead, shows no price, and sends nothing before the yes", async () => {
     const calls = stubFetch({ GET: cost, POST: json({ added: 1, problem: null }) })
     show([])
     press("Suggest topics")
     const box = within(screen.getByRole("dialog"))
-    await box.findByText("This will cost up to about $0.02.")
+    await box.findByText("Do you want to go ahead?")
     expect(calls).toEqual([{ method: "GET", url: `${API}/suggest`, body: undefined }])
+    expect(screen.getByRole("dialog").textContent).not.toMatch(/\$|cost|price/i)
     press("Suggest topics", box)
     expect(box.getByText(/Reading your courses/)).toBeTruthy()
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("1 new topic suggested"))
@@ -277,7 +278,7 @@ describe("suggesting", () => {
     show([SUGGESTED])
     press("Suggest topics")
     const box = within(screen.getByRole("dialog"))
-    await box.findByText("This will cost up to about $0.02.")
+    await box.findByText("Do you want to go ahead?")
     const looked = cutConnection()
     press("Suggest topics", box)
     // The server goes on without us, for a minute or two.
@@ -302,13 +303,13 @@ describe("suggesting", () => {
       json({ error: "The AI balance is empty. Top it up, then press Try again." }, 502),
       /balance is empty/,
     ],
-  ])("when %s, says so on the page, and Try again asks for the cost again", async (_name, POST, words) => {
+  ])("when %s, says so on the page, and Try again asks again", async (_name, POST, words) => {
     stubFetch({ GET: cost, POST })
     show([])
     await accept()
     expect((await screen.findByRole("alert")).textContent).toMatch(words)
     press("Try again")
-    expect(await within(screen.getByRole("dialog")).findByText("This will cost up to about $0.02.")).toBeTruthy()
+    expect(await within(screen.getByRole("dialog")).findByText("Do you want to go ahead?")).toBeTruthy()
   })
 
   // The host gave up waiting. The areas may still be read, and that costs money.

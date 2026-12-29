@@ -4,13 +4,8 @@ import {
   costLabel,
   costsMore,
   estimateGenerationCost,
-  MOST_ANSWER_LINES,
   MOST_PASSAGE_TOKENS,
-  MOST_QUESTION_PASSAGES,
-  outlineCost,
   PRICES_PER_MILLION,
-  QUESTION_USD,
-  questionCost,
   TOKENS_PER_WORD,
 } from "@/lib/study/estimate"
 import { HAIKU_PRICE, SONNET_PRICE } from "@/functions/src/study/ask-model"
@@ -36,39 +31,6 @@ it("the check is never shown under what it cost on the real model", () => {
 
 it("allows for the longest passage there can be", () => {
   expect(MOST_PASSAGE_TOKENS).toBeGreaterThanOrEqual(MAX_PASSAGE_WORDS * TOKENS_PER_WORD)
-})
-
-describe("what one question is said to cost", () => {
-  it("matches a worked example: the longest passages there can be, and every line of two courses", () => {
-    // Writing:  24 passages x 1,100 + 2,000 = 28,400 tokens x $2/M, and 3,000 written x $10/M   = 0.0868
-    // Checking 8 lines, each with 2 passages, 17,600 tokens in all:
-    //   all together:      (17,600 +  8 x 250) x $2/M +  8 x 40 x $10/M                         = 0.0424
-    //   course by course:  (17,600 + 16 x 250) x $2/M + 16 x 40 x $10/M                         = 0.0496
-    expect(questionCost(24, 8)).toBeCloseTo(0.1788, 10)
-  })
-
-  it("is worked out from the limits that the question is held to, and moves with them", () => {
-    expect(QUESTION_USD).toBe(questionCost(MOST_QUESTION_PASSAGES, MOST_ANSWER_LINES))
-    expect(questionCost(25, 8)).toBeCloseTo(questionCost(24, 8) + 0.0022, 10)
-    expect(questionCost(24, 9)).toBeGreaterThan(questionCost(24, 8) + 0.01)
-  })
-
-  it("is above the dearest real one", () => {
-    // 19 December 2026.
-    expect(QUESTION_USD).toBeGreaterThan(0.024008)
-  })
-})
-
-describe("what the outline of a post is said to cost", () => {
-  it("matches a worked example: the most passages there can be, at their longest, read twice", () => {
-    // One try: 24 passages x 1,100 + 1,200 = 27,600 tokens x $0.1/M, and 1,000 written x $0.5/M = 0.00326
-    expect(outlineCost(24)).toBeCloseTo(0.00652, 10)
-    expect(outlineCost(25)).toBeCloseTo(outlineCost(24) + 0.00022, 10)
-  })
-
-  it("is under a cent, in the words the page shows", () => {
-    expect(costLabel(outlineCost(MOST_QUESTION_PASSAGES))).toBe("less than $0.01")
-  })
 })
 
 describe("costLabel", () => {

@@ -34,7 +34,6 @@ import {
 } from "@/components/admin/study/study-api"
 import { SWITCH_FRAME, TAB_OPEN, TAB_SHUT } from "@/components/admin/study/StudySwitch"
 import { TAP } from "@/components/admin/study/WriteUpPanel"
-import { costLabel, MOST_QUESTION_PASSAGES, outlineCost } from "@/lib/study/estimate"
 import { BLOG_WRITER_WITH_OUTLINE, keepOutline } from "@/lib/study/outline-handover"
 import type { GapView } from "@/lib/study/question-view"
 import { cn } from "@/lib/utils"
@@ -137,11 +136,6 @@ export function GapsPanel({ gaps, canDraft }: { gaps: GapView[]; canDraft: boole
             )
           })}
         </div>
-        {canDraft && !dismissed && shown.length > 0 && (
-          <p className="text-sm text-muted-foreground">
-            Each outline costs {costLabel(outlineCost(MOST_QUESTION_PASSAGES))}.
-          </p>
-        )}
       </DataTableToolbar>
       <DataTable>
         <DataTableHeader>

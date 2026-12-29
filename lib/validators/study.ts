@@ -47,11 +47,11 @@ const studyGenerateKind = z.enum(
 )
 export const studyGenerateQuerySchema = z.object({ kind: studyGenerateKind })
 
-/** Starting anything that spends money: the caller must say outright that the cost was shown and accepted. */
+/** Starting anything that spends money: the caller must say outright that the coach said yes. */
 const costAccepted = {
-  confirm: z.literal(true, "Confirm the cost first."),
-  /** The cost the dialog showed. The route refuses to start anything dearer. z.number() refuses NaN and Infinity. */
-  shownUsd: z.number("Confirm the cost first.").min(0, "Confirm the cost first."),
+  confirm: z.literal(true, "Press the button in the box first."),
+  /** The cost when the coach was asked. No page shows it. The route refuses to start anything dearer. z.number() refuses NaN and Infinity. */
+  shownUsd: z.number("Press the button in the box first.").min(0, "Press the button in the box first."),
 }
 
 export const studyTopicGenerateSchema = z.object({ mode: z.enum(["new", "resume"]), ...costAccepted })

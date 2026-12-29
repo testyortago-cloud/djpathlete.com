@@ -1,7 +1,8 @@
 "use client"
 
-// components/admin/study/CostDialog.tsx — the box in front of everything in Study that spends money: it shows the cost,
-// and sends nothing before that is accepted.
+// components/admin/study/CostDialog.tsx — the box in front of everything in Study that spends real money: it asks before
+// anything is sent. It shows no price (the owner's choice, 29 December 2026). The cost is still looked up and sent back
+// with the yes, so that the server can refuse a run that has become dearer since the box was opened.
 import { useEffect, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import {
@@ -25,6 +26,7 @@ type Cost = { estimate: { usd: number; label: string }; unreadFiles?: number; re
 /** Mounted only while open, so each opening asks for the cost afresh. */
 export function CostDialog<Answer>({
   title,
+  question = "Do you want to go ahead?",
   costUrl,
   url,
   body,
@@ -36,9 +38,11 @@ export function CostDialog<Answer>({
 }: {
   /** Also what the button that starts it says. */
   title: string
-  /** GET: what it would cost. */
+  /** What the box asks. */
+  question?: string
+  /** GET: what it would cost, or why it cannot be made. */
   costUrl: string
-  /** POST: starts it. It is sent the accepted cost, and whatever `body` adds. */
+  /** POST: starts it. It is sent the cost from `costUrl`, and whatever `body` adds. */
   url: string
   body?: (cost: Cost) => object
   /** Shown after the start, when the answer itself takes a while. */
@@ -75,7 +79,7 @@ export function CostDialog<Answer>({
         null,
       )
     } catch (err) {
-      // It would cost more than was shown: nothing was started. Show the new cost and wait for another press.
+      // It would cost more than when the box was opened: nothing was started. Say so and wait for another press.
       const now = (err as { data?: Partial<Cost> | null }).data
       if (now?.estimate) {
         setCost(now as Cost)
@@ -93,9 +97,7 @@ export function CostDialog<Answer>({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>
-            {problem ?? (cost ? `This will cost ${cost.estimate.label}.` : "Working out the cost…")}
-          </DialogDescription>
+          <DialogDescription>{problem ?? (cost ? question : "One moment…")}</DialogDescription>
         </DialogHeader>
         {children}
         {changed && (

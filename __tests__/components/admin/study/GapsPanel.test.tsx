@@ -333,7 +333,6 @@ describe("where the keyboard is when the row has gone", () => {
 
 describe("draft a post", () => {
   const PROMPT = "Wall slides & walls\n\nCover these points:\n- What they train"
-  const COST = "Each outline costs less than $0.01."
   const BLOG_WRITER = "/admin/blog/new?outline=study"
   const NOT_KEPT =
     "Your browser did not keep the outline, so it cannot be opened. Let this site store data, then press Draft a post again."
@@ -566,24 +565,22 @@ describe("draft a post", () => {
     expect(screen.getByRole("status")).toBe(status)
   })
 
-  it("is the main button of the two, with its cost said once above the list", () => {
+  it("is the main button of the two, with no price on the page", () => {
     show([OPEN, DRAFTED])
     expect(draft("a").dataset.variant).toBe("default")
     expect(screen.getByRole("button", { name: "Dismiss Question a?" }).dataset.variant).toBe("outline")
-    expect(screen.getAllByText(COST)).toHaveLength(1)
+    expect(document.body.textContent).not.toMatch(/\$|cost/i)
   })
 
-  it("is not there for a dismissed one, nor for somebody who may not open the blog, and nor is its cost", () => {
+  it("is not there for a dismissed one, nor for somebody who may not open the blog", () => {
     const page = show([OPEN, DRAFTED, DISMISSED])
     choose("Dismissed")
     expect(screen.getByRole("button", { name: "Put back Question c?" })).toBeTruthy()
     expect(screen.queryByText("Draft a post")).toBeNull()
-    expect(screen.queryByText(COST)).toBeNull()
     page.unmount()
     show([OPEN, DRAFTED], false)
     expect(screen.getByRole("button", { name: "Dismiss Question a?" })).toBeTruthy()
     expect(screen.queryByText("Draft a post")).toBeNull()
-    expect(screen.queryByText(COST)).toBeNull()
   })
 })
 

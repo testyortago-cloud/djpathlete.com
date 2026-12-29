@@ -154,7 +154,7 @@ try {
       markers: [
         [page.getByText(/^Checked by you on/), "Who checked it, and when.", before],
         [undo, "Takes the mark off again.", { after: true }],
-        [page.getByRole("button", { name: "Make again" }), "Makes the page again. It shows the cost first."],
+        [page.getByRole("button", { name: "Make again" }), "Makes the page again. It asks first."],
       ],
     })
   } finally {

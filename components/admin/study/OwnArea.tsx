@@ -1,6 +1,6 @@
 "use client"
 
-// components/admin/study/OwnArea.tsx — adds a body area of the coach's own, or deletes one. The cost of adding is shown
+// components/admin/study/OwnArea.tsx — adds a body area of the coach's own, or deletes one. Adding asks
 // first: Study reads what it has already for it. On the Study page, and on a course's page, where the course then has it
 // too. Deleting is on the area's own page.
 import { useState } from "react"
@@ -46,6 +46,7 @@ export function AddArea({ className, onAdded }: { className?: string; onAdded?: 
         <CostDialog<AreaAdded>
           key={tries}
           title="Add area"
+          question="Study will look for it in all your files."
           costUrl={`${STUDY_API}/areas`}
           url={`${STUDY_API}/areas`}
           body={() => ({ label: name })}

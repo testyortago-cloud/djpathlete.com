@@ -163,7 +163,7 @@ describe("StudyUploader", () => {
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
   })
 
-  // H2: nothing was read until he opened the course and pressed Read files. Reading never had a price box.
+  // H2: nothing was read until he opened the course and pressed Read files. Reading never had a box to say yes in.
   describe("reading starts when the files are in", () => {
     const upload = async (files: File[], props: { courseId?: string } = {}) => {
       render(<StudyUploader {...props} />)

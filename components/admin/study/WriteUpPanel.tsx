@@ -1,7 +1,7 @@
 "use client"
 
-// components/admin/study/WriteUpPanel.tsx — what the Overview, Report and Listen tabs and a topic's page share: making one (the cost is
-// shown first, and nothing is sent before it is accepted), how the run is going, whether what it was made from has
+// components/admin/study/WriteUpPanel.tsx — what the Overview, Report and Listen tabs and a topic's page share: making one (a box asks
+// first, and nothing is sent before the yes), how the run is going, whether what it was made from has
 // changed since, and the last finished one. The tab itself draws that one.
 import { useEffect, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"

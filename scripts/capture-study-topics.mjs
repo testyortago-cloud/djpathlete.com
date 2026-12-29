@@ -111,7 +111,7 @@ try {
     markers: [
       [page.getByRole("navigation", { name: "Study" }), "The open page is dark. Courses is one press away.", before],
       [page.getByLabel("Show one body area"), "Show one body area only.", before],
-      [page.getByRole("button", { name: "Suggest topics" }), "Finds topics in the courses. It shows the cost first."],
+      [page.getByRole("button", { name: "Suggest topics" }), "Finds topics in the courses. It asks first."],
       [suggested.first().getByRole("button", { name: /^Keep/ }), "Keep a suggestion, or remove it.", before],
     ],
   })

@@ -1,5 +1,5 @@
 // app/api/admin/study/topics/[id]/generate/route.ts — a topic's page, written from all the courses. GET says what it would
-// cost and spends nothing; POST starts it, and only with `confirm: true` and the cost the dialog showed. Like the
+// cost and spends nothing; POST starts it, and only with `confirm: true` and the cost GET gave. Like the
 // course one (courses/[id]/generate), except that a suggested topic is kept when its page is started.
 import { NextResponse } from "next/server"
 import { z } from "zod"

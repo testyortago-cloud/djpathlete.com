@@ -1,6 +1,6 @@
 // app/api/admin/study/courses/[id]/generate/route.ts — a course's overview, report or audio. GET says what it would cost and spends
-// nothing; POST starts it, and only with `confirm: true` and the cost the dialog showed. If it would now cost more (a
-// file finished being read meanwhile), POST refuses and answers the new cost for the dialog to show.
+// nothing; POST starts it, and only with `confirm: true` and the cost GET gave. If it would now cost more (a file
+// finished being read meanwhile), POST refuses and answers the new cost, and the dialog asks again. No page shows it.
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { withAudit } from "@/lib/audit/with-audit"

@@ -174,7 +174,7 @@ try {
         [answer.getByRole("button", { name: /^Enlarge/ }).first(), "Press a picture to see it large.", "before"],
         [courses.getByRole("listitem").last(), "The courses that say it.", "after"],
         [courses.locator("xpath=..").getByRole("link").last(), "Opens the file at that page.", "after"],
-        [page.locator("#question-about"), "What a question costs.", "before"],
+        [page.locator("#question-about"), "Where the answer comes from.", "before"],
       ],
     })
 

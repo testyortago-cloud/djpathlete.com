@@ -8,7 +8,6 @@ const router = { refresh }
 vi.mock("next/navigation", () => ({ useRouter: () => router }))
 
 import { AskPanel } from "@/components/admin/study/AskPanel"
-import { costLabel, QUESTION_USD } from "@/lib/study/estimate"
 import { STUDY_BODY_AREAS } from "@/lib/study/body-areas"
 import type { QuestionView, RecentQuestion } from "@/lib/study/question-view"
 
@@ -124,12 +123,10 @@ describe("the box", () => {
     expect(sent[1]).toEqual({ question: "Another one?", body_areas: ["neck"], course_ids: ["c2"] })
   })
 
-  it("says where answers come from, what one usually costs and the most it can", () => {
+  it("says where answers come from, and nothing of a price", () => {
     show()
     expect(box().getAttribute("aria-describedby")).toBe("question-about")
-    expect(document.getElementById("question-about")!.textContent).toBe(
-      `The answer comes only from your courses. A question usually costs 1 to 3 cents, and ${costLabel(QUESTION_USD)} when there is a lot to read.`,
-    )
+    expect(document.getElementById("question-about")!.textContent).toBe("The answer comes only from your courses.")
   })
 
   // Each by itself: once one of them has sent the question, the old course is forgotten.

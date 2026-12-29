@@ -13,7 +13,7 @@ export const OUTLINE_LIMIT_MS = 45_000
 /** The passages only help: past this the outline is written without them. */
 export const SEARCH_LIMIT_MS = 10_000
 
-/** Two tries in all. outlineCost counts them. */
+/** Two tries in all. */
 const TRIES = 2
 const TITLE_MAX = 100
 const POINT_MAX = 160

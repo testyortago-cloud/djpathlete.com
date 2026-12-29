@@ -470,7 +470,7 @@ describe("CourseHeader", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add an area" }))
     const box = await screen.findByRole("dialog")
     fireEvent.change(within(box).getByLabelText("Name of the area"), { target: { value: "Calf and shin" } })
-    await within(box).findByText("This will cost about $0.01.")
+    await within(box).findByText("Study will look for it in all your files.")
     fireEvent.click(within(box).getByRole("button", { name: "Add area" }))
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Saved"))
     expect(calls.filter((c) => c.method === "PATCH")).toEqual([

@@ -1,7 +1,7 @@
 // Captures the top block of a course page on the REAL dev app.
 //
 //   npm run dev        # port 3050, from the study worktree
-//   node scripts/capture-study-overview.mjs cost     # P3.2: a course with no overview yet, and the box with the cost
+//   node scripts/capture-study-overview.mjs cost     # P3.2: a course with no overview yet, and the box that asks first
 //   node scripts/capture-study-overview.mjs switch   # P3.3: the switch on Overview and on Listen, wide and on a phone
 //   node scripts/capture-study-overview.mjs finished # P3.5: a finished overview, a picture shown large, and a phone
 //   node scripts/capture-study-overview.mjs slides   # P4.3: the Slides tab, a phone, and a printed page (needs pdftoppm)
@@ -92,23 +92,23 @@ async function costShots(page, block, make) {
     subtitle: "The new Overview block sits above the modules. Nothing is written until you ask for it.",
     markers: [
       await markerOn(block.getByText(/A short summary/), "What the overview will be.", { before: true }),
-      await markerOn(make, "Opens a box that shows the cost first."),
+      await markerOn(make, "Opens a box that asks first."),
     ],
   })
   console.log("  01 done")
 
   await make.click()
   const dialog = page.getByRole("dialog")
-  const cost = dialog.getByText(/^This will cost/)
-  await cost.waitFor({ timeout: 30000 })
-  console.log(`  ${await cost.textContent()}`)
+  const asks = dialog.getByText("Do you want to go ahead?")
+  await asks.waitFor({ timeout: 30000 })
+  console.log(`  ${await asks.textContent()}`)
   await page.waitForTimeout(400)
   await page.screenshot({ path: `${OUT}/.raw-02.png` })
   await annotate(`${OUT}/.raw-02.png`, `${OUT}/02-cost-first.png`, {
-    title: "The cost is shown before anything is spent",
-    subtitle: "Worked out from this course's own files.",
+    title: "Study asks before it starts",
+    subtitle: "Nothing is made until you say yes.",
     markers: [
-      await markerOn(cost, "The most this course's overview should cost.", { before: true }),
+      await markerOn(asks, "Nothing has started yet.", { before: true }),
       await markerOn(dialog.getByText(/not been read yet/), "Files that will be missing from it.", { before: true }),
       await markerOn(dialog.getByRole("button", { name: "Make overview" }), "Only this button starts it."),
     ],
@@ -142,7 +142,7 @@ async function switchShots(page, block, make) {
     markers: [
       [tab("Overview"), "The open tab.", before],
       [tab("Listen"), "Press another to switch to it."],
-      [make, "Belongs to Overview only. It shows the cost first."],
+      [make, "Belongs to Overview only. It asks first."],
     ],
   })
   await tab("Listen").click()
@@ -165,7 +165,7 @@ async function switchShots(page, block, make) {
     subtitle: "Two by two, so every name fits.",
     markers: [
       [tab("Overview"), "The open tab.", before],
-      [make, "Shows the cost first.", before],
+      [make, "Asks first.", before],
     ],
   })
   await tab("Listen").click()
@@ -361,16 +361,16 @@ async function changedShots(page, block) {
       subtitle: `One file, "${FILE}", was moved from one module to the other.`,
       markers: [
         [notice, "Says it is out of date, and which modules are different now.", before],
-        [again, "Writes it again. It shows the cost first."],
+        [again, "Writes it again. It asks first."],
         [block.getByRole("heading", { name: "The whole course" }), "The old overview is still there to read.", before],
       ],
     })
 
     await again.click()
     const dialog = page.getByRole("dialog")
-    const cost = dialog.getByText(/^This will cost/)
-    await cost.waitFor({ timeout: 30000 })
-    console.log(`  Make again: "${await cost.textContent()}" (closed with Cancel)`)
+    const asks = dialog.getByText("Do you want to go ahead?")
+    await asks.waitFor({ timeout: 30000 })
+    console.log(`  Make again: "${await asks.textContent()}" (closed with Cancel)`)
     await dialog.getByRole("button", { name: "Cancel" }).click()
     await dialog.waitFor({ state: "detached" })
 
@@ -397,7 +397,7 @@ async function changedShots(page, block) {
       subtitle: "The button sits under the words.",
       markers: [
         [notice, "Says it is out of date, and which modules are different now.", before],
-        [again, "Writes it again. It shows the cost first.", before],
+        [again, "Writes it again. It asks first.", before],
       ],
     })
   } finally {
@@ -425,7 +425,7 @@ async function reportShots(page, block) {
     markers: [
       [contents.getByRole("link").first(), "What is in it. Press a name to jump there.", before],
       [panel.getByRole("link", { name: "Save as PDF" }), "Opens the report for printing, in a new tab.", before],
-      [panel.getByRole("button", { name: "Make again" }), "Writes it again. It shows the cost first.", before],
+      [panel.getByRole("button", { name: "Make again" }), "Writes it again. It asks first.", before],
       [heading(3), "A module, then its chapters.", before],
     ],
   })

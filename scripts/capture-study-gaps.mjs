@@ -2,7 +2,7 @@
 // Dismiss and Undo, the dismissed list, the outline being written, the blog writer, "Post started", and a phone.
 //
 //   npm run dev                              # port 3050, from the study worktree
-//   node scripts/capture-study-gaps.mjs      # writes ONE real outline, for real money (outlineCost in lib/study/estimate.ts)
+//   node scripts/capture-study-gaps.mjs      # writes ONE real outline, for real money (under a cent)
 //
 // LIGHT ONLY (admin). DEV CLONE ONLY. It moves two gaps of "Trailhead Strength & Conditioning" with the page's own
 // buttons and puts them back as they were. Nothing is generated, saved or published in the blog writer: those requests
@@ -122,7 +122,6 @@ try {
       [main.getByRole("columnheader", { name: "Times asked" }), "How many times you asked it.", "before"],
       [button(TO_DISMISS, /^Draft a post/), "Starts a blog post about it."],
       [button(TO_DISMISS, /^Dismiss/), "Takes it off the list."],
-      [main.getByText(/^Each outline costs/), "What a press on Draft a post costs.", "after"],
     ],
   })
 

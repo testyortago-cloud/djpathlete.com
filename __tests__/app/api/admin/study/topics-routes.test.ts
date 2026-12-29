@@ -353,7 +353,10 @@ describe("/topics/suggest", () => {
     expect(estimate.usd).toBeGreaterThan(0.011)
     const res = await suggest({ confirm: true, shownUsd: estimate.usd - 0.01 })
     expect(res.status).toBe(409)
-    expect(await res.json()).toEqual({ error: "The cost has changed. Please check it again.", estimate })
+    expect(await res.json()).toEqual({
+      error: "Something has changed since you opened this. Press the button again to go ahead.",
+      estimate,
+    })
     expect(createMock).not.toHaveBeenCalled()
   })
 })

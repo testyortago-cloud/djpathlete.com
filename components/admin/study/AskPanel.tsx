@@ -36,7 +36,6 @@ import {
 } from "@/components/admin/study/study-api"
 import { leftOutNote } from "@/components/admin/study/write-up-words"
 import type { BodyArea } from "@/lib/study/body-areas"
-import { costLabel, QUESTION_USD } from "@/lib/study/estimate"
 import { PART_NOT_CHECKED, QUESTION_MAX, type QuestionView, type RecentQuestion } from "@/lib/study/question-view"
 import { cn } from "@/lib/utils"
 
@@ -214,8 +213,7 @@ export function AskPanel({
             </p>
           )}
           <p id="question-about" className="text-sm text-muted-foreground">
-            The answer comes only from your courses. A question usually costs 1 to 3 cents, and{" "}
-            {costLabel(QUESTION_USD)} when there is a lot to read.
+            The answer comes only from your courses.
           </p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">

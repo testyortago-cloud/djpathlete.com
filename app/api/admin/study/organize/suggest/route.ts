@@ -1,6 +1,6 @@
 // app/api/admin/study/organize/suggest/route.ts — how his courses, the files of a course, or the files he is about to
-// upload could be grouped. Changes nothing: the page shows it, and he saves it or not. There is no price box, as on Ask:
-// 300 files cost about $0.003, and the page says it costs less than a cent.
+// upload could be grouped. Changes nothing: the page shows it, and he saves it or not. There is no box to say yes in, as on
+// Ask: 300 files cost about $0.003.
 import { NextResponse } from "next/server"
 import { withAudit } from "@/lib/audit/with-audit"
 import type { AuditAction } from "@/lib/audit/actions"

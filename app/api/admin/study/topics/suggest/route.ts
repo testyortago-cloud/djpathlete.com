@@ -1,5 +1,5 @@
 // app/api/admin/study/topics/suggest/route.ts — suggests topics from every course that has been read. GET says what it
-// would cost and spends nothing; POST does it, and only with `confirm: true` and the cost the dialog showed.
+// would cost and spends nothing; POST does it, and only with `confirm: true` and the cost GET gave.
 import { NextResponse } from "next/server"
 import { withAudit } from "@/lib/audit/with-audit"
 import type { AuditAction } from "@/lib/audit/actions"

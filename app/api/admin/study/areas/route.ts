@@ -1,5 +1,5 @@
 // app/api/admin/study/areas/route.ts — adds a body area of the coach's own, and puts what he has about it in it. GET says
-// what that would cost and spends nothing; POST does it, and only with `confirm: true` and the cost the dialog showed.
+// what that would cost and spends nothing; POST does it, and only with `confirm: true` and the cost GET gave.
 import { NextResponse } from "next/server"
 import { withAudit } from "@/lib/audit/with-audit"
 import type { AuditAction } from "@/lib/audit/actions"

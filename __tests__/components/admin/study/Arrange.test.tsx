@@ -223,6 +223,7 @@ describe("letting Study suggest it", () => {
   it("sorts everything again as if there were no folders", async () => {
     const calls = stubFetch(suggestion(["Neck", 1, 2]))
     show()
+    expect(document.body.textContent).not.toMatch(/\$|cost/i)
     press("Sort everything again")
     await waitFor(() => expect(cards()[0]).toEqual(["Neck", "Neck pain", "Whiplash"]))
     expect(cards()).toHaveLength(2)

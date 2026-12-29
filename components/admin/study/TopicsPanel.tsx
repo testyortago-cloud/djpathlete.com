@@ -1,7 +1,7 @@
 "use client"
 
-// components/admin/study/TopicsPanel.tsx — the Topics page's list, by body area: suggesting topics from the courses (the
-// cost is shown first), keeping or removing each, and typing one in.
+// components/admin/study/TopicsPanel.tsx — the Topics page's list, by body area: suggesting topics from the courses (a
+// box asks first), keeping or removing each, and typing one in.
 import { useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"

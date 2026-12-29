@@ -1,4 +1,5 @@
-// lib/study/estimate.ts — what a Study write-up will cost, shown before anything is generated.
+// lib/study/estimate.ts — what a Study write-up will cost. The pages show no price: the figure stops a run that has become
+// dearer since the coach said yes to it (costsMore).
 
 /** Measured on slides, which are full of numbers, signs and short lines. Prose has about 1.35, so it is set high for that. */
 export const TOKENS_PER_WORD = 2.7
@@ -56,49 +57,18 @@ export function costLabel(usd: number): string {
   return `up to about $${(Math.ceil(usd * 100 - 1e-9) / 100).toFixed(2)}`
 }
 
-/** The most passages a question is answered from. Here and not in lib/study/ask.ts, which keeps to it, because the page shows the cost. */
+/** The most passages a question is answered from. lib/study/ask.ts keeps to it. */
 export const MOST_QUESTION_PASSAGES = 24
 /** The writer is asked for no more lines than this. Nothing holds it to that; the most it has written is 6. */
 export const MOST_ANSWER_LINES = 8
 
-/**
- * What a question with a lot to read costs, in dollars. Sonnet reads the passages with its instructions and the
- * question, for which 2,000 tokens are allowed, and writes 3,000 with its thinking: worked out from their cost, the real
- * ones (18 and 19 December 2026) wrote at most 1,500. Then every line is checked, each counted as citing two courses at
- * the longest passage: once with both, and once for each course by itself. A second try is not in it: see checkCost.
- *
- * Two courses a line is only what is counted. Nothing holds the writer to it: 8 lines of 8 different pairs, from 16
- * courses, would cost $0.195, and 8 lines of three courses each $0.247. The real ones cost at most $0.025, and the label
- * says "about".
- */
-export const questionCost = (passages: number, lines: number) => {
-  const { input, output } = PRICES_PER_MILLION.sonnet
-  const cited = 2 * lines * MOST_PASSAGE_TOKENS
-  return (
-    ((passages * MOST_PASSAGE_TOKENS + 2_000) * input + 3_000 * output) / 1_000_000 +
-    checkCost(lines, cited) +
-    checkCost(2 * lines, cited)
-  )
-}
-
-/** Shown before every question, whatever it is. */
-export const QUESTION_USD = questionCost(MOST_QUESTION_PASSAGES, MOST_ANSWER_LINES)
-
 /** The longest answer an outline may have. It is all paid for when the model does not stop by itself. */
 export const OUTLINE_ANSWER_TOKENS = 1_000
 
-/**
- * The most that the outline of a post can cost, in dollars: two tries, each of which reads every passage at its longest,
- * with 1,200 tokens allowed for its instructions and the question, and writes as much as it may.
- */
-export const outlineCost = (passages: number) => {
-  const { input, output } = PRICES_PER_MILLION.haiku
-  return (2 * ((passages * MOST_PASSAGE_TOKENS + 1_200) * input + OUTLINE_ANSWER_TOKENS * output)) / 1_000_000
-}
+/** Said in the box, which shows no price: a file was read meanwhile, or the report was made again. */
+export const COST_CHANGED = "Something has changed since you opened this. Press the button again to go ahead."
 
-export const COST_CHANGED = "The cost has changed. Please check it again."
-
-/** A cent dearer, or more, than the cost that was shown and accepted: the run must not start. */
+/** A cent dearer, or more, than when the coach was asked: the run must not start. */
 export const costsMore = (estimate: { usd: number }, shownUsd: number) =>
   // The tiny step keeps floating point from hiding an exact cent.
   estimate.usd - shownUsd >= 0.01 - 1e-9

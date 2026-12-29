@@ -154,7 +154,7 @@ function Arranging({
           </Button>
         </div>
         <p className="mt-2 text-sm text-muted-foreground">
-          Study puts {courseId ? "files" : "courses"} about the same subject together. It costs less than $0.01.
+          Study puts {courseId ? "files" : "courses"} about the same subject together.
         </p>
       </div>
 

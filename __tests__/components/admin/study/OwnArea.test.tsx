@@ -36,7 +36,7 @@ const name = () => box().getByLabelText("Name of the area") as HTMLInputElement
 const addButton = () => box().getByRole("button", { name: "Add area" }) as HTMLButtonElement
 async function fillIn(label: string) {
   fireEvent.click(screen.getByRole("button", { name: "Add an area" }))
-  await box().findByText("This will cost about $0.01.")
+  await box().findByText("Study will look for it in all your files.")
   fireEvent.change(name(), { target: { value: label } })
 }
 
@@ -44,11 +44,12 @@ beforeEach(() => vi.clearAllMocks())
 afterEach(() => vi.unstubAllGlobals())
 
 describe("adding an area", () => {
-  it("shows the cost first, and is off until there is a name", async () => {
+  it("says what it does, shows no price, and is off until there is a name", async () => {
     const calls = stubFetch({ GET: [COST] })
     render(<AddArea />)
     await fillIn(" a ")
     expect(addButton().disabled).toBe(true)
+    expect(screen.getByRole("dialog").textContent).not.toMatch(/\$|cost|price/i)
     fireEvent.change(name(), { target: { value: "Calf" } })
     expect(addButton().disabled).toBe(false)
     expect(calls).toEqual([{ method: "GET", url: API, body: undefined }])
@@ -58,7 +59,7 @@ describe("adding an area", () => {
     [2, `"Calf and shin" added. Study found it in 2 courses.`],
     [1, `"Calf and shin" added. Study found it in 1 course.`],
     [0, `"Calf and shin" added. Study found no course about it yet.`],
-  ])("sends the name with the cost he saw, and says it is in %i courses", async (courses, said) => {
+  ])("sends the name with the cost it was opened at, and says it is in %i courses", async (courses, said) => {
     const calls = stubFetch({ GET: [COST], POST: [[{ area: CALF, courses }, 201]] })
     const onAdded = vi.fn()
     render(<AddArea onAdded={onAdded} />)
@@ -89,7 +90,7 @@ describe("adding an area", () => {
     fireEvent.click(addButton())
     await waitFor(() => expect(box().getByRole("alert").textContent).toBe(taken))
     expect(name().value).toBe("calf")
-    await box().findByText("This will cost about $0.01.")
+    await box().findByText("Study will look for it in all your files.")
     fireEvent.change(name(), { target: { value: CALF.label } })
     fireEvent.click(addButton())
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1))

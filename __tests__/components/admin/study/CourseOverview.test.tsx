@@ -13,6 +13,7 @@ vi.mock("next/link", () => ({ default: (props: ComponentProps<"a">) => <a data-b
 import { CourseOverview } from "@/components/admin/study/CourseOverview"
 import { GoToPlace } from "@/components/admin/study/GoToPlace"
 import type { AudioView } from "@/lib/study/audio-view"
+import { COST_CHANGED } from "@/lib/study/estimate"
 import type { OverviewChange } from "@/lib/study/overview-changes"
 import type { OverviewView } from "@/lib/study/overview-view"
 import type { ReportView } from "@/lib/study/report-view"
@@ -78,17 +79,18 @@ afterEach(() => {
 })
 
 describe("CourseOverview", () => {
-  it("with none yet: says what it does, then shows the cost, and sends nothing until that is accepted", async () => {
+  it("with none yet: says what it does, then asks to go ahead, shows no price, and sends nothing before the yes", async () => {
     const calls = stubFetch(COST)
     show(null)
     expect(screen.getByText(/A short summary of each module/)).toBeTruthy()
     expect(calls).toEqual([])
     press("Make overview")
     const dialog = within(screen.getByRole("dialog"))
-    expect(dialog.getByText("Working out the cost…")).toBeTruthy()
+    expect(dialog.getByText("One moment…")).toBeTruthy()
     expect(dialog.getByRole("button", { name: "Make overview" })).toHaveProperty("disabled", true)
-    await dialog.findByText("This will cost up to about $0.08.")
+    await dialog.findByText("Do you want to go ahead?")
     expect(dialog.getByText("6 files have not been read yet, so they will not be in it.")).toBeTruthy()
+    expect(screen.getByRole("dialog").textContent).not.toMatch(/\$|cost|price/i)
     expect(calls).toEqual([{ method: "GET", url: `${URL}?kind=overview`, body: undefined }])
 
     press("Make overview", dialog)
@@ -114,11 +116,11 @@ describe("CourseOverview", () => {
     stubFetch({ ...COST, unreadFiles: 0 })
     show(null)
     press("Make overview")
-    await screen.findByText("This will cost up to about $0.08.")
+    await screen.findByText("Do you want to go ahead?")
     expect(screen.queryByText(/not been read yet/)).toBeNull()
   })
 
-  it("shows why there is no cost, and cannot be accepted", async () => {
+  it("shows why it cannot be made, and cannot be accepted", async () => {
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "None read." }), { status: 409 }))
     show(null)
     press("Make overview")
@@ -131,7 +133,7 @@ describe("CourseOverview", () => {
     stubFetch(COST, new Response(JSON.stringify({ error: "Already being written." }), { status: 409 }))
     show(null)
     press("Make overview")
-    await screen.findByText("This will cost up to about $0.08.")
+    await screen.findByText("Do you want to go ahead?")
     press("Make overview", within(screen.getByRole("dialog")))
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("Already being written.", { duration: 10_000 }))
     await waitFor(() => expect(refresh).toHaveBeenCalled())
@@ -144,7 +146,7 @@ describe("CourseOverview", () => {
     stubFetch(COST)
     show(null)
     press("Make overview")
-    await screen.findByText("This will cost up to about $0.08.")
+    await screen.findByText("Do you want to go ahead?")
     const looked = cutConnection()
     press("Make overview", within(screen.getByRole("dialog")))
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
@@ -160,17 +162,17 @@ describe("CourseOverview", () => {
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 
-  it("a cost that went up stays in the dialog, shown afresh, and needs another press", async () => {
-    const error = "The cost has changed. Please check it again."
+  it("when it would now cost more, the dialog stays, says something changed, and needs another press", async () => {
+    const error = COST_CHANGED
     const now = { error, estimate: { usd: 0.2, label: "up to about $0.20" }, unreadFiles: 2, resumes: false }
     const calls = stubFetch(COST, new Response(JSON.stringify(now), { status: 409 }))
     show(null)
     press("Make overview")
     const dialog = within(screen.getByRole("dialog"))
-    await dialog.findByText("This will cost up to about $0.08.")
+    await dialog.findByText("Do you want to go ahead?")
     press("Make overview", dialog)
-    await dialog.findByText("This will cost up to about $0.20.")
-    expect(dialog.getByRole("alert").textContent).toBe(error)
+    expect((await dialog.findByRole("alert")).textContent).toBe(error)
+    expect(screen.getByRole("dialog").textContent).not.toMatch(/\$|cost|price/i)
     expect(dialog.getByText(/^2 files have not been read yet/)).toBeTruthy()
     expect(calls.map((c) => c.method)).toEqual(["GET", "POST"])
     expect(refresh).not.toHaveBeenCalled()
@@ -199,7 +201,7 @@ describe("CourseOverview", () => {
     expect(screen.getByRole("alert").textContent).toBe("The AI balance is empty.")
     press("Try again")
     const dialog = within(await screen.findByRole("dialog"))
-    await dialog.findByText("This will cost up to about $0.08.")
+    await dialog.findByText("Do you want to go ahead?")
     press("Make overview", dialog)
     await waitFor(() =>
       expect(calls.at(-1)).toMatchObject({ method: "POST", body: { mode: "resume", shownUsd: 0.08 } }),
@@ -544,14 +546,14 @@ describe("when the files have changed since it was made", () => {
   const lines = ["Changed: Warm up, Shoulder", "Not in it yet: Knee", "No files ready in: Hip"]
   const noticeLines = () => within(screen.getByText(NOTICE).parentElement!).getAllByRole("listitem")
 
-  it("says which modules, above the overview, with the one Make again button, which shows the cost first", async () => {
+  it("says which modules, above the overview, with the one Make again button, which asks first", async () => {
     const calls = stubFetch(COST)
     show(view(), changes)
     expect(noticeLines().map((l) => l.textContent)).toEqual(lines)
     const text = document.body.textContent ?? ""
     expect(text.indexOf("Course point.")).toBeGreaterThan(text.indexOf(NOTICE))
     press("Make again")
-    await within(screen.getByRole("dialog")).findByText("This will cost up to about $0.08.")
+    await within(screen.getByRole("dialog")).findByText("Do you want to go ahead?")
     expect(calls.map((c) => c.method)).toEqual(["GET"])
   })
 
@@ -626,12 +628,12 @@ describe("the Report tab", () => {
     return screen.getByRole("tabpanel")
   }
 
-  it("with none yet: the cost is the report's own, and is accepted before anything starts", async () => {
+  it("with none yet: it asks about the report, and nothing starts before the yes", async () => {
     const calls = stubFetch(COST)
     expect(showReport(null).textContent).toContain("A longer write-up of every file")
     press("Make report")
     const dialog = within(screen.getByRole("dialog", { name: "Make report" }))
-    await dialog.findByText("This will cost up to about $0.08.")
+    await dialog.findByText("Do you want to go ahead?")
     press("Make report", dialog)
     await waitFor(() => expect(refresh).toHaveBeenCalled())
     expect(calls).toEqual([
@@ -740,13 +742,13 @@ describe("the Listen tab", () => {
   )
   const NOTICE = "Your report has changed since this was made."
 
-  it("with a report and no audio yet: the cost is the audio's own, and is accepted first", async () => {
+  it("with a report and no audio yet: it asks about the audio first", async () => {
     const calls = stubFetch({ ...COST, unreadFiles: 0 })
     render(page(null))
     open("Listen")
     press("Make audio")
     const dialog = within(screen.getByRole("dialog", { name: "Make audio" }))
-    await dialog.findByText("This will cost up to about $0.08.")
+    await dialog.findByText("Do you want to go ahead?")
     press("Make audio", dialog)
     await waitFor(() => expect(refresh).toHaveBeenCalled())
     expect(calls).toEqual([
