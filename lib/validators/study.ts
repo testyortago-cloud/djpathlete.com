@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { AREA_NAME_MAX, MAX_AREAS, isBodyAreaCode, type StudyBodyArea } from "@/lib/study/body-areas"
+import { isLoomUrl, NOT_LOOM_LINK } from "@/lib/study/folder-map"
 import { QUESTION_MAX } from "@/lib/study/question-view"
 import { SEARCH_MAX, SEARCH_MIN } from "@/lib/study/search"
 import { cleanTitle, TOPIC_TITLE_MAX } from "@/lib/study/topics"
@@ -46,6 +47,9 @@ const studyGenerateKind = z.enum(
   "Only the overview, the report and the audio can be made.",
 )
 export const studyGenerateQuerySchema = z.object({ kind: studyGenerateKind })
+
+/** A link to one video on Loom. */
+export const loomLinkSchema = z.string().trim().max(2000).refine(isLoomUrl, NOT_LOOM_LINK)
 
 /** Starting anything that spends money: the caller must say outright that the coach said yes. */
 const costAccepted = {

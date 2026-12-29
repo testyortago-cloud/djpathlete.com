@@ -23,17 +23,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
-import {
-  ExternalLink,
-  File as FileIcon,
-  FileText,
-  FolderInput,
-  GripVertical,
-  Image as ImageIcon,
-  Plus,
-  RotateCcw,
-  Video,
-} from "lucide-react"
+import { ExternalLink, File as FileIcon, FolderInput, GripVertical, Plus, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { DataTableBadge, type DataTableBadgeTone } from "@/components/ui/data-table"
@@ -46,7 +36,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { ConfirmDelete, InlineText } from "@/components/admin/study/inline-controls"
 import { STUDY_API, messageOf, studyApi } from "@/components/admin/study/study-api"
-import { FILE_NAME, formatSize } from "@/components/admin/study/StudyUploader"
+import { FILE_NAME, formatSize, KIND_ICON } from "@/components/admin/study/StudyUploader"
 import { TAP, useRefreshWhile } from "@/components/admin/study/WriteUpPanel"
 import { PasteTranscript } from "@/components/admin/study/PasteTranscript"
 import type { StudyFileStatus } from "@/lib/db/study-files"
@@ -69,8 +59,6 @@ const STATUS: Record<StudyFileStatus, { label: string; tone: DataTableBadgeTone 
 const STOPPED = { label: "Upload stopped", tone: "warning" } as const
 /** A Loom with no transcript: only pasting one gets it read, so it is not "Waiting to be read". */
 const NO_TRANSCRIPT = { label: "Needs a transcript", tone: "warning" } as const
-
-const KIND_ICON = { pdf: FileText, document: FileIcon, image: ImageIcon, video: Video, loom: Video }
 
 export function CourseStructure({
   courseId,

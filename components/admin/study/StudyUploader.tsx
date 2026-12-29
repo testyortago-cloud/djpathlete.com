@@ -8,7 +8,22 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { CheckCircle2, Clock, FolderUp, Loader2, Plus, Sparkles, TriangleAlert, Upload, XCircle } from "lucide-react"
+import {
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  File as FileIcon,
+  FileText,
+  FolderUp,
+  Image as ImageIcon,
+  Loader2,
+  Plus,
+  Sparkles,
+  TriangleAlert,
+  Upload,
+  Video,
+  XCircle,
+} from "lucide-react"
 import { ArrangeBoard, focusSoon } from "@/components/admin/study/ArrangeBoard"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -67,6 +82,8 @@ const SORTED = "study-sorted"
  */
 export const FILE_NAME = "min-w-0 flex-1 wrap-anywhere max-sm:basis-[calc(100%-1.75rem)]"
 
+export const KIND_ICON = { pdf: FileText, document: FileIcon, image: ImageIcon, video: Video, loom: Video }
+
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
@@ -76,11 +93,12 @@ export function formatSize(bytes: number): string {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 const baseName = (path: string) => path.split("/").pop() ?? path
-/** A link that he pasted has no name of its own. */
-const itemName = (item: PlannedItem) =>
-  item.kind === "file"
-    ? baseName(item.path)
-    : `Loom link: ${LOOM_PATH.test(item.path) ? item.url : loomTitle(item.path)}`
+/** "2 files · 1 Loom link" */
+function countOf(items: PlannedItem[]) {
+  const looms = items.filter((i) => i.kind === "loom").length
+  const files = items.length - looms
+  return [files && plural(files, "file"), looms && plural(looms, "Loom link")].filter(Boolean).join(" · ")
+}
 const loomTitle = (path: string) =>
   baseName(path)
     .replace(/\.[^.]*$/, "")
@@ -136,6 +154,8 @@ export function StudyUploader({
   const [lengths, setLengths] = useState<Map<string, number | null>>(new Map())
   const [checking, setChecking] = useState(0)
   const [loomLinks, setLoomLinks] = useState<string[]>([])
+  /** What Loom calls each video that he pasted, by its link. */
+  const [loomTitles, setLoomTitles] = useState<Map<string, string>>(new Map())
   const [loomText, setLoomText] = useState("")
   const [loomError, setLoomError] = useState("")
   const [courseName, setCourseName] = useState("")
@@ -181,6 +201,15 @@ export function StudyUploader({
       return m ? (loomLinks[Number(m[1]) - 1] ?? null) : parseWebloc(weblocs.get(path) ?? "")
     })
   }, [files, weblocs, lengths, loomLinks])
+
+  /** A link that he pasted has no name of its own: Loom's title for it, and the link until that is here. */
+  const nameOf = (item: PlannedItem) =>
+    item.kind === "file"
+      ? baseName(item.path)
+      : LOOM_PATH.test(item.path)
+        ? (loomTitles.get(item.url) ?? item.url)
+        : loomTitle(item.path)
+  const itemName = (item: PlannedItem) => (item.kind === "loom" ? `Loom link: ${nameOf(item)}` : nameOf(item))
 
   const loose = (!courseId && plan.courses.find((c) => c.title === "")?.loose) || []
   const looseItems = loose.map((item) => ({ id: item.path, name: itemName(item) }))
@@ -296,6 +325,11 @@ export function StudyUploader({
     setLoomError("")
     setLoomLinks((prev) => [...prev, url])
     setLoomText("")
+    // Only so that he sees which video it is. Without a title the link itself is shown.
+    api<{ title: string | null }>(`${BASE}/files/loom-title`, "POST", { source_url: url }).then(
+      ({ title }) => title && setLoomTitles((prev) => new Map([...prev, [url, title]])),
+      () => {},
+    )
   }
 
   function chosen(input: HTMLInputElement) {
@@ -438,7 +472,7 @@ export function StudyUploader({
       c.loose.forEach((item, i) =>
         list.push({
           key: `${ci}.loose.${i}`,
-          name: item.kind === "loom" ? `Loom link: ${item.url}` : baseName(item.path),
+          name: itemName(item),
           size: item.kind === "file" ? item.size : undefined,
           item,
           course: ci,
@@ -654,7 +688,7 @@ export function StudyUploader({
       {plan.courses.length > 0 && (
         <div className="space-y-3">
           {plan.courses.map((c) => {
-            const count = c.modules.reduce((n, m) => n + m.items.length, 0) + c.loose.length
+            const items = [...c.modules.flatMap((m) => m.items), ...c.loose]
             const nameless = !courseId && c.title === ""
             if (nameless && board) {
               return (
@@ -710,27 +744,34 @@ export function StudyUploader({
                   <p className="font-semibold text-primary">{c.title}</p>
                 )}
                 <p className="mt-1 text-sm text-muted-foreground">
-                  {plural(c.modules.length, "module")} · {plural(count, "file")}
+                  {plural(c.modules.length, "module")} · {countOf(items)}
                 </p>
-                <ul className="mt-2 space-y-1 text-sm">
-                  {c.modules.map((m) => (
-                    <li key={m.title} className="flex justify-between gap-3">
-                      <span className="truncate max-sm:whitespace-normal">{m.title}</span>
-                      <span className="shrink-0 text-muted-foreground">{plural(m.items.length, "file")}</span>
-                    </li>
-                  ))}
-                  {c.loose.length > 0 && (
-                    <li className="flex justify-between gap-3">
-                      <span>Not in a module</span>
-                      <span className="shrink-0 text-muted-foreground">{plural(c.loose.length, "file")}</span>
-                    </li>
+                {/* A big folder scrolls in its own box, so that Upload stays near. */}
+                <div className="mt-3 max-h-96 space-y-4 overflow-y-auto text-sm">
+                  {[...c.modules, { title: "Not in a module", items: c.loose }].map(
+                    (m, i) =>
+                      m.items.length > 0 && (
+                        <div key={i}>
+                          <p className="flex justify-between gap-3">
+                            <span className="min-w-0 font-medium">{m.title}</span>
+                            <span className="shrink-0 text-muted-foreground">{countOf(m.items)}</span>
+                          </p>
+                          <ul aria-label={m.title} className="mt-1 divide-y divide-border border-t border-border">
+                            {m.items.map((item) => (
+                              <PlannedRow key={item.path} item={item} name={nameOf(item)} />
+                            ))}
+                          </ul>
+                        </div>
+                      ),
                   )}
-                </ul>
+                </div>
                 {nameless && (
                   <div className="mt-4 border-t border-border pt-4">
-                    {sortButton(count === 1 ? "Suggest a course for it" : "Suggest courses for these")}
+                    {sortButton(items.length === 1 ? "Suggest a course for it" : "Suggest courses for these")}
                     <p className="mt-2 text-sm text-muted-foreground">
-                      {count === 1 ? "Is it from a course you have already?" : "Are they from more than one course?"}{" "}
+                      {items.length === 1
+                        ? "Is it from a course you have already?"
+                        : "Are they from more than one course?"}{" "}
                       Study looks at the file names and puts each file in a course, one you have or a new one.
                     </p>
                   </div>
@@ -780,6 +821,30 @@ export function StudyUploader({
         </Button>
       </div>
     </div>
+  )
+}
+
+/** One file or Loom that he is about to add. A Loom opens in a new tab, so that he can check it is the right video. */
+function PlannedRow({ item, name }: { item: PlannedItem; name: string }) {
+  const Icon = KIND_ICON[item.kind === "loom" ? "loom" : item.fileKind]
+  return (
+    <li className="flex items-center gap-3 py-2 max-sm:flex-wrap">
+      <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span className={FILE_NAME}>{name}</span>
+      {item.kind === "loom" ? (
+        <a
+          href={item.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Open in Loom: ${name}`}
+          className="inline-flex shrink-0 items-center gap-1 underline underline-offset-2 hover:text-primary max-md:min-h-11"
+        >
+          <ExternalLink className="size-3.5" aria-hidden="true" /> Open in Loom
+        </a>
+      ) : (
+        <span className="shrink-0 text-xs text-muted-foreground">{formatSize(item.size)}</span>
+      )}
+    </li>
   )
 }
 

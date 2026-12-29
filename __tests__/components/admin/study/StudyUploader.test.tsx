@@ -41,6 +41,8 @@ function stubFetch(
     read?: { queued: number } | { status: number }
     /** What Study says when it is asked which course each file is from: a list of groups, or why it can't. */
     sorts?: ({ title: string; items: number[] }[] | string)[]
+    /** What Loom calls each video, by its link. A link that is not here has no title to give. */
+    loomTitles?: Record<string, string>
   } = {},
 ) {
   const calls: string[] = []
@@ -52,8 +54,11 @@ function stubFetch(
       const method = init?.method ?? "GET"
       if (method === "OPTIONS") return THERE()
       if (url === "/api/session/alive") return Response.json({ alive: false })
-      calls.push(`${method} ${url}`)
       const body = init?.body ? JSON.parse(String(init.body)) : {}
+      // Only looks a name up, so it is not one of the calls that add something.
+      if (url === "/api/admin/study/files/loom-title")
+        return Response.json({ title: opts.loomTitles?.[body.source_url] ?? null })
+      calls.push(`${method} ${url}`)
       bodies.push({ url, ...body })
       const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
       n += 1
@@ -465,6 +470,62 @@ describe("StudyUploader", () => {
     expect(await screen.findByText(/Failed — The upload stopped\. Check your connection/)).toBeTruthy()
   })
 
+  // He pasted six links and the page said "6 files": he could not see which.
+  describe("what he is adding", () => {
+    const LINK = "https://www.loom.com/share/abc123"
+    const OTHER = "https://www.loom.com/share/def456"
+    function paste(url: string) {
+      fireEvent.change(screen.getByLabelText("Paste a Loom link"), { target: { value: url } })
+      fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    }
+    const rows = (list: HTMLElement) =>
+      within(list)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent)
+
+    it("is listed by name and size, under its module", async () => {
+      stubFetch()
+      render(<StudyUploader />)
+      pick([file("Course/Week 1/a.pdf", 2048), file("Course/Week 1/b.pdf"), file("Course/notes.pdf")])
+      expect(rows(await screen.findByRole("list", { name: "Week 1" }))).toEqual(["a.pdf2 KB", "b.pdf10 B"])
+      expect(rows(screen.getByRole("list", { name: "Not in a module" }))).toEqual(["notes.pdf10 B"])
+      expect(screen.getByText("1 module · 3 files")).toBeTruthy()
+    })
+
+    it("shows each Loom by its title, else by its link, and opens it in a new tab", async () => {
+      stubFetch({ loomTitles: { [LINK]: "Shoulder rehab, part 1" } })
+      render(<StudyUploader courseId="c9" />)
+      paste(LINK)
+      paste(OTHER)
+      await screen.findByText("Shoulder rehab, part 1")
+      expect(screen.getByText(OTHER)).toBeTruthy()
+      expect(screen.getByText("0 modules · 2 Loom links")).toBeTruthy()
+      const open = screen.getByRole("link", { name: "Open in Loom: Shoulder rehab, part 1" }) as HTMLAnchorElement
+      expect([open.href, open.target, open.rel]).toEqual([LINK, "_blank", "noopener noreferrer"])
+      expect((screen.getByRole("link", { name: `Open in Loom: ${OTHER}` }) as HTMLAnchorElement).href).toBe(OTHER)
+      // The list that shows how each one is going says the same names.
+      tick()
+      fireEvent.click(uploadButton())
+      expect(await screen.findByText("Loom link: Shoulder rehab, part 1")).toBeTruthy()
+    })
+
+    it("still lists a Loom when its title can't be looked up", async () => {
+      vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")))
+      render(<StudyUploader courseId="c9" />)
+      paste(LINK)
+      expect(await screen.findByText(LINK)).toBeTruthy()
+    })
+
+    it("asks which course a Loom is from by its title", async () => {
+      const calls = stubFetch({ loomTitles: { [LINK]: "Shoulder rehab, part 1" }, sorts: [[]] })
+      render(<StudyUploader />)
+      paste(LINK)
+      await screen.findByText("Shoulder rehab, part 1")
+      fireEvent.click(screen.getByRole("button", { name: "Suggest a course for it" }))
+      await waitFor(() => expect(calls.bodies[0]?.items).toEqual(["Loom link: Shoulder rehab, part 1"]))
+    })
+  })
+
   describe("with courseId (adding to a course that exists)", () => {
     it("asks for no course name, makes no course, and sends loose files and Loom links to that course", async () => {
       const calls = stubFetch()
@@ -480,7 +541,7 @@ describe("StudyUploader", () => {
         target: { value: "https://www.loom.com/share/abc123" },
       })
       fireEvent.click(screen.getByRole("button", { name: "Add" }))
-      await screen.findByText(/0 modules · 2 files/)
+      await screen.findByText("0 modules · 1 file · 1 Loom link")
       expect(screen.queryByLabelText("Course name")).toBeNull()
       tick()
       await waitFor(() => expect((uploadButton() as HTMLButtonElement).disabled).toBe(false))

@@ -16,8 +16,9 @@ import { getStudyCourse, updateStudyCourse } from "@/lib/db/study-courses"
 import { createStudyFile, deleteStudyFile } from "@/lib/db/study-files"
 import { getAdminStorage } from "@/lib/firebase-admin"
 import { classifyStudyFile, STUDY_RESUMABLE_OVER_BYTES, studySizeRefusal } from "@/lib/study/file-kinds"
-import { NOT_LOOM_LINK } from "@/lib/study/folder-map"
+import { loomVideoTitle } from "@/lib/study/loom-title"
 import { isNotFound, notFound, parseWith, studyGate } from "@/lib/study/route-guard"
+import { loomLinkSchema } from "@/lib/validators/study"
 
 const FILE_UPLOADED: AuditAction = "study.file_uploaded"
 const UPLOAD_URL_EXPIRY_MS = 15 * 60 * 1000
@@ -26,39 +27,6 @@ const SESSION_EXPIRY_SECONDS = 7 * 24 * 60 * 60
 
 function sanitizeFilename(name: string): string {
   return name.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 120)
-}
-
-function isLoomUrl(value: string): boolean {
-  try {
-    const u = new URL(value)
-    return (
-      u.protocol === "https:" &&
-      (u.hostname === "loom.com" || u.hostname === "www.loom.com") &&
-      (u.pathname.startsWith("/share/") || u.pathname.startsWith("/embed/"))
-    )
-  } catch {
-    return false
-  }
-}
-
-/** A slow answer from Loom only costs the video its title, so it is not waited on for long. */
-const LOOM_TITLE_MS = 3000
-
-/**
- * The video's title from Loom's public oEmbed answer, or null when Loom does not give one (a private or deleted
- * video, no answer in time). A pasted link has no name of its own, and a saved .webloc's name often ends "_ Loom".
- */
-async function loomVideoTitle(sourceUrl: string): Promise<string | null> {
-  try {
-    const res = await fetch(`https://www.loom.com/v1/oembed?url=${encodeURIComponent(sourceUrl)}`, {
-      signal: AbortSignal.timeout(LOOM_TITLE_MS),
-    })
-    if (!res.ok) return null
-    const { title } = (await res.json()) as { title?: unknown }
-    return typeof title === "string" && title.trim() ? title.trim().slice(0, 200) : null
-  } catch {
-    return null
-  }
 }
 
 // z.guid(), not .uuid(): repo ids like 00000000-0000-0000-0000-000000000001 fail the stricter check.
@@ -108,7 +76,7 @@ const loomSchema = z
   .object({
     ...placement,
     kind: z.literal("loom"),
-    source_url: z.string().trim().max(2000).refine(isLoomUrl, NOT_LOOM_LINK),
+    source_url: loomLinkSchema,
     title: z.string().trim().max(200).optional(),
   })
   .refine(needsModule, NEEDS_MODULE)
