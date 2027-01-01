@@ -212,7 +212,7 @@ describe("POST /courses/[id]/generate", () => {
     expect(claimMock).not.toHaveBeenCalled()
   })
 
-  it.each(["uploaded", "failed", "uploading", "processing"])(
+  it.each(["uploaded", "failed"])(
     "keeps 'Press Read files first' when a file is still %s next to one that could not be read",
     async (status) => {
       planMock.mockResolvedValue({ parts: [], unreadFiles: 1 })
@@ -223,6 +223,41 @@ describe("POST /courses/[id]/generate", () => {
       expect(await errorOf(await get())).toBe(NOTHING_READ)
     },
   )
+
+  // None of these has a "Read files" button on the page to press: it sends none of them.
+  const PASTE =
+    'None of this course\'s files have been read yet. Go to "Files" and paste the transcript of a Loom first.'
+  const COMING = "None of this course's files have been read yet. Wait until Study has read one."
+  const loom = { id: "l1", kind: "loom", status: "uploaded" }
+  it.each([
+    ["Looms with no transcript", [loom, { ...loom, id: "l2" }], PASTE],
+    [
+      "a Loom with no transcript, next to one that could not be read",
+      [loom, { id: "f1", status: "unreadable" }],
+      PASTE,
+    ],
+    ["a file being read", [{ id: "f1", status: "processing" }], COMING],
+    ["a file being read, next to a Loom with no transcript", [loom, { id: "f1", status: "processing" }], COMING],
+    ["a file on its way up", [{ id: "f1", status: "uploading", created_at: new Date().toISOString() }], COMING],
+    [
+      "an upload that stopped",
+      [{ id: "f1", status: "uploading", created_at: "2026-01-01T00:00:00Z" }],
+      "None of this course's files have been read yet. An upload stopped. Delete it and add the file again.",
+    ],
+    [
+      "a Loom with no transcript, next to a PDF to read",
+      [loom, { id: "f1", kind: "pdf", status: "uploaded" }],
+      NOTHING_READ,
+    ],
+  ])("says what to do when all it has is %s", async (_, files, said) => {
+    planMock.mockResolvedValue({ parts: [], unreadFiles: 1 })
+    listFilesMock.mockResolvedValue(files)
+    for (const res of [await get(), await post()]) {
+      expect(res.status).toBe(409)
+      expect(await errorOf(res)).toBe(said)
+    }
+    expect(claimMock).not.toHaveBeenCalled()
+  })
 
   it("a course with no files at all says to add files first, not to press Read files (which is not there)", async () => {
     planMock.mockResolvedValue({ parts: [], unreadFiles: 0 })

@@ -9,11 +9,12 @@ import { getStudyCourse } from "@/lib/db/study-courses"
 import { listStudyFiles } from "@/lib/db/study-files"
 import { claimStudyOutput, getStudyOutput, type StudyOutput, type WriteUpKind } from "@/lib/db/study-outputs"
 import { REPORT_FIRST } from "@/lib/study/audio-view"
+import { isWaitingToBeRead, needsTranscript, UPLOAD_STOPPED, uploadStopped } from "@/lib/study/course-status"
 import { COST_CHANGED, costsMore } from "@/lib/study/estimate"
 import { loadWriteUpPlan } from "@/lib/study/report-plan"
 import { idTarget, notFound, parseBody, parseWith, studyGate } from "@/lib/study/route-guard"
 import { sendStudyOutput } from "@/lib/study/start-generating"
-import { COURSE_READS_FROM } from "@/lib/study/start-processing"
+import { readFilesSends } from "@/lib/study/start-processing"
 import { studyGenerateQuerySchema, studyGenerateSchema } from "@/lib/validators/study"
 
 const STARTED: Record<WriteUpKind, AuditAction> = {
@@ -29,20 +30,22 @@ const nothingToCarryOn = (kind: WriteUpKind) =>
 const NO_FILES = "This course has no files yet. Add files first."
 const NONE_READABLE =
   "None of this course's files could be read. Press Try again on a file, or add a copy that is easier to read."
+const NOT_READ = "None of this course's files have been read yet."
 /**
- * Why there is nothing to make it from. The audio is made from the report, the other two from the files: none at all
- * ("Read files" is not even on the page then), or none read. When every file is one it could not read, "Read files" is
- * not on the page either (it sends only COURSE_READS_FROM): that sentence points at the file's own Try again instead.
+ * Why there is nothing to make it from, and what to press. The audio is made from the report, the other two from the
+ * files. "Read files" is named only when it is on the page (readFilesSends, which its button counts too): it sends no
+ * Loom without a transcript, no file on its way, and none that could not be read.
  */
 async function nothingToUse(kind: WriteUpKind, businessId: string, courseId: string): Promise<string> {
   if (kind === "audio") return REPORT_FIRST
   const files = await listStudyFiles(businessId, courseId)
   if (!files.length) return NO_FILES
-  const comingOrWaiting = (status: string) =>
-    COURSE_READS_FROM.some((s) => s === status) || ["uploading", "processing"].includes(status)
-  if (files.some((f) => f.status === "unreadable") && !files.some((f) => comingOrWaiting(f.status)))
-    return NONE_READABLE
-  return "None of this course's files have been read yet. Press Read files first."
+  if (files.some(readFilesSends)) return `${NOT_READ} Press Read files first.`
+  if (files.some((f) => isWaitingToBeRead(f) && !needsTranscript(f)))
+    return `${NOT_READ} Wait until Study has read one.`
+  if (files.some(needsTranscript)) return `${NOT_READ} Go to "Files" and paste the transcript of a Loom first.`
+  if (files.some((f) => uploadStopped(f))) return `${NOT_READ} An upload stopped. ${UPLOAD_STOPPED}`
+  return NONE_READABLE
 }
 
 /** What Try again would carry on from; null when the next run starts from nothing. claimStudyOutput has the same rule. */
