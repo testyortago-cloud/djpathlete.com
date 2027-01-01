@@ -10,6 +10,7 @@ import { Check, ChevronRight, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-r
 import { Button } from "@/components/ui/button"
 import {
   DataTable,
+  DataTableBadge,
   DataTableCard,
   DataTableCell,
   DataTableEmpty,
@@ -61,12 +62,16 @@ export function TopicsPanel({
   const [adding, setAdding] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [nothingNew, setNothingNew] = useState(false)
+  /** Removed since he opened the page. Each leaves its line in its place, so that no other row moves under his finger. */
+  const [removed, setRemoved] = useState<TopicView[]>([])
 
   useRefreshWhile(topics.some((t) => t.page === "writing"))
 
+  const isRemoved = (t: TopicView) => removed.some((r) => r.id === t.id)
+  const lines = [...topics.filter((t) => !isRemoved(t)), ...removed].sort((a, b) => a.title.localeCompare(b.title))
   const groups = topicAreas(areas)
     .filter(({ area }) => !filter || filter === (area ?? GENERAL))
-    .map(({ area, label }) => ({ area, label, own: topics.filter((t) => t.area === area) }))
+    .map(({ area, label }) => ({ area, label, own: lines.filter((t) => t.area === area) }))
     .filter((g) => g.own.length > 0)
 
   function suggested(answer: { added: number; problem: string | null } | null, refused: string | null) {
@@ -74,6 +79,7 @@ export function TopicsPanel({
     setProblem(refused ?? answer?.problem ?? null)
     if (answer?.added) toast.success(`${answer.added} new ${answer.added === 1 ? "topic" : "topics"} suggested`)
     setNothingNew(answer !== null && !answer.added && !answer.problem)
+    setRemoved([])
     void refreshAfter(router)
   }
 
@@ -154,9 +160,18 @@ export function TopicsPanel({
                   {label}
                 </th>
               </tr>
-              {own.map((t) => (
-                <TopicRow key={t.id} topic={t} toNextRow={toNextRow} />
-              ))}
+              {own.map((t) =>
+                isRemoved(t) ? (
+                  <RemovedRow key={`${t.id}-removed`} topic={t} />
+                ) : (
+                  <TopicRow
+                    key={t.id}
+                    topic={t}
+                    toNextRow={toNextRow}
+                    onRemoved={() => setRemoved((prev) => [...prev, t])}
+                  />
+                ),
+              )}
             </tbody>
           ))}
           {groups.length === 0 && (
@@ -183,16 +198,47 @@ export function TopicsPanel({
           onDone={suggested}
         />
       )}
-      {adding && <AddTopic areas={areas} onClose={() => setAdding(false)} />}
+      {adding && <AddTopic areas={areas} onAdded={() => setRemoved([])} onClose={() => setAdding(false)} />}
     </div>
   )
 }
 
-function TopicRow({ topic, toNextRow }: { topic: TopicView; toNextRow: ReturnType<typeof useNextRow> }) {
+/** Where a topic was: as tall as it was, with nothing to press. */
+function RemovedRow({ topic }: { topic: TopicView }) {
+  return (
+    <DataTableRow className="text-muted-foreground">
+      <DataTableCell muted className="wrap-anywhere">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="inline-flex min-h-11 items-center line-through md:min-h-0">{topic.title}</span>
+          <DataTableBadge>Removed</DataTableBadge>
+        </div>
+        <p className="mt-1 text-xs md:hidden">{coursesLine(topic)}</p>
+      </DataTableCell>
+      <DataTableCell muted className="hidden wrap-anywhere md:table-cell">
+        {coursesLine(topic)}
+      </DataTableCell>
+      <DataTableCell>
+        {/* A suggestion had two buttons, one above the other on a phone. */}
+        <div className={cn("md:h-9", topic.kept ? "h-11" : "h-24")} />
+      </DataTableCell>
+    </DataTableRow>
+  )
+}
+
+function TopicRow({
+  topic,
+  toNextRow,
+  onRemoved,
+}: {
+  topic: TopicView
+  toNextRow: ReturnType<typeof useNextRow>
+  onRemoved: () => void
+}) {
   const router = useRouter()
   const keepButton = useRef<HTMLButtonElement>(null)
   const removeButton = useRef<HTMLButtonElement>(null)
   const [busy, setBusy] = useState(false)
+  const [keptNow, setKeptNow] = useState(false)
   const url = `${TOPICS_API}/${topic.id}`
   const page = `/admin/study/topics/${topic.id}`
   const courses = coursesLine(topic)
@@ -203,6 +249,8 @@ function TopicRow({ topic, toNextRow }: { topic: TopicView; toNextRow: ReturnTyp
     try {
       await studyApi(url, method, body)
       toast.success(method === "PATCH" ? "Topic kept" : "Topic removed")
+      if (method === "PATCH") setKeptNow(true)
+      else onRemoved()
       router.refresh()
     } catch (err) {
       toast.error(messageOf(err))
@@ -248,18 +296,25 @@ function TopicRow({ topic, toNextRow }: { topic: TopicView; toNextRow: ReturnTyp
         <div className="flex items-center justify-end gap-1">
           <div className="flex flex-col justify-end gap-2 md:flex-row">
             {topic.kept ? (
-              <ConfirmDelete
-                name={topic.title}
-                title={`Remove "${topic.title}"?`}
-                description={
-                  topic.typed
-                    ? "This takes it off your list. You can add it again."
-                    : "This takes it off your list, and it will not be suggested again. To bring it back, add it by name."
-                }
-                action="Remove"
-                onConfirm={() => change("DELETE")}
-                trigger={remove()}
-              />
+              <>
+                {/* The room of the Keep button he pressed, above Remove on a phone: without it the next row moves up. */}
+                {keptNow && <span className="h-11 md:hidden" />}
+                <ConfirmDelete
+                  name={topic.title}
+                  title={`Remove "${topic.title}"?`}
+                  description={
+                    !topic.typed
+                      ? "This takes it off your list, and it will not be suggested again. To bring it back, add it by name."
+                      : topic.page === "none"
+                        ? "This takes it off your list. You can add it again."
+                        : // removeStudyTopic deletes a typed topic's row, and its page and flags go with it.
+                          "This takes it off your list. Its page is deleted too, with every line you flagged as wrong. If you add the topic again, its page has to be made again."
+                  }
+                  action="Remove"
+                  onConfirm={() => change("DELETE")}
+                  trigger={remove()}
+                />
+              </>
             ) : (
               <>
                 <Button
@@ -292,7 +347,7 @@ function TopicRow({ topic, toNextRow }: { topic: TopicView; toNextRow: ReturnTyp
 }
 
 /** Mounted only while open, so it always starts empty. */
-function AddTopic({ areas, onClose }: { areas: BodyArea[]; onClose: () => void }) {
+function AddTopic({ areas, onAdded, onClose }: { areas: BodyArea[]; onAdded: () => void; onClose: () => void }) {
   const router = useRouter()
   const [title, setTitle] = useState("")
   const [area, setArea] = useState("")
@@ -305,6 +360,7 @@ function AddTopic({ areas, onClose }: { areas: BodyArea[]; onClose: () => void }
     try {
       const { restored } = await studyApi<{ restored: boolean }>(TOPICS_API, "POST", { title, body_area: area || null })
       toast.success(restored ? "You removed this before. It is back in your list." : "Topic added")
+      onAdded()
       router.refresh()
       onClose()
     } catch (err) {

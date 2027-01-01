@@ -21,7 +21,8 @@ const courses = [
 ]
 
 describe("toTopicViews", () => {
-  it("goes by body area in the fixed order, General last, kept ones first, then by name; never a removed one", () => {
+  // Not kept ones first: pressing Keep then moved the row up, and a quick second press was on another topic.
+  it("goes by body area in the fixed order, General last, then by name, kept or not; never a removed one", () => {
     const views = toTopicViews(
       [
         topic("Z general"),
@@ -36,8 +37,8 @@ describe("toTopicViews", () => {
       { passages: [], files: [] },
     )
     expect(views.map((v) => [v.title, v.area, v.kept])).toEqual([
-      ["z knee", "knee", true],
       ["a knee", "knee", false],
+      ["z knee", "knee", true],
       ["A neck", "neck", false],
       ["b neck", "neck", false],
       ["Z general", null, false],
@@ -72,9 +73,9 @@ describe("toTopicViews", () => {
       { passages: [], files: [] },
     )
     expect(views.map((v) => [v.courses, v.typed])).toEqual([
-      [[], true], // kept, so it comes first
       [["Hip rehab"], false],
       [[], false],
+      [[], true],
     ])
   })
 })

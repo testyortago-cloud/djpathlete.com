@@ -406,8 +406,8 @@ describe("the page of one area", () => {
   it("lists the topics with the badges of the Topics page, and never a removed one", async () => {
     await openArea("knee")
     expect(rows(PARTS.topics).map((r) => r.textContent)).toEqual([
-      "Runner's kneeKeptCould not be written",
       "Jumper's kneeSuggested",
+      "Runner's kneeKeptCould not be written",
     ])
     expect(screen.getByRole("link", { name: "Runner's knee" }).getAttribute("href")).toBe("/admin/study/topics/t1")
   })

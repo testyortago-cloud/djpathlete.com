@@ -41,7 +41,8 @@ export default async function AdminStudyTopicsPage() {
       <StudySwitch open="Topics" openGaps={openGaps}>
         The subjects your courses cover. Keep the ones you want, remove the rest, or add your own.
       </StudySwitch>
-      <TopicsPanel topics={views} areas={areas} anyRead={anyRead} />
+      {/* By business: what he removed in one is not shown in another. */}
+      <TopicsPanel key={businessId} topics={views} areas={areas} anyRead={anyRead} />
     </div>
   )
 }

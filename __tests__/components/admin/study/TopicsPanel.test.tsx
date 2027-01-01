@@ -187,7 +187,10 @@ describe("keep and remove", () => {
 
   it.each([
     [KEPT, /will not be suggested again/],
-    [TYPED, /You can add it again/],
+    [TYPED, /^This takes it off your list. You can add it again.$/],
+    // Its page goes with it, for good: a typed topic is deleted, not put aside.
+    [{ ...TYPED, page: "ready" as const }, /Its page is deleted too, with every line you flagged as wrong/],
+    [{ ...TYPED, page: "uncovered" as const }, /its page has to be made again/],
   ])("asks before it removes a kept one", async (topic, words) => {
     const calls = stubFetch({ DELETE: () => new Response(null, { status: 204 }) })
     show([topic])
@@ -197,6 +200,59 @@ describe("keep and remove", () => {
     expect(calls).toEqual([])
     press("Remove", box)
     await waitFor(() => expect(calls).toEqual([{ method: "DELETE", url: `${API}/${topic.id}`, body: undefined }]))
+  })
+})
+
+// The list moved under his finger, so a quick second press was on another topic.
+describe("nothing moves when he keeps or removes one", () => {
+  const rows = () =>
+    screen
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) => r.querySelector("th, td")!.firstElementChild?.textContent ?? r.textContent)
+  const [A, B] = ["a", "b"].map((id): TopicView => ({ ...SUGGESTED, id, title: id }))
+
+  it("a removed one leaves its line in its place, with nothing to press, until the list is a new one", async () => {
+    stubFetch({
+      DELETE: () => new Response(null, { status: 204 }),
+      POST: json({ restored: false }),
+    })
+    const page = show([A, B])
+    press("Remove a")
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Topic removed"))
+    const draw = (topics: TopicView[]) =>
+      page.rerender(<TopicsPanel areas={[...STUDY_BODY_AREAS]} topics={topics} anyRead />)
+    draw([B])
+    expect(rows()).toEqual(["Knee", "aRemoved", "bSuggested"])
+    expect(within(screen.getByText("a").closest("tr")!).queryAllByRole("button")).toEqual([])
+    expect(within(screen.getByText("a").closest("tr")!).queryAllByRole("link")).toEqual([])
+
+    press("Add a topic")
+    fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "a" } })
+    press("Add topic")
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Topic added"))
+    draw([{ ...A, id: "a2", kept: true }, B])
+    expect(rows()).toEqual(["Knee", "aKeptNot written yet", "bSuggested"])
+  })
+
+  it("one that could not be removed stays as it was", async () => {
+    stubFetch({ DELETE: json({ error: "No." }, 500) })
+    show([A, B])
+    press("Remove a")
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(rows()).toEqual(["Knee", "aSuggested", "bSuggested"])
+  })
+
+  // On a phone Keep is above Remove: without it the row was half as tall, and the next one moved up.
+  it("a kept one leaves the room of its Keep button", async () => {
+    stubFetch({})
+    const page = show([A, B])
+    press("Keep a")
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Topic kept"))
+    page.rerender(<TopicsPanel areas={[...STUDY_BODY_AREAS]} topics={[{ ...A, kept: true }, B]} anyRead />)
+    const room = screen.getByRole("button", { name: "Remove a" }).previousElementSibling!
+    expect([room.tagName, room.className, room.textContent]).toEqual(["SPAN", "h-11 md:hidden", ""])
+    expect(rows()).toEqual(["Knee", "aKeptNot written yet", "bSuggested"])
   })
 })
 

@@ -45,8 +45,8 @@ function pageState(page: StudyTopicPage | undefined): TopicPageState {
 }
 
 /**
- * By body area, kept ones first, then by name. A removed topic is left out, and so is a course deleted since. Without
- * `library` nothing is compared, so none is out of date.
+ * By body area, then by name, so that Keep never moves a row under his finger. A removed topic is left out, and so is a
+ * course deleted since. Without `library` nothing is compared, so none is out of date.
  */
 export function toTopicViews(
   topics: StudyTopic[],
@@ -74,12 +74,7 @@ export function toTopicViews(
       outOfDate:
         !!library && !!page?.content && !isWriting(page) && isTopicOutOfDate(t.body_area, page.content, library),
     }))
-    .sort(
-      (a, b) =>
-        order.indexOf(a.area) - order.indexOf(b.area) ||
-        Number(b.kept) - Number(a.kept) ||
-        a.title.localeCompare(b.title),
-    )
+    .sort((a, b) => order.indexOf(a.area) - order.indexOf(b.area) || a.title.localeCompare(b.title))
 }
 
 export function coursesLine({ courses, typed, page }: Pick<TopicView, "courses" | "typed" | "page">): string {
