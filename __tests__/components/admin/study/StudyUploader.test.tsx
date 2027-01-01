@@ -202,6 +202,9 @@ describe("StudyUploader", () => {
       stubFetch()
       render(<StudyUploader />)
       const box = screen.getByLabelText("Paste a Loom link")
+      // Add would only refuse this one.
+      fireEvent.change(box, { target: { value: "https://example.com/video" } })
+      expect(hint()).toBe("To upload, add a file, a folder or a Loom link.")
       fireEvent.change(box, { target: { value: "https://www.loom.com/share/abc123" } })
       expect(hint()).toBe('To upload, press "Add" next to the Loom link.')
       fireEvent.click(screen.getByRole("button", { name: "Add" }))
@@ -214,11 +217,31 @@ describe("StudyUploader", () => {
       pick([file("a.pdf"), file("b.pdf")], "Files to add")
       fireEvent.click(await screen.findByRole("button", { name: "Suggest courses for these" }))
       await screen.findByText(/^Study found no course for them/)
-      expect(hint()).toBe("To upload, move 2 files to a course and tick the box.")
+      // Not the box yet: where the files go decides if it is asked, and moving one can empty it.
+      expect(hint()).toBe("To upload, move 2 files to a course.")
       fireEvent.click(screen.getByRole("button", { name: "Sort the 2 files not in a course yet" }))
       const name = await screen.findByDisplayValue("Knee")
       fireEvent.change(name, { target: { value: "" } })
-      expect(hint()).toBe("To upload, move 1 file to a course, give each course a name, and tick the box.")
+      expect(hint()).toBe("To upload, move 1 file to a course and give each course its own name.")
+      fireEvent.change(name, { target: { value: "hip" } }) // he has one of that name
+      expect(hint()).toBe("To upload, move 1 file to a course and give each course its own name.")
+      fireEvent.click(screen.getByRole("button", { name: "Take b.pdf off the list" }))
+      expect(hint()).toBe("To upload, give each course its own name and tick the box.")
+    })
+
+    it("can't be pressed while Study sorts the files, also when nothing else is left", async () => {
+      stubFetch({ sorts: [[{ title: "Knee", items: [0] }]] })
+      render(<StudyUploader courses={COURSES} />)
+      pick([file("a.pdf")], "Files to add")
+      await screen.findByLabelText("Course name")
+      nameIt("Knee")
+      tick()
+      expect(hint()).toBe("")
+      fireEvent.click(screen.getByRole("button", { name: "Suggest a course for it" }))
+      expect((uploadButton() as HTMLButtonElement).disabled).toBe(true)
+      expect(screen.queryByText(/^To upload,/)).toBeNull()
+      await screen.findByRole("button", { name: "Put them in one course" })
+      expect(hint()).toBe("To upload, tick the box.")
     })
 
     it("says nothing of it while the page is busy and says so itself, and he can't upload without the video", async () => {

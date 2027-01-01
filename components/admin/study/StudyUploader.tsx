@@ -255,14 +255,19 @@ export function StudyUploader({
   const allAllowed = targets.length > 0 && targets.every((t) => t.allowed)
   const busy = sorting || checking > 0
   /** What he still has to do. It is said under Upload: when the button was only grey, he could not see why. */
+  const noName = targets.some((t) => t.title === "")
   const left = planned.length
     ? [
         unsorted.length > 0 && `move ${plural(unsorted.length, "file")} to a course`,
-        targets.some((t) => t.title === "") && (board ? "give each course a name" : "give the course a name"),
-        clash && "change the name",
-        !allAllowed && !allowed && "tick the box",
+        board
+          ? (noName || clash) && "give each course its own name"
+          : clash
+            ? "change the name"
+            : noName && "give the course a name",
+        // Not before every file has its course: that decides if the box is asked, and a move can empty it (show).
+        unsorted.length === 0 && !allAllowed && !allowed && "tick the box",
       ].filter((step) => typeof step === "string")
-    : [loomText.trim() ? 'press "Add" next to the Loom link' : "add a file, a folder or a Loom link"]
+    : [isLoomUrl(loomText.trim()) ? 'press "Add" next to the Loom link' : "add a file, a folder or a Loom link"]
   const canUpload = !running && !busy && left.length === 0
 
   function sameName(t: Target) {
