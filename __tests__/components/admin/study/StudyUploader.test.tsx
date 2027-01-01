@@ -211,6 +211,30 @@ describe("StudyUploader", () => {
       expect(hint()).toBe("To upload, give the course a name and tick the box.")
     })
 
+    // Six links, and Upload left out the one that was still in the box, with no word.
+    it("a link still in the box stops it too, when there are others on the list", () => {
+      stubFetch()
+      render(<StudyUploader courseId="c9" saidAllowed />)
+      const box = screen.getByLabelText("Paste a Loom link") as HTMLInputElement
+      const type = (value: string) => fireEvent.change(box, { target: { value } })
+      const add = () => fireEvent.click(screen.getByRole("button", { name: "Add" }))
+      type("https://www.loom.com/share/abc123")
+      add()
+      expect(hint()).toBe("")
+      type(" https://www.loom.com/share/def456 ")
+      expect(hint()).toBe('To upload, press "Add" next to the Loom link.')
+      add()
+      expect(hint()).toBe("")
+      expect(screen.getByText("2 Loom links")).toBeTruthy()
+      // Add refuses these, so they must not hold him up.
+      for (const refused of ["https://www.loom.com/share/abc123 ", "https://example.com/video"]) {
+        type(refused)
+        add()
+        expect(box.value).toBe(refused)
+        expect(hint()).toBe("")
+      }
+    })
+
     it("a file that is in no course, also when none is", async () => {
       stubFetch({ sorts: [[], [{ title: "Knee", items: [0] }]] })
       render(<StudyUploader courses={COURSES} />)

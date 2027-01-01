@@ -254,10 +254,14 @@ export function StudyUploader({
   const unsorted = board ? looseIn(board, looseItems) : []
   const allAllowed = targets.length > 0 && targets.every((t) => t.allowed)
   const busy = sorting || checking > 0
-  /** What he still has to do. It is said under Upload: when the button was only grey, he could not see why. */
   const noName = targets.some((t) => t.title === "")
+  const pasted = loomText.trim()
+  // Without this, Upload left out a link that he had not added yet. One that Add would refuse does not stop him.
+  const notAdded = isLoomUrl(pasted) && !firstOf.has(fileKey({ url: pasted })) && 'press "Add" next to the Loom link'
+  /** What he still has to do. It is said under Upload: when the button was only grey, he could not see why. */
   const left = planned.length
     ? [
+        notAdded,
         unsorted.length > 0 && `move ${plural(unsorted.length, "file")} to a course`,
         board
           ? (noName || clash) && "give each course its own name"
@@ -267,7 +271,7 @@ export function StudyUploader({
         // Not before every file has its course: that decides if the box is asked, and a move can empty it (show).
         unsorted.length === 0 && !allAllowed && !allowed && "tick the box",
       ].filter((step) => typeof step === "string")
-    : [isLoomUrl(loomText.trim()) ? 'press "Add" next to the Loom link' : "add a file, a folder or a Loom link"]
+    : [notAdded || "add a file, a folder or a Loom link"]
   const canUpload = !running && !busy && left.length === 0
 
   function sameName(t: Target) {
