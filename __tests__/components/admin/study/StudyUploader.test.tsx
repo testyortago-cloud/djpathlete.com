@@ -566,6 +566,42 @@ describe("StudyUploader", () => {
       fireEvent.click(off("a.pdf"), { detail: 1 })
       fireEvent.click(off("b.pdf"), { detail: 2 })
       expect(offs()).toEqual(["b.pdf"])
+      fireEvent.click(off("b.pdf"), { detail: 3 }) // he goes on pressing
+      expect(offs()).toEqual([])
+    })
+
+    // What is under a file that goes moves up: Upload and the box he ticks were under the mouse for the second click.
+    it("nor does it press anything else in the box", async () => {
+      const calls = stubFetch()
+      const own = { [fileKey({ name: "a.pdf", size: 10 })]: "Shoulder" }
+      const page = render(<StudyUploader courseId="c9" saidAllowed own={own} />)
+      pick([file("a.pdf"), file("b.pdf")], "Files to add")
+      fireEvent.click(await screen.findByRole("button", { name: "Take it off the list" }), { detail: 1 })
+      fireEvent.click(uploadButton(), { detail: 2 })
+      expect(calls).toEqual([])
+      expect(offs()).toEqual(["b.pdf"])
+      page.unmount()
+      render(<StudyUploader courseId="c9" />)
+      fireEvent.click(screen.getByRole("checkbox"), { detail: 2 })
+      expect(screen.getByRole("checkbox").getAttribute("aria-checked")).toBe("false")
+    })
+
+    it("with the keyboard, when it was the only one of its module", async () => {
+      stubFetch()
+      withKeyboard()
+      render(<StudyUploader />)
+      pick([file("C/1/a.pdf"), file("C/2/b.pdf"), file("C/3/c.pdf"), file("C/z.pdf")])
+      await screen.findByText("a.pdf")
+      for (const [name, next] of [
+        ["a.pdf", "b.pdf"],
+        ["b.pdf", "c.pdf"],
+        ["c.pdf", "z.pdf"],
+      ]) {
+        off(name).focus()
+        fireEvent.click(off(name))
+        expect(document.activeElement).toBe(off(next))
+      }
+      vi.restoreAllMocks()
     })
 
     it("the last one leaves the box as it was at first: what comes next is asked for again", async () => {
@@ -673,6 +709,28 @@ describe("StudyUploader", () => {
       pasteLink(`${LINK}?sid=1`)
       expect(screen.getByText("That Loom is on your list already.")).toBeTruthy()
       expect(screen.getByText("0 modules · 1 Loom link")).toBeTruthy()
+    })
+
+    it("one that is on the list twice says so, and is not counted with those he has", async () => {
+      stubFetch()
+      render(<StudyUploader />)
+      pick([file("C/1/a.pdf"), file("C/2/a.pdf"), file("C/2/b.pdf")])
+      const said = await screen.findByText("This is on your list twice.")
+      expect(said.closest("ul")!.getAttribute("aria-label")).toBe("2")
+      expect(screen.queryByText(/^You already have/)).toBeNull()
+    })
+
+    it("loose files can't be given the name of a folder on the list", async () => {
+      stubFetch()
+      render(<StudyUploader courses={COURSES} />)
+      pick([file("Hip/a.pdf")])
+      pick([file("b.pdf")], "Files to add")
+      fireEvent.change(await screen.findByLabelText("Course name"), { target: { value: "hip" } })
+      tick()
+      expect(off()).toBe(true)
+      expect(screen.getByRole("alert").textContent).toBe(
+        `A folder on this list is called "Hip" too. Change the name you typed.`,
+      )
     })
 
     it("a course of that name is not made again: he changes the name, or adds the files there", async () => {

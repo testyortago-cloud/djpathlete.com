@@ -244,6 +244,8 @@ function ItemRow({
       style={transform ? { transform: `translate(${transform.x}px, ${transform.y}px)` } : undefined}
       className={cn(
         "flex items-center gap-2 bg-white px-4 py-1.5 text-sm last:rounded-b-xl max-md:pr-2",
+        // With two buttons the name has no room beside them on a phone: they go under it.
+        onTakeOff && "max-sm:flex-wrap max-sm:gap-y-0",
         isDragging && "relative z-50 rounded-lg shadow-lg ring-1 ring-border",
       )}
     >
@@ -255,7 +257,7 @@ function ItemRow({
       >
         <GripVertical className="size-4" />
       </span>
-      <span className="min-w-0 flex-1 wrap-anywhere">
+      <span className={cn("min-w-0 flex-1 wrap-anywhere", onTakeOff && "max-sm:basis-[calc(100%-3rem)]")}>
         {item.name}
         {item.under && <span className="block text-xs text-muted-foreground">{item.under}</span>}
       </span>
@@ -266,7 +268,7 @@ function ItemRow({
             variant="ghost"
             size="sm"
             aria-label={`Move ${item.name}`}
-            className="shrink-0 text-muted-foreground max-md:h-11 max-md:px-2"
+            className={cn("shrink-0 text-muted-foreground max-md:h-11 max-md:px-2", onTakeOff && "max-sm:ml-auto")}
           >
             <FolderInput className="size-4 max-md:hidden" />
             <span>
@@ -319,8 +321,7 @@ export function TakeOffButton({
       aria-label={`Take ${name} off the list`}
       title="Take it off the list"
       disabled={disabled}
-      // By the second click of a double-click the next row is under the mouse: that one stays. A third is meant.
-      onClick={(e) => e.detail !== 2 && onPress(e.currentTarget)}
+      onClick={(e) => onPress(e.currentTarget)}
     >
       <X className="size-4" />
     </Button>

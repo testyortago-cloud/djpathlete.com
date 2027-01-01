@@ -17,7 +17,13 @@ describe("fileKey", () => {
       `https://www.loom.com/share/Shoulder-rehab-${ID}#t=10`,
     ].map((url) => fileKey({ url }))
     expect(new Set(keys).size).toBe(1)
-    expect(fileKey({ url: "https://www.loom.com/share/abc" })).not.toBe(keys[0])
+    const others = [
+      "share/abc",
+      "share/abd",
+      `share/folder/${ID.replace("0", "1")}`,
+      `share/folder/${ID.replace("0", "2")}`,
+    ]
+    expect(new Set([...others.map((o) => fileKey({ url: `https://www.loom.com/${o}` })), ...keys]).size).toBe(5)
   })
 })
 

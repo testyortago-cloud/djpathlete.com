@@ -11,6 +11,7 @@ const passageAreas = vi.fn()
 /** When he ticked that he may keep a copy. */
 let saidOn: string | null = null
 const listFiles = vi.fn()
+const summaries = vi.fn()
 
 vi.mock("next/navigation", () => ({
   notFound: () => {
@@ -35,12 +36,17 @@ vi.mock("@/lib/db/study-courses", () => ({
     body_areas: ["knee"],
     terms_ok_at: saidOn,
   }),
+  listStudyCourses: async () => [
+    { id: COURSE, title: "Upper body" },
+    { id: "other", title: "The neck" },
+  ],
 }))
 vi.mock("@/lib/db/study-modules", () => ({ listStudyModules: async () => modules }))
 vi.mock("@/lib/db/study-lessons", () => ({ listStudyLessonsForCourse: async () => [] }))
 vi.mock("@/lib/db/study-files", async (orig) => ({
   STUDY_READABLE_FROM: (await orig<typeof import("@/lib/db/study-files")>()).STUDY_READABLE_FROM,
   listStudyFiles: (...a: unknown[]) => listFiles(...a),
+  listStudyFileSummaries: (...a: unknown[]) => summaries(...a),
 }))
 vi.mock("@/lib/db/study-chunks", () => ({
   listStudyPassageIds: async () => [],
@@ -69,6 +75,7 @@ beforeEach(() => {
   modules = [{ id: "w1", title: "Week 1" }]
   sessionStorage.clear()
   listFiles.mockResolvedValue([])
+  summaries.mockResolvedValue([])
 })
 
 it("says what its files are about, from this course's passages only: not his own tag, not a stray one", async () => {
@@ -154,15 +161,19 @@ const file = (id: string, status: string) => ({
   created_at: new Date().toISOString(),
 })
 
-it("says so when he adds a file that the course has", async () => {
+it("says so when he adds a file that he has, in this course or in another one of this business", async () => {
   passageAreas.mockResolvedValue([])
-  listFiles.mockResolvedValue([file("deck", "ready")])
-  render(await Page({ params: Promise.resolve({ id: COURSE }) }))
-  const files = ["deck.pdf", "other.pdf"].map((name) => new File([new Uint8Array(10)], name))
-  fireEvent.change(screen.getByLabelText("Files to add"), { target: { files } })
-  expect((await screen.findByText(/^You already have this/)).parentElement!.textContent).toBe(
-    `deck.pdfYou already have this in "Upper body".`,
+  listFiles.mockResolvedValue([])
+  summaries.mockImplementation(async (biz) =>
+    biz === BIZ ? [file("deck", "ready"), { ...file("neck", "ready"), course_id: "other" }] : [],
   )
+  render(await Page({ params: Promise.resolve({ id: COURSE }) }))
+  const files = ["deck.pdf", "neck.pdf", "new.pdf"].map((name) => new File([new Uint8Array(10)], name))
+  fireEvent.change(screen.getByLabelText("Files to add"), { target: { files } })
+  expect((await screen.findAllByText(/^You already have this/)).map((e) => e.parentElement!.textContent)).toEqual([
+    `deck.pdfYou already have this in "Upper body".`,
+    `neck.pdfYou already have this in "The neck".`,
+  ])
 })
 
 it("offers Read files only for files it would send: never for one that could not be read", async () => {

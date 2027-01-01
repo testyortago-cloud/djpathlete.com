@@ -102,6 +102,8 @@ function countOf(items: PlannedItem[]) {
   const files = items.length - looms
   return [files && plural(files, "file"), looms && plural(looms, "Loom link")].filter(Boolean).join(" · ")
 }
+const keyOf = (item: PlannedItem) =>
+  fileKey(item.kind === "loom" ? item : { name: baseName(item.path), size: item.size })
 const loomTitle = (path: string) =>
   baseName(path)
     .replace(/\.[^.]*$/, "")
@@ -223,13 +225,16 @@ export function StudyUploader({
   const planned = plan.courses.flatMap((c) => [...c.modules.flatMap((m) => m.items), ...c.loose])
   /** Said of one that he has. Not a refusal: he may want it in two courses. */
   const haveIt = (item: PlannedItem) => {
-    const course = own[fileKey(item.kind === "loom" ? item : { name: baseName(item.path), size: item.size })]
+    const course = own[keyOf(item)]
     return course && `You already have this in "${course}".`
   }
   const doubles = planned.filter(haveIt)
+  const firstOf = new Map([...planned].reverse().map((item) => [keyOf(item), item]))
+  const under = (item: PlannedItem) =>
+    haveIt(item) || (firstOf.get(keyOf(item)) !== item ? "This is on your list twice." : undefined)
 
   const loose = (!courseId && plan.courses.find((c) => c.title === "")?.loose) || []
-  const looseItems = loose.map((item) => ({ id: item.path, name: itemName(item), under: haveIt(item) }))
+  const looseItems = loose.map((item) => ({ id: item.path, name: itemName(item), under: under(item) }))
   const targets: Target[] = plan.courses.flatMap((c): Target[] => {
     if (courseId) return [{ ...c, title: "this course", id: courseId, allowed: saidAllowed }]
     if (c.title) return [c]
@@ -268,8 +273,12 @@ export function StudyUploader({
           ? "Move the files to it, or change the name here."
           : "Change the name here, or open that course and add the files there."
       }`
-    if (targets.some(same))
-      return `Two courses here are called "${t.title}". Move the files into one of them, or change a name.`
+    const other = targets.find(same)
+    if (!other) return
+    // A folder's name can't be changed here, and without the board nothing can be moved.
+    return board
+      ? `Two courses here are called "${t.title}". Move the files into one of them, or change a name.`
+      : `A folder on this list is called "${other.title}" too. Change the name you typed.`
   }
 
   /** He may keep a copy of the courses that he ticked the box for. With files in another one, it is asked again. */
@@ -344,8 +353,7 @@ export function StudyUploader({
     const url = loomText.trim()
     if (!url) return
     if (!isLoomUrl(url)) return setLoomError(NOT_LOOM_LINK)
-    if (planned.some((item) => item.kind === "loom" && fileKey(item) === fileKey({ url })))
-      return setLoomError("That Loom is on your list already.")
+    if (firstOf.has(fileKey({ url }))) return setLoomError("That Loom is on your list already.")
     setLoomError("")
     setLoomLinks((prev) => [...prev, url])
     setLoomText("")
@@ -638,7 +646,16 @@ export function StudyUploader({
   )
 
   return (
-    <div className="space-y-5 p-6">
+    <div
+      className="space-y-5 p-6"
+      // What is under a file that goes moves up. The second click of a double-click would be on something else: the next
+      // file, Upload, or the box he ticks. Not for a menu, which is drawn elsewhere on the page.
+      onClickCapture={(e) => {
+        if (e.detail !== 2 || !e.currentTarget.contains(e.target as Node)) return
+        e.preventDefault()
+        e.stopPropagation()
+      }}
+    >
       <div
         onDragOver={(e) => {
           e.preventDefault()
@@ -799,7 +816,8 @@ export function StudyUploader({
                   {[...c.modules, { title: "Not in a module", items: c.loose }].map(
                     (m, i) =>
                       m.items.length > 0 && (
-                        <div key={i}>
+                        // Not by its place: when a module goes, the rows after it stay the same ones (useNextRow).
+                        <div key={i < c.modules.length ? m.title : ""}>
                           <p className="flex justify-between gap-3">
                             <span className="min-w-0 font-medium">{m.title}</span>
                             <span className="shrink-0 text-muted-foreground">{countOf(m.items)}</span>
@@ -810,7 +828,7 @@ export function StudyUploader({
                                 key={item.path}
                                 item={item}
                                 name={nameOf(item)}
-                                under={haveIt(item)}
+                                under={under(item)}
                                 disabled={sorting}
                                 onTakeOff={(pressed) => takeOff([item], pressed)}
                               />

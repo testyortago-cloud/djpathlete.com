@@ -11,8 +11,8 @@ export type OwnFiles = Record<string, string>
  */
 export function fileKey(file: { name: string; size: number | null } | { url: string }): string {
   if (!("url" in file)) return `${file.name.trim().normalize().toLowerCase()} ${file.size}`
-  const last = /\/(?:share|embed)\/([^/?#]+)/.exec(file.url)?.[1] ?? file.url
-  return `loom ${/[0-9a-f]{32}$/i.exec(last)?.[0] ?? last}`
+  const path = file.url.replace(/[?#].*/, "")
+  return `loom ${/[0-9a-f]{32}(?=\/|$)/i.exec(path)?.[0] ?? path.split(/\/(?:share|embed)\//).pop()}`
 }
 
 /** An upload that never finished is not here: what to do with that one is to add it again. */
