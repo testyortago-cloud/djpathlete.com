@@ -95,7 +95,7 @@ try {
     title: "Videos are checked before anything uploads",
     subtitle: "Three made test clips. The limit is 4 hours and 5 GB for a video.",
     markers: [
-      await markerOn(page, page.getByText("0 modules · 1 file"), "The clip of exactly 4 hours is accepted."),
+      await markerOn(page, page.getByText("1 file", { exact: true }), "The clip of exactly 4 hours is accepted."),
       await markerOn(
         page,
         page.getByText(/This video is over 4 hours/),

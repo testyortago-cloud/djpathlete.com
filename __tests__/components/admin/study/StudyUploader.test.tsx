@@ -170,6 +170,79 @@ describe("StudyUploader", () => {
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
   })
 
+  // Upload was grey and nothing said why. A hint that is not there any more means that it can be pressed.
+  describe("what is left before Upload can be pressed", () => {
+    const COURSES = [{ id: "c8", title: "Hip", allowed: true }]
+    const hint = () => {
+      const button = uploadButton() as HTMLButtonElement
+      const said = document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent ?? ""
+      expect(button.disabled).toBe(said !== "")
+      return said
+    }
+    const nameIt = (value: string) => fireEvent.change(screen.getByLabelText("Course name"), { target: { value } })
+
+    it("is said step by step, and is gone when he can press it", async () => {
+      stubFetch()
+      render(<StudyUploader courses={COURSES} />)
+      expect(hint()).toBe("To upload, add a file, a folder or a Loom link.")
+      pick([file("a.pdf")], "Files to add")
+      await screen.findByLabelText("Course name")
+      expect(hint()).toBe("To upload, give the course a name and tick the box.")
+      tick()
+      expect(hint()).toBe("To upload, give the course a name.")
+      nameIt("hip")
+      expect(hint()).toBe("To upload, change the name.")
+      nameIt("Knee")
+      expect(hint()).toBe("")
+      tick()
+      expect(hint()).toBe("To upload, tick the box.")
+    })
+
+    it("a link that he pasted and did not add", () => {
+      stubFetch()
+      render(<StudyUploader />)
+      const box = screen.getByLabelText("Paste a Loom link")
+      fireEvent.change(box, { target: { value: "https://www.loom.com/share/abc123" } })
+      expect(hint()).toBe('To upload, press "Add" next to the Loom link.')
+      fireEvent.click(screen.getByRole("button", { name: "Add" }))
+      expect(hint()).toBe("To upload, give the course a name and tick the box.")
+    })
+
+    it("a file that is in no course, also when none is", async () => {
+      stubFetch({ sorts: [[], [{ title: "Knee", items: [0] }]] })
+      render(<StudyUploader courses={COURSES} />)
+      pick([file("a.pdf"), file("b.pdf")], "Files to add")
+      fireEvent.click(await screen.findByRole("button", { name: "Suggest courses for these" }))
+      await screen.findByText(/^Study found no course for them/)
+      expect(hint()).toBe("To upload, move 2 files to a course and tick the box.")
+      fireEvent.click(screen.getByRole("button", { name: "Sort the 2 files not in a course yet" }))
+      const name = await screen.findByDisplayValue("Knee")
+      fireEvent.change(name, { target: { value: "" } })
+      expect(hint()).toBe("To upload, move 1 file to a course, give each course a name, and tick the box.")
+    })
+
+    it("says nothing of it while the page is busy and says so itself, and he can't upload without the video", async () => {
+      stubFetch()
+      let answer = (_: number) => {}
+      readVideoSeconds.mockReturnValue(new Promise<number>((resolve) => (answer = resolve)))
+      render(<StudyUploader />)
+      const checking = () => screen.findByText("Checking how long your videos are…")
+      const off = () => (uploadButton() as HTMLButtonElement).disabled
+      pick([file("C/1/a.mp4")])
+      await checking()
+      expect(screen.queryByText(/^To upload,/)).toBeNull()
+      expect(off()).toBe(true)
+      answer(60)
+      expect(await screen.findByText("To upload, tick the box.")).toBeTruthy()
+      tick()
+      expect(off()).toBe(false)
+      readVideoSeconds.mockReturnValue(new Promise<number>(() => {}))
+      pick([file("C/1/b.mp4")])
+      await checking()
+      expect(off()).toBe(true)
+    })
+  })
+
   // H2: nothing was read until he opened the course and pressed Read files. Reading never had a box to say yes in.
   describe("reading starts when the files are in", () => {
     const upload = async (files: File[], props: { courseId?: string } = {}) => {
@@ -494,6 +567,16 @@ describe("StudyUploader", () => {
       expect(screen.getByText("1 module · 3 files")).toBeTruthy()
     })
 
+    // "0 modules" and "Not in a module" mean nothing to somebody who made none.
+    it("says nothing of modules when there are none", async () => {
+      stubFetch()
+      const { container } = render(<StudyUploader />)
+      pick([file("a.pdf"), file("b.pdf")], "Files to add")
+      expect(rows(await screen.findByRole("list", { name: "Files" }))).toEqual(["a.pdf10 B", "b.pdf10 B"])
+      expect(screen.getAllByText("2 files")).toHaveLength(1)
+      expect(container.textContent).not.toMatch(/module/i)
+    })
+
     it("shows each Loom by its title, else by its link, and opens it in a new tab", async () => {
       stubFetch({ loomTitles: { [LINK]: "Shoulder rehab, part 1" } })
       render(<StudyUploader courseId="c9" />)
@@ -501,7 +584,7 @@ describe("StudyUploader", () => {
       paste(OTHER)
       await screen.findByText("Shoulder rehab, part 1")
       expect(screen.getByText(OTHER)).toBeTruthy()
-      expect(screen.getByText("0 modules · 2 Loom links")).toBeTruthy()
+      expect(screen.getByText("2 Loom links")).toBeTruthy()
       const open = screen.getByRole("link", { name: "Open in Loom: Shoulder rehab, part 1" }) as HTMLAnchorElement
       expect([open.href, open.target, open.rel]).toEqual([LINK, "_blank", "noopener noreferrer"])
       expect((screen.getByRole("link", { name: `Open in Loom: ${OTHER}` }) as HTMLAnchorElement).href).toBe(OTHER)
@@ -687,7 +770,7 @@ describe("StudyUploader", () => {
       pasteLink(LINK)
       fireEvent.click(await screen.findByRole("button", { name: "Take them off the list" }))
       expect(screen.queryByText(/^You already have/)).toBeNull()
-      expect(screen.getByText("0 modules · 1 file")).toBeTruthy()
+      expect(screen.getByText("1 file")).toBeTruthy()
       expect(screen.getByText("b.pdf")).toBeTruthy()
     })
 
@@ -708,7 +791,7 @@ describe("StudyUploader", () => {
       pasteLink(LINK)
       pasteLink(`${LINK}?sid=1`)
       expect(screen.getByText("That Loom is on your list already.")).toBeTruthy()
-      expect(screen.getByText("0 modules · 1 Loom link")).toBeTruthy()
+      expect(screen.getByText("1 Loom link")).toBeTruthy()
     })
 
     it("one that is on the list twice says so, and is not counted with those he has", async () => {
@@ -778,7 +861,7 @@ describe("StudyUploader", () => {
         target: { value: "https://www.loom.com/share/abc123" },
       })
       fireEvent.click(screen.getByRole("button", { name: "Add" }))
-      await screen.findByText("0 modules · 1 file · 1 Loom link")
+      await screen.findByText("1 file · 1 Loom link")
       expect(screen.queryByLabelText("Course name")).toBeNull()
       tick()
       await waitFor(() => expect((uploadButton() as HTMLButtonElement).disabled).toBe(false))
@@ -811,7 +894,7 @@ describe("StudyUploader", () => {
       const calls = stubFetch()
       render(<StudyUploader courseId="c9" saidAllowed={false} />)
       pick([file("a.pdf")], "Files to add")
-      await screen.findByText("0 modules · 1 file")
+      await screen.findByText("1 file")
       expect((uploadButton() as HTMLButtonElement).disabled).toBe(true)
       tick()
       fireEvent.click(uploadButton())
@@ -1103,7 +1186,7 @@ describe("StudyUploader", () => {
       unmount()
       render(<StudyUploader courseId="c9" />)
       pick([file("a.pdf"), file("b.pdf")], "Files to add")
-      await screen.findByText("0 modules · 2 files")
+      await screen.findByText("2 files")
       expect(screen.queryByRole("button", { name: /^Suggest/ })).toBeNull()
     })
   })

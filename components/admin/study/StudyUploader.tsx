@@ -253,15 +253,17 @@ export function StudyUploader({
   const clash = targets.map(sameName).find(Boolean)
   const unsorted = board ? looseIn(board, looseItems) : []
   const allAllowed = targets.length > 0 && targets.every((t) => t.allowed)
-  const canUpload =
-    (allAllowed || allowed) &&
-    !running &&
-    !sorting &&
-    checking === 0 &&
-    targets.length > 0 &&
-    unsorted.length === 0 &&
-    !clash &&
-    targets.every((t) => t.title !== "")
+  const busy = sorting || checking > 0
+  /** What he still has to do. It is said under Upload: when the button was only grey, he could not see why. */
+  const left = planned.length
+    ? [
+        unsorted.length > 0 && `move ${plural(unsorted.length, "file")} to a course`,
+        targets.some((t) => t.title === "") && (board ? "give each course a name" : "give the course a name"),
+        clash && "change the name",
+        !allAllowed && !allowed && "tick the box",
+      ].filter((step) => typeof step === "string")
+    : [loomText.trim() ? 'press "Add" next to the Loom link' : "add a file, a folder or a Loom link"]
+  const canUpload = !running && !busy && left.length === 0
 
   function sameName(t: Target) {
     if (!t.hisName || !t.title) return
@@ -640,7 +642,7 @@ export function StudyUploader({
   }
 
   const sortButton = (label: string) => (
-    <Button variant="outline" className={TAP} disabled={sorting || checking > 0} onClick={() => void sort()}>
+    <Button variant="outline" className={TAP} disabled={busy} onClick={() => void sort()}>
       {sorting ? <Loader2 className="animate-spin" /> : <Sparkles />} {label}
     </Button>
   )
@@ -720,13 +722,8 @@ export function StudyUploader({
       </div>
 
       {/* Always on the page: a screen reader only says what changes in it. */}
-      <p
-        role="status"
-        className={
-          checking > 0 || sorting || sorted ? "flex items-center gap-2 text-sm text-muted-foreground" : "sr-only"
-        }
-      >
-        {checking > 0 || sorting ? (
+      <p role="status" className={busy || sorted ? "flex items-center gap-2 text-sm text-muted-foreground" : "sr-only"}>
+        {busy ? (
           <>
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />
             {sorting ? "Looking at the file names…" : "Checking how long your videos are…"}
@@ -809,19 +806,22 @@ export function StudyUploader({
                   </p>
                 )}
                 <p className="mt-1 text-sm text-muted-foreground">
-                  {plural(c.modules.length, "module")} · {countOf(items)}
+                  {c.modules.length > 0 && `${plural(c.modules.length, "module")} · `}
+                  {countOf(items)}
                 </p>
                 {/* A big folder scrolls in its own box, so that Upload stays near. */}
                 <div className="mt-3 max-h-96 space-y-4 overflow-y-auto text-sm">
-                  {[...c.modules, { title: "Not in a module", items: c.loose }].map(
+                  {[...c.modules, { title: c.modules.length ? "Not in a module" : "Files", items: c.loose }].map(
                     (m, i) =>
                       m.items.length > 0 && (
                         // Not by its place: when a module goes, the rows after it stay the same ones (useNextRow).
                         <div key={i < c.modules.length ? m.title : ""}>
-                          <p className="flex justify-between gap-3">
-                            <span className="min-w-0 font-medium">{m.title}</span>
-                            <span className="shrink-0 text-muted-foreground">{countOf(m.items)}</span>
-                          </p>
+                          {c.modules.length > 0 && (
+                            <p className="flex justify-between gap-3">
+                              <span className="min-w-0 font-medium">{m.title}</span>
+                              <span className="shrink-0 text-muted-foreground">{countOf(m.items)}</span>
+                            </p>
+                          )}
                           <ul aria-label={m.title} className="mt-1 divide-y divide-border border-t border-border">
                             {m.items.map((item) => (
                               <PlannedRow
@@ -896,21 +896,34 @@ export function StudyUploader({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {saidAllowed || allAllowed ? (
-          <p className="text-sm text-muted-foreground">
-            You said you may keep a copy of {targets.length > 1 ? "these courses" : "this course"}.
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {saidAllowed || allAllowed ? (
+            <p className="text-sm text-muted-foreground">
+              You said you may keep a copy of {targets.length > 1 ? "these courses" : "this course"}.
+            </p>
+          ) : (
+            // The box is in its label, so that the whole line can be pressed.
+            <Label htmlFor="study-allowed" className="max-md:min-h-11 max-md:leading-snug">
+              <Checkbox id="study-allowed" checked={allowed} onCheckedChange={(v) => setAllowed(v === true)} />
+              I&apos;m allowed to keep a copy of {targets.length > 1 ? "these courses" : "this course"}
+            </Label>
+          )}
+          <Button
+            className={TAP}
+            disabled={!canUpload}
+            aria-describedby={left.length && !busy ? "study-upload-left" : undefined}
+            onClick={() => void start()}
+          >
+            <Upload /> Upload
+          </Button>
+        </div>
+        {/* Under the button, so that nothing he is about to press moves when it goes. */}
+        {left.length > 0 && !busy && (
+          <p id="study-upload-left" className="text-sm sm:text-right">
+            To upload, {new Intl.ListFormat("en").format(left)}.
           </p>
-        ) : (
-          // The box is in its label, so that the whole line can be pressed.
-          <Label htmlFor="study-allowed" className="max-md:min-h-11 max-md:leading-snug">
-            <Checkbox id="study-allowed" checked={allowed} onCheckedChange={(v) => setAllowed(v === true)} />
-            I&apos;m allowed to keep a copy of {targets.length > 1 ? "these courses" : "this course"}
-          </Label>
         )}
-        <Button className={TAP} disabled={!canUpload} onClick={() => void start()}>
-          <Upload /> Upload
-        </Button>
       </div>
     </div>
   )
