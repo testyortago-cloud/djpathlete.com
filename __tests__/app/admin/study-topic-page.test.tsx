@@ -174,6 +174,15 @@ describe("the Topics list", () => {
     answer(listStudyPassageAreas, [{ id: "another", file_id: "f1", body_areas: [] }])
   })
 
+  // The list keeps the line of a topic he removed until it is a new list. In another business it has to be one.
+  it("is a new list in another business", async () => {
+    answer(listStudyTopicPages, [])
+    const key = async () => (await ListPage()).props.children.at(-1).key
+    expect(await key()).toBe(BIZ)
+    answer(resolveAdminTenant, { businessId: "other", choices: [], isOperator: false })
+    expect(await key()).toBe("other")
+  })
+
   it("compares every page with the library when none is being written; a removed topic does not count", async () => {
     expect((await list("ready", "ready", "generating")).match(/Out of date/g)).toHaveLength(2)
     expect(listStudyPassageAreas).toHaveBeenCalledWith(expect.anything(), BIZ)

@@ -42,6 +42,9 @@ import { cn } from "@/lib/utils"
 
 const TOPICS_API = `${STUDY_API}/topics`
 
+/** A topic he removed, with how tall its row was. */
+type Removed = TopicView & { height?: number }
+
 export function TopicsPanel({
   topics,
   areas,
@@ -63,12 +66,14 @@ export function TopicsPanel({
   const [problem, setProblem] = useState<string | null>(null)
   const [nothingNew, setNothingNew] = useState(false)
   /** Removed since he opened the page. Each leaves its line in its place, so that no other row moves under his finger. */
-  const [removed, setRemoved] = useState<TopicView[]>([])
+  const [removed, setRemoved] = useState<Removed[]>([])
 
   useRefreshWhile(topics.some((t) => t.page === "writing"))
 
   const isRemoved = (t: TopicView) => removed.some((r) => r.id === t.id)
-  const lines = [...topics.filter((t) => !isRemoved(t)), ...removed].sort((a, b) => a.title.localeCompare(b.title))
+  const lines: Removed[] = [...topics.filter((t) => !isRemoved(t)), ...removed].sort((a, b) =>
+    a.title.localeCompare(b.title),
+  )
   const groups = topicAreas(areas)
     .filter(({ area }) => !filter || filter === (area ?? GENERAL))
     .map(({ area, label }) => ({ area, label, own: lines.filter((t) => t.area === area) }))
@@ -145,11 +150,12 @@ export function TopicsPanel({
           )}
         </DataTableToolbar>
 
-        <DataTable>
+        {/* Widths that do not follow the words: a topic he removes could make the row of another one a line taller. */}
+        <DataTable className="md:table-fixed">
           <DataTableHeader>
-            <DataTableHead>Topic</DataTableHead>
+            <DataTableHead className="md:w-3/10">Topic</DataTableHead>
             <DataTableHead className="hidden md:table-cell">Courses</DataTableHead>
-            <DataTableHead align="right">
+            <DataTableHead align="right" className="md:w-66">
               <span className="sr-only">Keep or remove</span>
             </DataTableHead>
           </DataTableHeader>
@@ -168,7 +174,7 @@ export function TopicsPanel({
                     key={t.id}
                     topic={t}
                     toNextRow={toNextRow}
-                    onRemoved={() => setRemoved((prev) => [...prev, t])}
+                    onRemoved={(height) => setRemoved((prev) => [...prev, { ...t, height }])}
                   />
                 ),
               )}
@@ -204,23 +210,22 @@ export function TopicsPanel({
 }
 
 /** Where a topic was: as tall as it was, with nothing to press. */
-function RemovedRow({ topic }: { topic: TopicView }) {
+function RemovedRow({ topic }: { topic: Removed }) {
+  // With no course the words are about a page that will not come.
+  const courses = topic.courses.length > 0 && coursesLine(topic)
   return (
-    <DataTableRow className="text-muted-foreground">
+    <DataTableRow className="text-muted-foreground" style={{ height: topic.height }}>
       <DataTableCell muted className="wrap-anywhere">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="inline-flex min-h-11 items-center line-through md:min-h-0">{topic.title}</span>
           <DataTableBadge>Removed</DataTableBadge>
         </div>
-        <p className="mt-1 text-xs md:hidden">{coursesLine(topic)}</p>
+        <p className="mt-1 text-xs md:hidden">{courses}</p>
       </DataTableCell>
       <DataTableCell muted className="hidden wrap-anywhere md:table-cell">
-        {coursesLine(topic)}
+        {courses}
       </DataTableCell>
-      <DataTableCell>
-        {/* A suggestion had two buttons, one above the other on a phone. */}
-        <div className={cn("md:h-9", topic.kept ? "h-11" : "h-24")} />
-      </DataTableCell>
+      <DataTableCell />
     </DataTableRow>
   )
 }
@@ -232,25 +237,29 @@ function TopicRow({
 }: {
   topic: TopicView
   toNextRow: ReturnType<typeof useNextRow>
-  onRemoved: () => void
+  /** With how tall its row was. */
+  onRemoved: (height?: number) => void
 }) {
   const router = useRouter()
   const keepButton = useRef<HTMLButtonElement>(null)
   const removeButton = useRef<HTMLButtonElement>(null)
   const [busy, setBusy] = useState(false)
-  const [keptNow, setKeptNow] = useState(false)
+  /** How tall the row was when he pressed Keep. Until he opens the page again it stays so, and nothing in it grows. */
+  const [held, setHeld] = useState<number>()
+  const keptNow = topic.kept && held !== undefined
   const url = `${TOPICS_API}/${topic.id}`
   const page = `/admin/study/topics/${topic.id}`
   const courses = coursesLine(topic)
 
   async function change(method: "PATCH" | "DELETE", body?: object) {
     toNextRow(method === "PATCH" ? keepButton.current : removeButton.current)
+    const height = removeButton.current?.closest("tr")?.offsetHeight
     setBusy(true)
     try {
       await studyApi(url, method, body)
       toast.success(method === "PATCH" ? "Topic kept" : "Topic removed")
-      if (method === "PATCH") setKeptNow(true)
-      else onRemoved()
+      if (method === "PATCH") setHeld(height)
+      else onRemoved(height)
       router.refresh()
     } catch (err) {
       toast.error(messageOf(err))
@@ -273,19 +282,19 @@ function TopicRow({
   )
 
   return (
-    <DataTableRow className={cn(!topic.kept && "bg-accent/5")}>
+    <DataTableRow className={cn(!topic.kept && "bg-accent/5")} style={{ height: keptNow ? held : undefined }}>
       <DataTableCell className="wrap-anywhere">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Link
             href={page}
             className={cn(
               "inline-flex min-h-11 items-center underline-offset-2 hover:underline md:min-h-0",
-              topic.kept ? "font-semibold text-primary" : "text-foreground",
+              topic.kept && !keptNow ? "font-semibold text-primary" : "text-foreground",
             )}
           >
             {topic.title}
           </Link>
-          <TopicBadges topic={topic} />
+          {keptNow ? <DataTableBadge tone="success">Kept</DataTableBadge> : <TopicBadges topic={topic} />}
         </div>
         <p className="mt-1 text-xs text-muted-foreground md:hidden">{courses}</p>
       </DataTableCell>
@@ -297,7 +306,7 @@ function TopicRow({
           <div className="flex flex-col justify-end gap-2 md:flex-row">
             {topic.kept ? (
               <>
-                {/* The room of the Keep button he pressed, above Remove on a phone: without it the next row moves up. */}
+                {/* The room of the Keep button he pressed, above Remove on a phone: Remove stays where it was. */}
                 {keptNow && <span className="h-11 md:hidden" />}
                 <ConfirmDelete
                   name={topic.title}
@@ -305,7 +314,7 @@ function TopicRow({
                   description={
                     !topic.typed
                       ? "This takes it off your list, and it will not be suggested again. To bring it back, add it by name."
-                      : topic.page === "none"
+                      : topic.page === "none" || topic.page === "failed"
                         ? "This takes it off your list. You can add it again."
                         : // removeStudyTopic deletes a typed topic's row, and its page and flags go with it.
                           "This takes it off your list. Its page is deleted too, with every line you flagged as wrong. If you add the topic again, its page has to be made again."

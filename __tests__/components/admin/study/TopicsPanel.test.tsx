@@ -188,6 +188,8 @@ describe("keep and remove", () => {
   it.each([
     [KEPT, /will not be suggested again/],
     [TYPED, /^This takes it off your list. You can add it again.$/],
+    // There never was a page to lose.
+    [{ ...TYPED, page: "failed" as const }, /^This takes it off your list. You can add it again.$/],
     // Its page goes with it, for good: a typed topic is deleted, not put aside.
     [{ ...TYPED, page: "ready" as const }, /Its page is deleted too, with every line you flagged as wrong/],
     [{ ...TYPED, page: "uncovered" as const }, /its page has to be made again/],
@@ -211,6 +213,10 @@ describe("nothing moves when he keeps or removes one", () => {
       .slice(1)
       .map((r) => r.querySelector("th, td")!.firstElementChild?.textContent ?? r.textContent)
   const [A, B] = ["a", "b"].map((id): TopicView => ({ ...SUGGESTED, id, title: id }))
+  const heightOf = (name: string) => screen.getByText(name).closest("tr")!.style.height
+  // What a browser measures. On a phone the words of a row are taller than its buttons, so it can't be worked out.
+  beforeEach(() => void vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(169))
+  afterEach(() => void vi.restoreAllMocks())
 
   it("a removed one leaves its line in its place, with nothing to press, until the list is a new one", async () => {
     stubFetch({
@@ -224,6 +230,7 @@ describe("nothing moves when he keeps or removes one", () => {
       page.rerender(<TopicsPanel areas={[...STUDY_BODY_AREAS]} topics={topics} anyRead />)
     draw([B])
     expect(rows()).toEqual(["Knee", "aRemoved", "bSuggested"])
+    expect([heightOf("a"), heightOf("b")]).toEqual(["169px", ""])
     expect(within(screen.getByText("a").closest("tr")!).queryAllByRole("button")).toEqual([])
     expect(within(screen.getByText("a").closest("tr")!).queryAllByRole("link")).toEqual([])
 
@@ -235,6 +242,26 @@ describe("nothing moves when he keeps or removes one", () => {
     expect(rows()).toEqual(["Knee", "aKeptNot written yet", "bSuggested"])
   })
 
+  it("the line of a removed one says where it was found, and promises no page", async () => {
+    stubFetch({ DELETE: () => new Response(null, { status: 204 }) })
+    show([A, TYPED])
+    expect(screen.getAllByText("Shown when its page is written")).toHaveLength(2)
+    press("Remove a")
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1))
+    press(`Remove ${TYPED.title}`)
+    press("Remove", within(screen.getByRole("alertdialog")))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2))
+    expect(screen.getByText(TYPED.title).className).toContain("line-through")
+    expect(screen.queryByText("Shown when its page is written")).toBeNull()
+    expect(screen.getAllByText(A.courses.join(", "))).toHaveLength(2)
+  })
+
+  // On a computer the widths followed the words, so a row of another topic could take a line more.
+  it("the columns do not follow the words in them", () => {
+    show([A])
+    expect(screen.getByRole("table").className).toContain("md:table-fixed")
+  })
+
   it("one that could not be removed stays as it was", async () => {
     stubFetch({ DELETE: json({ error: "No." }, 500) })
     show([A, B])
@@ -243,8 +270,9 @@ describe("nothing moves when he keeps or removes one", () => {
     expect(rows()).toEqual(["Knee", "aSuggested", "bSuggested"])
   })
 
-  // On a phone Keep is above Remove: without it the row was half as tall, and the next one moved up.
-  it("a kept one leaves the room of its Keep button", async () => {
+  // On a phone Keep is above Remove. Without its room Remove moved up to where Keep was; and the badge of the page that
+  // a kept topic has took a line more, so the next row moved down.
+  it("a kept one is as tall as it was, with Remove where it was, until he opens the page again", async () => {
     stubFetch({})
     const page = show([A, B])
     press("Keep a")
@@ -252,7 +280,12 @@ describe("nothing moves when he keeps or removes one", () => {
     page.rerender(<TopicsPanel areas={[...STUDY_BODY_AREAS]} topics={[{ ...A, kept: true }, B]} anyRead />)
     const room = screen.getByRole("button", { name: "Remove a" }).previousElementSibling!
     expect([room.tagName, room.className, room.textContent]).toEqual(["SPAN", "h-11 md:hidden", ""])
+    expect(rows()).toEqual(["Knee", "aKept", "bSuggested"])
+    expect([heightOf("a"), heightOf("b")]).toEqual(["169px", ""])
+    page.unmount()
+    show([{ ...A, kept: true }, B])
     expect(rows()).toEqual(["Knee", "aKeptNot written yet", "bSuggested"])
+    expect(heightOf("a")).toBe("")
   })
 })
 
