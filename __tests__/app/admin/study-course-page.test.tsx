@@ -139,22 +139,34 @@ it("asks if he may keep a copy only on a course he has not said it for", async (
   expect(html).toContain("You said you may keep a copy of this course.")
 })
 
+const file = (id: string, status: string) => ({
+  id,
+  business_id: BIZ,
+  course_id: COURSE,
+  module_id: null,
+  lesson_id: null,
+  kind: "pdf",
+  original_name: `${id}.pdf`,
+  size_bytes: 10,
+  source_url: null,
+  status,
+  status_reason: null,
+  created_at: new Date().toISOString(),
+})
+
+it("says so when he adds a file that the course has", async () => {
+  passageAreas.mockResolvedValue([])
+  listFiles.mockResolvedValue([file("deck", "ready")])
+  render(await Page({ params: Promise.resolve({ id: COURSE }) }))
+  const files = ["deck.pdf", "other.pdf"].map((name) => new File([new Uint8Array(10)], name))
+  fireEvent.change(screen.getByLabelText("Files to add"), { target: { files } })
+  expect((await screen.findByText(/^You already have this/)).parentElement!.textContent).toBe(
+    `deck.pdfYou already have this in "Upper body".`,
+  )
+})
+
 it("offers Read files only for files it would send: never for one that could not be read", async () => {
   passageAreas.mockResolvedValue([])
-  const file = (id: string, status: string) => ({
-    id,
-    business_id: BIZ,
-    course_id: COURSE,
-    module_id: null,
-    lesson_id: null,
-    kind: "pdf",
-    original_name: `${id}.pdf`,
-    size_bytes: 10,
-    source_url: null,
-    status,
-    status_reason: null,
-    created_at: new Date().toISOString(),
-  })
   listFiles.mockResolvedValue([file("scan", "unreadable"), file("done", "ready")])
   expect(await show()).not.toContain("Read files")
   listFiles.mockResolvedValue([file("scan", "unreadable"), file("new", "uploaded")])

@@ -22,7 +22,9 @@ const refresh = vi.fn()
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }))
 
 import { StudyUploader } from "@/components/admin/study/StudyUploader"
+import { fileKey } from "@/lib/study/own-files"
 import { OWN_CLOCK, THERE, connectionBack, cutConnection } from "./connection"
+import { withKeyboard } from "./keyboard"
 
 function file(path: string, bytes = 10) {
   const f = new File([new Uint8Array(bytes)], path.split("/").pop()!, { type: "application/pdf" })
@@ -523,6 +525,183 @@ describe("StudyUploader", () => {
       await screen.findByText("Shoulder rehab, part 1")
       fireEvent.click(screen.getByRole("button", { name: "Suggest a course for it" }))
       await waitFor(() => expect(calls.bodies[0]?.items).toEqual(["Loom link: Shoulder rehab, part 1"]))
+    })
+  })
+
+  // A wrong file could not be taken off: the only way was to refresh the page and choose everything again.
+  describe("taking one off the list", () => {
+    const [A, B, C] = ["a", "b", "c"].map((id) => `https://www.loom.com/share/${id}`)
+    const off = (name: string) => screen.getByRole("button", { name: `Take ${name} off the list` })
+    const offs = () =>
+      screen.queryAllByRole("button", { name: /off the list$/ }).map((b) => b.getAttribute("aria-label")!.slice(5, -13))
+    function paste(url: string) {
+      fireEvent.change(screen.getByLabelText("Paste a Loom link"), { target: { value: url } })
+      fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    }
+
+    it("sends the others, and only them", async () => {
+      const calls = stubFetch()
+      render(<StudyUploader courseId="c9" />)
+      pick([file("a.pdf"), file("b.pdf")], "Files to add")
+      ;[A, B, C].forEach(paste)
+      await screen.findByText("a.pdf")
+      fireEvent.click(off("a.pdf"))
+      fireEvent.click(off(A))
+      fireEvent.click(off(B))
+      expect(offs()).toEqual(["b.pdf", C])
+      paste(B)
+      expect(offs()).toEqual(["b.pdf", C, B])
+      tick()
+      fireEvent.click(uploadButton())
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalled())
+      const sent = calls.bodies.filter((b) => b.url === "/api/admin/study/files/upload-url")
+      expect(sent.map((b) => b.filename ?? b.source_url).sort()).toEqual([B, C, "b.pdf"].sort())
+    })
+
+    it("a second click of a double-click takes off nothing more", async () => {
+      stubFetch()
+      render(<StudyUploader courseId="c9" />)
+      pick([file("a.pdf"), file("b.pdf")], "Files to add")
+      await screen.findByText("a.pdf")
+      fireEvent.click(off("a.pdf"), { detail: 1 })
+      fireEvent.click(off("b.pdf"), { detail: 2 })
+      expect(offs()).toEqual(["b.pdf"])
+    })
+
+    it("the last one leaves the box as it was at first: what comes next is asked for again", async () => {
+      stubFetch()
+      render(<StudyUploader />)
+      pick([file("a.pdf")], "Files to add")
+      fireEvent.change(await screen.findByLabelText("Course name"), { target: { value: "Neck" } })
+      tick()
+      fireEvent.click(off("a.pdf"))
+      expect(screen.queryByLabelText("Course name")).toBeNull()
+      expect(screen.getByRole("checkbox").getAttribute("aria-checked")).toBe("false")
+      pick([file("b.pdf")], "Files to add")
+      expect(((await screen.findByLabelText("Course name")) as HTMLInputElement).value).toBe("")
+    })
+
+    it("also from a course that Study put it in, and the others stay where they are", async () => {
+      stubFetch({ sorts: [[{ title: "Neck", items: [0, 1, 2] }]] })
+      render(<StudyUploader />)
+      ;[A, B, C].forEach(paste)
+      fireEvent.click(await screen.findByRole("button", { name: "Suggest courses for these" }))
+      const card = within(await screen.findByRole("region", { name: "Neck" }))
+      fireEvent.click(off(`Loom link: ${A}`))
+      expect(card.getAllByRole("listitem")).toHaveLength(2)
+      expect(offs()).toEqual([`Loom link: ${B}`, `Loom link: ${C}`])
+      // One added after that is not taken for the one he took off.
+      paste(A)
+      expect(card.getAllByRole("listitem")).toHaveLength(2)
+      expect(offs()).toEqual([`Loom link: ${B}`, `Loom link: ${C}`, `Loom link: ${A}`])
+    })
+
+    it("with the keyboard: on the next one, else the one before, else the button to choose files", async () => {
+      stubFetch()
+      withKeyboard()
+      render(<StudyUploader courseId="c9" />)
+      pick([file("a.pdf"), file("b.pdf"), file("c.pdf")], "Files to add")
+      await screen.findByText("a.pdf")
+      for (const [name, next] of [
+        ["b.pdf", "c.pdf"],
+        ["c.pdf", "a.pdf"],
+      ]) {
+        off(name).focus()
+        fireEvent.click(off(name))
+        expect(document.activeElement).toBe(off(next))
+      }
+      fireEvent.click(off("a.pdf"))
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Choose files" }))
+      vi.restoreAllMocks()
+    })
+  })
+
+  // The same deck twice is read twice and comes up twice in every answer.
+  describe("what he has already", () => {
+    const ID = "0281766fa2d04bb788eaf19e65135184"
+    const LINK = `https://www.loom.com/share/${ID}`
+    const OWN = { [fileKey({ name: "a.pdf", size: 10 })]: "Shoulder", [fileKey({ url: LINK })]: "My Looms" }
+    const COURSES = [{ id: "c9", title: "Nuances of the Neck", allowed: true }]
+    const pasteLink = (url: string) => {
+      fireEvent.change(screen.getByLabelText("Paste a Loom link"), { target: { value: url } })
+      fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    }
+    const off = () => (uploadButton() as HTMLButtonElement).disabled
+
+    it("is said under its name, and it can still be added", async () => {
+      stubFetch()
+      render(<StudyUploader courseId="c9" saidAllowed own={OWN} />)
+      // Another file of the same name is not it.
+      pick([file("x/a.pdf"), file("y/a.pdf", 11)], "Files to add")
+      pasteLink(`${LINK}?sid=1`)
+      await waitFor(() =>
+        expect(screen.getAllByText(/^You already have this/).map((e) => e.textContent)).toEqual([
+          `You already have this in "Shoulder".`,
+          `You already have this in "My Looms".`,
+        ]),
+      )
+      expect(screen.getByText(/^You already have 2 of these/)).toBeTruthy()
+      expect(off()).toBe(false)
+    })
+
+    it("can be taken off all at once", async () => {
+      stubFetch()
+      render(<StudyUploader courseId="c9" saidAllowed own={OWN} />)
+      pick([file("a.pdf"), file("b.pdf")], "Files to add")
+      pasteLink(LINK)
+      fireEvent.click(await screen.findByRole("button", { name: "Take them off the list" }))
+      expect(screen.queryByText(/^You already have/)).toBeNull()
+      expect(screen.getByText("0 modules · 1 file")).toBeTruthy()
+      expect(screen.getByText("b.pdf")).toBeTruthy()
+    })
+
+    it("is said on the board too", async () => {
+      stubFetch({ sorts: [[{ title: "Neck", items: [0] }]] })
+      render(<StudyUploader courses={COURSES} own={OWN} />)
+      pick([file("a.pdf")], "Files to add")
+      fireEvent.click(await screen.findByRole("button", { name: "Suggest a course for it" }))
+      const card = within(await screen.findByRole("region", { name: "Neck" }))
+      expect(card.getByText(`You already have this in "Shoulder".`)).toBeTruthy()
+      fireEvent.click(screen.getByRole("button", { name: "Take it off the list" }))
+      expect(screen.queryByRole("region", { name: "Neck" })).toBeNull()
+    })
+
+    it("a Loom that is on the list is not added twice", () => {
+      stubFetch()
+      render(<StudyUploader courseId="c9" />)
+      pasteLink(LINK)
+      pasteLink(`${LINK}?sid=1`)
+      expect(screen.getByText("That Loom is on your list already.")).toBeTruthy()
+      expect(screen.getByText("0 modules · 1 Loom link")).toBeTruthy()
+    })
+
+    it("a course of that name is not made again: he changes the name, or adds the files there", async () => {
+      stubFetch()
+      render(<StudyUploader courses={COURSES} />)
+      pick([file("a.pdf")], "Files to add")
+      const name = await screen.findByLabelText("Course name")
+      tick()
+      fireEvent.change(name, { target: { value: " nuances  of the neck" } })
+      expect(off()).toBe(true)
+      expect(screen.getByRole("alert").textContent).toBe(
+        `You already have a course called "Nuances of the Neck". Change the name here, or open that course and add the files there.`,
+      )
+      fireEvent.change(name, { target: { value: "Nuances of the Neck 2" } })
+      expect(off()).toBe(false)
+      expect(screen.getByRole("alert").textContent).toBe("")
+    })
+
+    // Its name can't be changed here, so he is told and not stopped.
+    it("a folder named as a course he has says that it makes a second one", async () => {
+      stubFetch()
+      render(<StudyUploader courses={COURSES} />)
+      pick([file("Nuances of the Neck/a.pdf"), file("Hip/b.pdf")])
+      tick()
+      const said = await screen.findAllByText(/^You already have a course/)
+      expect(said.map((e) => e.textContent)).toEqual([
+        "You already have a course with this name. Uploading this folder makes a second one. To add to the one you have, open that course and add the files there.",
+      ])
+      expect(off()).toBe(false)
     })
   })
 

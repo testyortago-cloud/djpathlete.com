@@ -19,7 +19,6 @@ const BY_EXTENSION: Record<string, StudyUploadKind> = {
   jpg: "image",
   jpeg: "image",
   webp: "image",
-  heic: "image",
   gif: "image",
   mp4: "video",
   mov: "video",
@@ -28,9 +27,11 @@ const BY_EXTENSION: Record<string, StudyUploadKind> = {
 }
 
 const SLIDES = new Set(["ppt", "pptx", "key"])
+/** What an iPhone saves its photos as. The reader (sharp, in functions/src/study/read-image.ts) can't open them. */
+const IPHONE_PHOTOS = new Set(["heic", "heif"])
 
 // contentType is accepted so callers can pass it, but the extension decides: browsers report empty or generic
-// types for .heic, .md and .mov.
+// types for .md and .mov.
 export function classifyStudyFile(
   filename: string,
   _contentType?: string,
@@ -39,6 +40,12 @@ export function classifyStudyFile(
   const ext = dot === -1 ? "" : filename.slice(dot + 1).toLowerCase()
   if (SLIDES.has(ext)) {
     return { ok: false, reason: "Slides can't be read directly. Save it as a PDF first, then upload the PDF." }
+  }
+  if (IPHONE_PHOTOS.has(ext)) {
+    return {
+      ok: false,
+      reason: "Study can't read this kind of iPhone photo. Take a screenshot of it, or save it as a JPG, and add that.",
+    }
   }
   const kind = BY_EXTENSION[ext]
   return kind

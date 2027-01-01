@@ -2,7 +2,7 @@
 // The Study page with its cards and the page of one body area, on one made-up library. Only the session and the data
 // layer are faked: the permission check and the rules are the real ones.
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { cleanup, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { ADMIN, BIZ, CLIENT, STAFF_NO_STUDY, STAFF_STUDY } from "@/__tests__/helpers/study-route"
 
 class NotFoundError extends Error {}
@@ -74,6 +74,7 @@ const course = (id: string, title: string, over: object = {}) => ({
 })
 const file = (id: string, course_id: string, module_id: string | null = null, status = "ready") => ({
   ...{ id, course_id, module_id, status, processed_at: "2026-12-18T09:00:00+00:00" },
+  ...{ original_name: `${id}.pdf`, size_bytes: 3, source_url: null },
 })
 const read = (file_id: string, n: number, ...body_areas: string[]) =>
   Array.from({ length: n }, (_, i) => ({ id: `${file_id}-${body_areas}-${i}`, file_id, body_areas }))
@@ -265,6 +266,15 @@ describe("the Add a course button on the Study page", () => {
       Node.DOCUMENT_POSITION_FOLLOWING,
     )
     expect(document.getElementById("add-a-course")!.textContent).toContain("Drop a course folder or files here")
+  })
+
+  it("and the box knows which files he has, and in which course", async () => {
+    await openStudy()
+    const files = ["f2.pdf", "f9.pdf"].map((name) => new File(["abc"], name))
+    fireEvent.change(screen.getByLabelText("Files to add"), { target: { files } })
+    expect((await screen.findByText(/^You already have this/)).parentElement!.textContent).toBe(
+      `f2.pdfYou already have this in "Legs".`,
+    )
   })
 })
 

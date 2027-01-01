@@ -33,7 +33,16 @@ export interface StudyFile {
 
 export type StudyFileSummary = Pick<
   StudyFile,
-  "id" | "course_id" | "module_id" | "kind" | "status" | "processed_at" | "created_at"
+  | "id"
+  | "course_id"
+  | "module_id"
+  | "kind"
+  | "status"
+  | "processed_at"
+  | "created_at"
+  | "original_name"
+  | "size_bytes"
+  | "source_url"
 >
 
 export interface StudyFileInput {
@@ -89,7 +98,8 @@ const PAGE = 1000 // PostgREST's default max_rows: a single read past this is cu
 
 /**
  * Every file's course, module, status and when it was read, in this business: for the library's counts and body areas, a
- * topic's cost and whether its page is out of date. Read in pages so a failed file past row 1000 cannot vanish and
+ * topic's cost and whether its page is out of date. And its name, size and link: the upload box says when he has a file
+ * already (lib/study/own-files.ts). Read in pages so a failed file past row 1000 cannot vanish and
  * leave its course reading "Ready".
  */
 export async function listStudyFileSummaries(businessId: string): Promise<StudyFileSummary[]> {
@@ -97,7 +107,7 @@ export async function listStudyFileSummaries(businessId: string): Promise<StudyF
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await getClient()
       .from("study_files")
-      .select("id, course_id, module_id, kind, status, processed_at, created_at")
+      .select("id, course_id, module_id, kind, status, processed_at, created_at, original_name, size_bytes, source_url")
       .eq("business_id", businessId)
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1)

@@ -3,6 +3,7 @@ import { describe, it, expect } from "vitest"
 import { classifyStudyFile, STUDY_MAX_UPLOAD_BYTES, studyLengthRefusal, studySizeRefusal } from "@/lib/study/file-kinds"
 
 const SLIDES = "Slides can't be read directly. Save it as a PDF first, then upload the PDF."
+const IPHONE = "Study can't read this kind of iPhone photo. Take a screenshot of it, or save it as a JPG, and add that."
 const UNSUPPORTED = "Study can't read this kind of file. If you can, save it as a PDF and add that."
 
 describe("classifyStudyFile", () => {
@@ -16,7 +17,6 @@ describe("classifyStudyFile", () => {
     ["a.jpg", "image"],
     ["a.jpeg", "image"],
     ["a.webp", "image"],
-    ["a.heic", "image"],
     ["a.gif", "image"],
     ["a.mp4", "video"],
     ["a.mov", "video"],
@@ -36,6 +36,11 @@ describe("classifyStudyFile", () => {
 
   it.each(["deck.ppt", "deck.pptx", "deck.key", "DECK.KEY"])("%s gets the slides message", (name) => {
     expect(classifyStudyFile(name)).toEqual({ ok: false, reason: SLIDES })
+  })
+
+  // An iPhone photo went up and then could not be read: the reader has no HEIC.
+  it.each(["IMG_0412.HEIC", "a.heif"])("%s gets the iPhone photo message", (name) => {
+    expect(classifyStudyFile(name)).toEqual({ ok: false, reason: IPHONE })
   })
 
   it.each(["virus.exe", "noext", "trailingdot.", ".pdf.bak"])("%s is refused as unsupported", (name) => {

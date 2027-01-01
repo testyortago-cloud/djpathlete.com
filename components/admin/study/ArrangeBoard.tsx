@@ -47,6 +47,7 @@ export function ArrangeBoard({
   others = [],
   words,
   onChange,
+  onTakeOff,
 }: {
   board: Board
   items: BoardItem[]
@@ -54,6 +55,8 @@ export function ArrangeBoard({
   others?: BoardGroup[]
   words: BoardWords
   onChange: (board: Board) => void
+  /** Takes an item off the list altogether. Only where nothing is saved yet. */
+  onTakeOff?: (item: string, pressed: HTMLButtonElement) => void
 }) {
   // On a phone the handle starts it, so that the page still scrolls under a finger.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
@@ -96,6 +99,7 @@ export function ArrangeBoard({
       words={words}
       onMove={(to) => move(item.id, to)}
       onNew={() => addGroup(item.id)}
+      onTakeOff={onTakeOff && ((pressed) => onTakeOff(item.id, pressed))}
     />
   )
   const loose = looseIn(board, items)
@@ -222,6 +226,7 @@ function ItemRow({
   words,
   onMove,
   onNew,
+  onTakeOff,
 }: {
   item: BoardItem
   /** The other ones. */
@@ -230,6 +235,7 @@ function ItemRow({
   words: BoardWords
   onMove: (to: string | null) => void
   onNew: () => void
+  onTakeOff?: (pressed: HTMLButtonElement) => void
 }) {
   const { listeners, setNodeRef, transform, isDragging } = useDraggable({ id: item.id })
   return (
@@ -289,6 +295,34 @@ function ItemRow({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {onTakeOff && <TakeOffButton name={item.name} onPress={onTakeOff} />}
     </li>
+  )
+}
+
+/** The cross at the end of a row that is not saved yet. Here, because the upload box has its rows on the board or not. */
+export function TakeOffButton({
+  name,
+  disabled,
+  onPress,
+}: {
+  name: string
+  disabled?: boolean
+  onPress: (pressed: HTMLButtonElement) => void
+}) {
+  return (
+    <Button
+      name="take-off"
+      variant="ghost"
+      size="icon"
+      className="size-11 shrink-0 text-muted-foreground md:size-8"
+      aria-label={`Take ${name} off the list`}
+      title="Take it off the list"
+      disabled={disabled}
+      // By the second click of a double-click the next row is under the mouse: that one stays. A third is meant.
+      onClick={(e) => e.detail !== 2 && onPress(e.currentTarget)}
+    >
+      <X className="size-4" />
+    </Button>
   )
 }

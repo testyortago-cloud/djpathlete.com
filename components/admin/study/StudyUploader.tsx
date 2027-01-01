@@ -24,7 +24,8 @@ import {
   Video,
   XCircle,
 } from "lucide-react"
-import { ArrangeBoard, focusSoon } from "@/components/admin/study/ArrangeBoard"
+import { ArrangeBoard, focusSoon, TakeOffButton } from "@/components/admin/study/ArrangeBoard"
+import { useNextRow } from "@/components/admin/study/next-row"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
@@ -49,6 +50,7 @@ import {
   type PlannedCourse,
   type PlannedItem,
 } from "@/lib/study/folder-map"
+import { fileKey, type OwnFiles } from "@/lib/study/own-files"
 import { titleKey } from "@/lib/study/topics"
 import { cn } from "@/lib/utils"
 
@@ -58,6 +60,7 @@ const READ_NOT_STARTED = "Your files are added, but reading didn't start. Open t
 /** Answers to a confirm that are about the file itself: it is too big, gone, or never arrived. */
 const REFUSED = [400, 404, 409]
 const LOOM_PATH = /^Loom link (\d+)\.webloc$/
+const loomPath = (i: number) => `Loom link ${i + 1}.webloc`
 
 type Picked = { path: string; file: File }
 type Row = { status: "waiting" | "uploading" | "done" | "failed"; percent: number; error?: string }
@@ -71,8 +74,8 @@ type Task = {
   module?: number
 }
 type Ids = { courseId: string; moduleId?: string }
-/** A course that files go to. One he has already comes with its id. `onBoard`: a new one, that he can call what he likes. */
-type Target = PlannedCourse & { id?: string; allowed?: boolean; onBoard?: boolean }
+/** A course that files go to. One he has already comes with its id. `hisName`: a new one, that he can call what he likes. */
+type Target = PlannedCourse & { id?: string; allowed?: boolean; hisName?: boolean }
 const BOARD_WORDS = { group: "course", none: "Not in a course yet" }
 const SORTED = "study-sorted"
 
@@ -138,21 +141,27 @@ async function collectDropped(dt: DataTransfer): Promise<Picked[]> {
 export function StudyUploader({
   courseId,
   courses = [],
+  own = {},
   saidAllowed = false,
 }: {
   courseId?: string
   /** The ones he has, that a loose file can go to. `allowed`: he has ticked the box for it before. */
   courses?: { id: string; title: string; allowed: boolean }[]
+  /** The files he has: he is told before he adds one of them again. */
+  own?: OwnFiles
   /** He has ticked the box for this course before: it is not asked again, and the day he did stays as it is. */
   saidAllowed?: boolean
 } = {}) {
   const router = useRouter()
   const filesInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
+  const chooseFiles = useRef<HTMLButtonElement>(null)
+  const toNextRow = useNextRow(chooseFiles)
   const [files, setFiles] = useState<Map<string, File>>(new Map())
   const [weblocs, setWeblocs] = useState<Map<string, string>>(new Map())
   const [lengths, setLengths] = useState<Map<string, number | null>>(new Map())
   const [checking, setChecking] = useState(0)
+  /** Empty for one that he took off: the links after it are known by their place (loomPath). */
   const [loomLinks, setLoomLinks] = useState<string[]>([])
   /** What Loom calls each video that he pasted, by its link. */
   const [loomTitles, setLoomTitles] = useState<Map<string, string>>(new Map())
@@ -194,7 +203,7 @@ export function StudyUploader({
     const entries = [
       ...[...files].map(([path, f]) => ({ path, size: f.size, type: f.type, seconds: lengths.get(path) })),
       // A pasted link goes through the same checks as a .webloc file by taking a made-up file name.
-      ...loomLinks.map((_, i) => ({ path: `Loom link ${i + 1}.webloc`, size: 1 })),
+      ...loomLinks.flatMap((url, i) => (url ? [{ path: loomPath(i), size: 1 }] : [])),
     ]
     return planStudyUpload(entries, (path) => {
       const m = LOOM_PATH.exec(path)
@@ -211,16 +220,24 @@ export function StudyUploader({
         : loomTitle(item.path)
   const itemName = (item: PlannedItem) => (item.kind === "loom" ? `Loom link: ${nameOf(item)}` : nameOf(item))
 
+  const planned = plan.courses.flatMap((c) => [...c.modules.flatMap((m) => m.items), ...c.loose])
+  /** Said of one that he has. Not a refusal: he may want it in two courses. */
+  const haveIt = (item: PlannedItem) => {
+    const course = own[fileKey(item.kind === "loom" ? item : { name: baseName(item.path), size: item.size })]
+    return course && `You already have this in "${course}".`
+  }
+  const doubles = planned.filter(haveIt)
+
   const loose = (!courseId && plan.courses.find((c) => c.title === "")?.loose) || []
-  const looseItems = loose.map((item) => ({ id: item.path, name: itemName(item) }))
+  const looseItems = loose.map((item) => ({ id: item.path, name: itemName(item), under: haveIt(item) }))
   const targets: Target[] = plan.courses.flatMap((c): Target[] => {
     if (courseId) return [{ ...c, title: "this course", id: courseId, allowed: saidAllowed }]
     if (c.title) return [c]
-    if (!board) return [{ ...c, title: courseName.trim().slice(0, 200) }]
+    if (!board) return [{ ...c, title: courseName.trim().slice(0, 200), hisName: true }]
     return board.groups
       .map((g) => ({
         ...courses.find((own) => own.id === g.id),
-        onBoard: !g.named,
+        hisName: !g.named,
         title: g.title.trim(),
         modules: [],
         loose: loose.filter((item) => board.place[item.path] === g.id),
@@ -242,10 +259,15 @@ export function StudyUploader({
     targets.every((t) => t.title !== "")
 
   function sameName(t: Target) {
-    if (!t.onBoard || !t.title) return
+    if (!t.hisName || !t.title) return
     const same = (o: { title: string }) => o !== t && titleKey(o.title) === titleKey(t.title)
     const has = courses.find(same)
-    if (has) return `You already have a course called "${has.title}". Move the files to it, or change the name here.`
+    if (has)
+      return `You already have a course called "${has.title}". ${
+        board
+          ? "Move the files to it, or change the name here."
+          : "Change the name here, or open that course and add the files there."
+      }`
     if (targets.some(same))
       return `Two courses here are called "${t.title}". Move the files into one of them, or change a name.`
   }
@@ -322,6 +344,8 @@ export function StudyUploader({
     const url = loomText.trim()
     if (!url) return
     if (!isLoomUrl(url)) return setLoomError(NOT_LOOM_LINK)
+    if (planned.some((item) => item.kind === "loom" && fileKey(item) === fileKey({ url })))
+      return setLoomError("That Loom is on your list already.")
     setLoomError("")
     setLoomLinks((prev) => [...prev, url])
     setLoomText("")
@@ -330,6 +354,16 @@ export function StudyUploader({
       ({ title }) => title && setLoomTitles((prev) => new Map([...prev, [url, title]])),
       () => {},
     )
+  }
+
+  function takeOff(items: PlannedItem[], pressed: HTMLButtonElement) {
+    toNextRow(pressed)
+    setLoomError("") // it may say that the one he takes off is on the list
+    // With none left, the name and the tick were about files that are gone.
+    if (items.length === planned.length) return startOver()
+    const gone = new Set(items.map((item) => item.path))
+    setFiles((prev) => new Map([...prev].filter(([path]) => !gone.has(path))))
+    setLoomLinks((prev) => prev.map((url, i) => (gone.has(loomPath(i)) ? "" : url)))
   }
 
   function chosen(input: HTMLInputElement) {
@@ -412,7 +446,7 @@ export function StudyUploader({
     }
     const original = run.current!.files.get(t.item.path)!
     // The signed address only accepts the content type it was made for, and uploadToSignedUrl sends file.type, so
-    // a file the browser could not type (.heic, .md) is given one that both sides agree on.
+    // a file the browser could not type (.md) is given one that both sides agree on.
     const typed = original.type ? original : new File([original], original.name, { type: "application/octet-stream" })
     const started = await api<{ file: { id: string }; uploadUrl: string; resumable?: boolean }>(
       `${BASE}/files/upload-url`,
@@ -624,7 +658,7 @@ export function StudyUploader({
         <p className="mt-2 text-base font-semibold text-primary">Drop a course folder or files here</p>
         <p className="mt-1 text-sm text-muted-foreground">PDFs, documents, pictures, videos and Loom links.</p>
         <div className="mt-4 flex flex-wrap justify-center gap-2">
-          <Button variant="outline" className={TAP} onClick={() => filesInput.current?.click()}>
+          <Button ref={chooseFiles} variant="outline" className={TAP} onClick={() => filesInput.current?.click()}>
             Choose files
           </Button>
           <Button variant="outline" className={TAP} onClick={() => folderInput.current?.click()}>
@@ -686,10 +720,11 @@ export function StudyUploader({
       </p>
 
       {plan.courses.length > 0 && (
-        <div className="space-y-3">
+        <div data-rows="" className="space-y-3">
           {plan.courses.map((c) => {
             const items = [...c.modules.flatMap((m) => m.items), ...c.loose]
             const nameless = !courseId && c.title === ""
+            const second = !courseId && courses.some((o) => titleKey(o.title) === titleKey(c.title))
             if (nameless && board) {
               return (
                 <div key={c.title} className="space-y-4 rounded-lg border border-border bg-surface/50 p-4 max-sm:p-3">
@@ -719,6 +754,12 @@ export function StudyUploader({
                       others={courses.map(({ id, title }) => ({ id, title, named: true }))}
                       words={BOARD_WORDS}
                       onChange={show}
+                      onTakeOff={(path, pressed) =>
+                        takeOff(
+                          loose.filter((item) => item.path === path),
+                          pressed,
+                        )
+                      }
                     />
                   </div>
                   {unsorted.length > 0 && sortButton(`Sort the ${plural(unsorted.length, "file")} not in a course yet`)}
@@ -743,6 +784,13 @@ export function StudyUploader({
                 ) : (
                   <p className="font-semibold text-primary">{c.title}</p>
                 )}
+                {/* The name of a folder can't be changed here, so this does not stop him. */}
+                {second && (
+                  <p className="mt-2 rounded-lg border border-warning/40 bg-warning/5 px-3 py-2 text-sm">
+                    You already have a course with this name. Uploading this folder makes a second one. To add to the
+                    one you have, open that course and add the files there.
+                  </p>
+                )}
                 <p className="mt-1 text-sm text-muted-foreground">
                   {plural(c.modules.length, "module")} · {countOf(items)}
                 </p>
@@ -758,7 +806,14 @@ export function StudyUploader({
                           </p>
                           <ul aria-label={m.title} className="mt-1 divide-y divide-border border-t border-border">
                             {m.items.map((item) => (
-                              <PlannedRow key={item.path} item={item} name={nameOf(item)} />
+                              <PlannedRow
+                                key={item.path}
+                                item={item}
+                                name={nameOf(item)}
+                                under={haveIt(item)}
+                                disabled={sorting}
+                                onTakeOff={(pressed) => takeOff([item], pressed)}
+                              />
                             ))}
                           </ul>
                         </div>
@@ -779,6 +834,25 @@ export function StudyUploader({
               </div>
             )
           })}
+        </div>
+      )}
+
+      {doubles.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/5 p-4 text-sm">
+          <p className="flex items-center gap-2">
+            <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
+            {doubles.length === 1
+              ? "You already have one of these. If you upload it, Study has it twice."
+              : `You already have ${doubles.length} of these. If you upload them, Study has them twice.`}
+          </p>
+          <Button
+            variant="outline"
+            className={TAP}
+            disabled={sorting}
+            onClick={(e) => takeOff(doubles, e.currentTarget)}
+          >
+            {doubles.length === 1 ? "Take it off the list" : "Take them off the list"}
+          </Button>
         </div>
       )}
 
@@ -825,12 +899,28 @@ export function StudyUploader({
 }
 
 /** One file or Loom that he is about to add. A Loom opens in a new tab, so that he can check it is the right video. */
-function PlannedRow({ item, name }: { item: PlannedItem; name: string }) {
+function PlannedRow({
+  item,
+  name,
+  under,
+  disabled,
+  onTakeOff,
+}: {
+  item: PlannedItem
+  name: string
+  /** A line under its name. */
+  under?: string
+  disabled: boolean
+  onTakeOff: (pressed: HTMLButtonElement) => void
+}) {
   const Icon = KIND_ICON[item.kind === "loom" ? "loom" : item.fileKind]
   return (
     <li className="flex items-center gap-3 py-2 max-sm:flex-wrap">
       <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span className={FILE_NAME}>{name}</span>
+      <span className={FILE_NAME}>
+        {name}
+        {under && <span className="block text-xs text-muted-foreground">{under}</span>}
+      </span>
       {item.kind === "loom" ? (
         <a
           href={item.url}
@@ -844,6 +934,9 @@ function PlannedRow({ item, name }: { item: PlannedItem; name: string }) {
       ) : (
         <span className="shrink-0 text-xs text-muted-foreground">{formatSize(item.size)}</span>
       )}
+      <span className="max-sm:ml-auto">
+        <TakeOffButton name={name} disabled={disabled} onPress={onTakeOff} />
+      </span>
     </li>
   )
 }

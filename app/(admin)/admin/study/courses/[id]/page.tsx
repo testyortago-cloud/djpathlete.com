@@ -26,6 +26,7 @@ import { overviewChanges } from "@/lib/study/overview-changes"
 import { groupPassages } from "@/lib/study/overview-plan"
 import { citedIds, toOverviewView } from "@/lib/study/overview-view"
 import { toReportView } from "@/lib/study/report-view"
+import { ownFiles } from "@/lib/study/own-files"
 import { readFilesSends } from "@/lib/study/start-processing"
 import { topicsOfCourse } from "@/lib/study/topic-view"
 import { createServiceRoleClient } from "@/lib/supabase"
@@ -112,7 +113,7 @@ export default async function AdminStudyCoursePage({ params }: { params: Promise
                   Files go into this course. A folder&apos;s folders become modules.
                 </p>
               </div>
-              <StudyUploader courseId={course.id} saidAllowed={!!course.terms_ok_at} />
+              <StudyUploader courseId={course.id} saidAllowed={!!course.terms_ok_at} own={ownFiles(files, [course])} />
             </div>
           </>
         }

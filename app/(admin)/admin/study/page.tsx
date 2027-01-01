@@ -12,6 +12,7 @@ import { listStudyGaps } from "@/lib/db/study-questions"
 import { listStudyTopics } from "@/lib/db/study-topics"
 import { toAreas } from "@/lib/study/areas"
 import { courseStatus } from "@/lib/study/course-status"
+import { ownFiles } from "@/lib/study/own-files"
 import { GENERAL, toTopicViews } from "@/lib/study/topic-view"
 import { createServiceRoleClient } from "@/lib/supabase"
 import { AreaCards } from "@/components/admin/study/AreaCards"
@@ -195,7 +196,10 @@ export default async function AdminStudyPage() {
             transcript.
           </p>
         </div>
-        <StudyUploader courses={courses.map(({ id, title, terms_ok_at }) => ({ id, title, allowed: !!terms_ok_at }))} />
+        <StudyUploader
+          courses={courses.map(({ id, title, terms_ok_at }) => ({ id, title, allowed: !!terms_ok_at }))}
+          own={ownFiles(summaries, courses)}
+        />
       </div>
     </div>
   )

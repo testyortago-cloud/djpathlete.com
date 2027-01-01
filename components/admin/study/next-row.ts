@@ -3,8 +3,8 @@ import { useEffect, useRef, type RefObject } from "react"
 
 /**
  * Call what it returns with the button, as it is pressed. When that button has left the page, the focus goes to the
- * button with the same `name` in the next row, else in the one before, else to the list's `filter`. Not when he has
- * gone somewhere else in the meantime.
+ * button with the same `name` in the next row, else in the one before, else to `filter`, which stays on the page. The
+ * rows are those of the table, or of what has `data-rows`. Not when he has gone somewhere else in the meantime.
  */
 export function useNextRow(filter: RefObject<HTMLElement | null>) {
   const going = useRef<{ pressed: HTMLElement; next: (HTMLElement | null)[] } | null>(null)
@@ -27,7 +27,8 @@ export function useNextRow(filter: RefObject<HTMLElement | null>) {
     // Only for a keyboard. After a press with the mouse he would not see where the focus is, and the space bar, which
     // scrolls a page, would press that button.
     if (!pressed || !document.activeElement?.matches(":focus-visible")) return
-    const same = [...(pressed.closest("table")?.querySelectorAll<HTMLElement>(`button[name="${pressed.name}"]`) ?? [])]
+    const rows = pressed.closest("table, [data-rows]")
+    const same = [...(rows?.querySelectorAll<HTMLElement>(`button[name="${pressed.name}"]`) ?? [])]
     const at = same.indexOf(pressed)
     going.current = { pressed, next: [...same.slice(at + 1), ...same.slice(0, at).reverse(), filter.current] }
   }
